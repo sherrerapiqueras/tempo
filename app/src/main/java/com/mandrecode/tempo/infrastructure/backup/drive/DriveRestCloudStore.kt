@@ -52,11 +52,13 @@ class DriveRestCloudStore
             val metadata = """{"name":${json.encodeToString(name)},"parents":["appDataFolder"]}"""
             val body =
                 buildString {
-                    append("--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n")
+                    append("--$boundary$CRLF")
+                    append("Content-Type: application/json; charset=UTF-8$CRLF$CRLF")
                     append(metadata)
-                    append("\r\n--$boundary\r\nContent-Type: application/octet-stream\r\n\r\n")
+                    append("$CRLF--$boundary$CRLF")
+                    append("Content-Type: application/octet-stream$CRLF$CRLF")
                     append(content)
-                    append("\r\n--$boundary--\r\n")
+                    append("$CRLF--$boundary--$CRLF")
                 }.toByteArray(Charsets.UTF_8)
             val url = "$UPLOAD_API/files?uploadType=multipart&fields=${encode(FIELDS)}"
             val headers = auth(accessToken) + ("Content-Type" to "multipart/related; boundary=$boundary")
@@ -142,6 +144,7 @@ class DriveRestCloudStore
             const val API = "https://www.googleapis.com/drive/v3"
             const val UPLOAD_API = "https://www.googleapis.com/upload/drive/v3"
             const val NAME_PREFIX = BACKUP_FILE_PREFIX
+            private const val CRLF = "\r\n"
             private const val FIELDS = "id,name,createdTime,size"
             private const val PAGE_SIZE = 100
             private const val HTTP_OK = 200

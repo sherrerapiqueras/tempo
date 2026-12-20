@@ -79,7 +79,8 @@ class DriveRestCloudStoreTest {
             val body = request.body!!.toString(Charsets.UTF_8)
             assertThat(body).contains(""""parents":["appDataFolder"]""")
             assertThat(body).contains(""""name":"tempo-backup-9.tempo"""")
-            assertThat(body).contains("\r\n\r\npayload\r\n")
+            val crlf = "\r\n"
+            assertThat(body).contains("$crlf${crlf}payload$crlf")
             assertThat(file.id).isEqualTo("new")
         }
 
