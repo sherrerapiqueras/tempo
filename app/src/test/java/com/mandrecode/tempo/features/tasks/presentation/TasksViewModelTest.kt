@@ -2603,6 +2603,82 @@ class TasksViewModelTest {
             assertThat(effects.snackbarMessages()).contains(R.string.msg_attachment_no_app)
         }
 
+    @Test
+    fun `sharing a task emits ShareTask effect with live edits and ordered subtasks across categories`() =
+        runTest {
+            val inbox = TEST_INBOX_CATEGORY
+            val work = Category(id = 2L, name = "Work", sortOrder = 1)
+            val parent = Task(id = 10L, title = "Old title", description = "Old desc", categoryId = work.id)
+            val tasks =
+                listOf(
+                    parent,
+                    shareSubtask(id = 11L, title = "Eggs", isCompleted = true, parentId = 10L, sortOrder = 2),
+                    shareSubtask(id = 13L, title = "Bread", isCompleted = false, parentId = 10L, sortOrder = 1),
+                    shareSubtask(id = 12L, title = "Milk", isCompleted = false, parentId = 10L, sortOrder = 1),
+                    shareSubtask(id = 14L, title = "Other", isCompleted = false, parentId = 99L, sortOrder = 0),
+                )
+            coEvery { categoryRepository.getAllCategories() } returns flowOf(listOf(inbox, work))
+            coEvery { taskRepository.getAllTasks() } returns flowOf(tasks)
+            every { tasksScreenPreferencesRepository.getSelectedCategoryId() } returns inbox.id
+
+            val vm = createViewModel()
+            advanceUntilIdle()
+
+            val effects = mutableListOf<TasksContract.UiEffect>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiEffect.toList(effects) }
+
+            // Active category filter is Inbox while the task + subtasks live in Work.
+            vm.onEvent(
+                TasksContract.UiEvent.ShareTask(
+                    taskId = parent.id,
+                    title = "  Buy groceries  ",
+                    description = "  Organic only  ",
+                ),
+            )
+            advanceUntilIdle()
+
+            assertThat(effects).containsExactly(
+                TasksContract.UiEffect.ShareTask(
+                    subject = "Buy groceries",
+                    text = "Buy groceries\n\nOrganic only\n\n- [ ] Milk\n- [ ] Bread\n- [x] Eggs",
+                ),
+            )
+        }
+
+    private fun shareSubtask(
+        id: Long,
+        title: String,
+        isCompleted: Boolean,
+        parentId: Long,
+        sortOrder: Int,
+    ) = Task(
+        id = id,
+        title = title,
+        description = "",
+        isCompleted = isCompleted,
+        categoryId = 2L,
+        parentTaskId = parentId,
+        sortOrder = sortOrder,
+    )
+
+    @Test
+    fun `sharing a task with blank title emits no effect`() =
+        runTest {
+            val effects = mutableListOf<TasksContract.UiEffect>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiEffect.toList(effects) }
+
+            viewModel.onEvent(
+                TasksContract.UiEvent.ShareTask(
+                    taskId = 10L,
+                    title = "   ",
+                    description = "Some description",
+                ),
+            )
+            advanceUntilIdle()
+
+            assertThat(effects).isEmpty()
+        }
+
     private fun List<TasksContract.UiEffect>.snackbarMessages(): List<Int> =
         filterIsInstance<TasksContract.UiEffect.ShowSnackbar>().mapNotNull { it.messageResId }
 }

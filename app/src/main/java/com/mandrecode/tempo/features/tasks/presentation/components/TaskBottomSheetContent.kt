@@ -71,6 +71,7 @@ internal fun TaskBottomSheetContent(
     onAutoSave: ((title: String, description: String, categoryId: Long) -> Unit)? = null,
     task: Task? = null,
     onDelete: (() -> Unit)? = null,
+    onShare: ((title: String, description: String) -> Unit)? = null,
     onToggleCompletion: ((Task) -> Unit)? = null,
     placement: SheetPlacement? = null,
     dismissRequestKey: Int = 0,
@@ -286,25 +287,26 @@ internal fun TaskBottomSheetContent(
     val dispatchAutosave: (TaskFormSnapshot) -> Unit = { snapshot ->
         onAutoSave?.invoke(snapshot.title, snapshot.description, snapshot.categoryId)
     }
+    val buildCurrentSnapshot: () -> TaskFormSnapshot = {
+        TaskFormSnapshot(
+            title = taskTitle,
+            description = descriptionState.value.text,
+            categoryId = selectedCategoryId,
+            priority = formState.priority,
+            reminderDate = formState.reminderDate,
+            periodicity = formState.periodicity,
+            periodicityInterval = formState.periodicityInterval,
+            repeatDays = formState.repeatDays,
+            monthDayOption = formState.monthDayOption,
+            periodicityEndDate = formState.periodicityEndDate,
+            sectionId = formState.sectionId,
+        )
+    }
     DebouncedSnapshotEffect(
         enabled = autoSaveEnabled,
         key = editorKey,
         debounceMillis = EDITOR_AUTO_SAVE_DEBOUNCE_MS,
-        snapshotProvider = {
-            TaskFormSnapshot(
-                title = taskTitle,
-                description = descriptionState.value.text,
-                categoryId = selectedCategoryId,
-                priority = formState.priority,
-                reminderDate = formState.reminderDate,
-                periodicity = formState.periodicity,
-                periodicityInterval = formState.periodicityInterval,
-                repeatDays = formState.repeatDays,
-                monthDayOption = formState.monthDayOption,
-                periodicityEndDate = formState.periodicityEndDate,
-                sectionId = formState.sectionId,
-            )
-        },
+        snapshotProvider = buildCurrentSnapshot,
         onSnapshot = { snapshot ->
             autosaveController.trySave(
                 snapshot,
@@ -315,20 +317,7 @@ internal fun TaskBottomSheetContent(
     )
 
     val onSheetDismissRequest: () -> Unit = {
-        val currentSnapshot =
-            TaskFormSnapshot(
-                title = taskTitle,
-                description = descriptionState.value.text,
-                categoryId = selectedCategoryId,
-                priority = formState.priority,
-                reminderDate = formState.reminderDate,
-                periodicity = formState.periodicity,
-                periodicityInterval = formState.periodicityInterval,
-                repeatDays = formState.repeatDays,
-                monthDayOption = formState.monthDayOption,
-                periodicityEndDate = formState.periodicityEndDate,
-                sectionId = formState.sectionId,
-            )
+        val currentSnapshot = buildCurrentSnapshot()
         if (autoSaveEnabled && currentSnapshot.title.isNotBlank()) {
             autosaveController.trySave(
                 currentSnapshot,
@@ -338,6 +327,25 @@ internal fun TaskBottomSheetContent(
         }
         onDismiss()
     }
+
+    val onShareClick: (() -> Unit)? =
+        if (isEditingTask && onShare != null) {
+            {
+                if (taskTitle.isNotBlank()) {
+                    val currentSnapshot = buildCurrentSnapshot()
+                    if (autoSaveEnabled) {
+                        autosaveController.trySave(
+                            currentSnapshot,
+                            isSaveable = { it.title.isNotBlank() },
+                            onSave = dispatchAutosave,
+                        )
+                    }
+                    onShare(currentSnapshot.title, currentSnapshot.description)
+                }
+            }
+        } else {
+            null
+        }
 
     com.mandrecode.tempo.core.ui.components.TempoModalBottomSheet(
         onDismissRequest = onSheetDismissRequest,
@@ -426,6 +434,7 @@ internal fun TaskBottomSheetContent(
                         onSetRepeatDays = onSetRepeatDays,
                         onSetMonthDayOption = onSetMonthDayOption,
                         onToggleCompletion = onToggleCompletion,
+                        onShare = onShareClick,
                         attachmentActions = attachmentActions,
                         onSelectSection = onSelectSection,
                         onSetPeriodicityEndDate = onSetPeriodicityEndDate,

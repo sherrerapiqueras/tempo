@@ -113,6 +113,7 @@ fun FocusSessionRoute(
             // Only reached as a sheet: a docked session hands its editor to Focus's pane.
             placement = SheetPlacement.BottomSheet,
             dismissRequestKey = 0,
+            collectShareEffects = onEditTask == null,
         )
     }
 

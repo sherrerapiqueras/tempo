@@ -11,6 +11,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsEqualTo
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -76,6 +77,9 @@ private val discardChangesLabel: String
 
 private val discardLabel: String
     get() = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.discard)
+
+private val shareTaskLabel: String
+    get() = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.share_task)
 
 private fun defaultFormState() = TasksContract.TaskFormState()
 
@@ -998,5 +1002,193 @@ class TaskBottomSheetTest {
         composeTestRule.onNodeWithText(cancelLabel).performScrollTo().performClick()
 
         composeTestRule.onNodeWithText(discardChangesLabel).assertDoesNotExist()
+    }
+
+    @Test
+    fun shareButton_isNotShown_whenCreatingNewTask() {
+        composeTestRule.setContent {
+            TempoTheme {
+                TaskBottomSheet(
+                    task = null,
+                    categories = listOf(TEST_INBOX_CATEGORY),
+                    selectedCategoryIdFromFilter = null,
+                    formState = defaultFormState(),
+                    onSetPriority = {},
+                    onClearPriority = {},
+                    onSetReminder = { _, _, _, _, _ -> },
+                    onClearReminder = {},
+                    onSetPeriodicity = {},
+                    onClearPeriodicity = {},
+                    onSetPeriodicityInterval = {},
+                    onSetRepeatDays = {},
+                    onSetMonthDayOption = {},
+                    onDismiss = {},
+                    onClearErrors = {},
+                    onConfirm = { _, _, _ -> },
+                    onShare = { _, _ -> },
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag(TASK_BOTTOM_SHEET_SHARE_BUTTON_TEST_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun shareButton_isShownAndEnabled_whenEditingCompletedTask() {
+        composeTestRule.setContent {
+            TempoTheme {
+                TaskBottomSheet(
+                    task = sampleTask(isCompleted = true),
+                    categories = listOf(TEST_INBOX_CATEGORY),
+                    selectedCategoryIdFromFilter = null,
+                    formState = defaultFormState(),
+                    onSetPriority = {},
+                    onClearPriority = {},
+                    onSetReminder = { _, _, _, _, _ -> },
+                    onClearReminder = {},
+                    onSetPeriodicity = {},
+                    onClearPeriodicity = {},
+                    onSetPeriodicityInterval = {},
+                    onSetRepeatDays = {},
+                    onSetMonthDayOption = {},
+                    onDismiss = {},
+                    onClearErrors = {},
+                    onConfirm = { _, _, _ -> },
+                    onShare = { _, _ -> },
+                )
+            }
+        }
+
+        composeTestRule
+            .onNodeWithContentDescription(shareTaskLabel)
+            .assertIsDisplayed()
+            .assertIsEnabled()
+    }
+
+    @Test
+    fun shareButton_isShownAndEnabled_whenEditingSubtask() {
+        composeTestRule.setContent {
+            TempoTheme {
+                TaskBottomSheet(
+                    task = sampleTask(isCompleted = false).copy(parentTaskId = 99L),
+                    categories = listOf(TEST_INBOX_CATEGORY),
+                    selectedCategoryIdFromFilter = null,
+                    formState = defaultFormState().copy(parentTaskId = 99L),
+                    onSetPriority = {},
+                    onClearPriority = {},
+                    onSetReminder = { _, _, _, _, _ -> },
+                    onClearReminder = {},
+                    onSetPeriodicity = {},
+                    onClearPeriodicity = {},
+                    onSetPeriodicityInterval = {},
+                    onSetRepeatDays = {},
+                    onSetMonthDayOption = {},
+                    onDismiss = {},
+                    onClearErrors = {},
+                    onConfirm = { _, _, _ -> },
+                    onShare = { _, _ -> },
+                )
+            }
+        }
+
+        composeTestRule
+            .onNodeWithTag(TASK_BOTTOM_SHEET_SHARE_BUTTON_TEST_TAG)
+            .assertIsDisplayed()
+            .assertIsEnabled()
+    }
+
+    @Test
+    fun shareButton_isDisabledWhenTitleBlank_andReEnabledWhenTitleRestored() {
+        var shareClicks = 0
+        composeTestRule.setContent {
+            TempoTheme {
+                TaskBottomSheet(
+                    task = sampleTask(isCompleted = false),
+                    categories = listOf(TEST_INBOX_CATEGORY),
+                    selectedCategoryIdFromFilter = null,
+                    formState = defaultFormState(),
+                    onSetPriority = {},
+                    onClearPriority = {},
+                    onSetReminder = { _, _, _, _, _ -> },
+                    onClearReminder = {},
+                    onSetPeriodicity = {},
+                    onClearPeriodicity = {},
+                    onSetPeriodicityInterval = {},
+                    onSetRepeatDays = {},
+                    onSetMonthDayOption = {},
+                    onDismiss = {},
+                    onClearErrors = {},
+                    onConfirm = { _, _, _ -> },
+                    onShare = { _, _ -> shareClicks++ },
+                )
+            }
+        }
+
+        val titleField = composeTestRule.onNodeWithTag(TASK_BOTTOM_SHEET_TITLE_FIELD_TEST_TAG)
+        val shareButton = composeTestRule.onNodeWithTag(TASK_BOTTOM_SHEET_SHARE_BUTTON_TEST_TAG)
+
+        titleField.performTextReplacement("   ")
+        shareButton.assertIsNotEnabled()
+        assertEquals(0, shareClicks)
+
+        titleField.performTextReplacement("Restored title")
+        shareButton.assertIsEnabled()
+    }
+
+    @Test
+    fun shareButton_tappingAfterLiveEdit_flushesAutoSave_sharesLiveText_andKeepsSheetOpen() {
+        var autoSavedTitle: String? = null
+        var autoSavedDescription: String? = null
+        var sharedTitle: String? = null
+        var sharedDescription: String? = null
+        var dismissed = false
+
+        composeTestRule.setContent {
+            TempoTheme {
+                TaskBottomSheet(
+                    task = sampleTask(isCompleted = false),
+                    categories = listOf(TEST_INBOX_CATEGORY),
+                    selectedCategoryIdFromFilter = null,
+                    formState = defaultFormState(),
+                    onSetPriority = {},
+                    onClearPriority = {},
+                    onSetReminder = { _, _, _, _, _ -> },
+                    onClearReminder = {},
+                    onSetPeriodicity = {},
+                    onClearPeriodicity = {},
+                    onSetPeriodicityInterval = {},
+                    onSetRepeatDays = {},
+                    onSetMonthDayOption = {},
+                    onDismiss = { dismissed = true },
+                    onClearErrors = {},
+                    onConfirm = { _, _, _ -> },
+                    onAutoSave = { title, description, _ ->
+                        autoSavedTitle = title
+                        autoSavedDescription = description
+                    },
+                    onShare = { title, description ->
+                        sharedTitle = title
+                        sharedDescription = description
+                    },
+                )
+            }
+        }
+
+        composeTestRule
+            .onNodeWithTag(TASK_BOTTOM_SHEET_TITLE_FIELD_TEST_TAG)
+            .performTextReplacement("Updated groceries")
+        composeTestRule
+            .onNodeWithTag(TASK_BOTTOM_SHEET_DESCRIPTION_FIELD_TEST_TAG)
+            .performTextReplacement("Organic milk")
+
+        // Tap Share immediately (before EDITOR_AUTO_SAVE_DEBOUNCE_MS elapses).
+        composeTestRule.onNodeWithTag(TASK_BOTTOM_SHEET_SHARE_BUTTON_TEST_TAG).performClick()
+
+        assertEquals("Updated groceries", autoSavedTitle)
+        assertEquals("Organic milk", autoSavedDescription)
+        assertEquals("Updated groceries", sharedTitle)
+        assertEquals("Organic milk", sharedDescription)
+        assertFalse(dismissed)
+        composeTestRule.onNodeWithTag(TASK_BOTTOM_SHEET_TITLE_FIELD_TEST_TAG).assertIsDisplayed()
     }
 }
