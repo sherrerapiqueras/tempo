@@ -40,7 +40,13 @@ class TaskShareTextFormatterTest {
         assertThat(payload).isEqualTo(
             TaskSharePayload(
                 subject = "Buy groceries",
-                text = "Buy groceries\n\nGet organic if available\nCheck expiry dates",
+                text =
+                    """
+                    Buy groceries
+
+                    Get organic if available
+                    Check expiry dates
+                    """.trimIndent(),
             ),
         )
     }
@@ -63,7 +69,13 @@ class TaskShareTextFormatterTest {
         assertThat(payload).isEqualTo(
             TaskSharePayload(
                 subject = "Buy groceries",
-                text = "Buy groceries\n\n- [ ] Milk\n- [x] Eggs",
+                text =
+                    """
+                    Buy groceries
+
+                    - [ ] Milk
+                    - [x] Eggs
+                    """.trimIndent(),
             ),
         )
     }
@@ -86,7 +98,15 @@ class TaskShareTextFormatterTest {
         assertThat(payload).isEqualTo(
             TaskSharePayload(
                 subject = "Buy groceries",
-                text = "Buy groceries\n\nGet organic if available\n\n- [ ] Milk\n- [x] Eggs",
+                text =
+                    """
+                    Buy groceries
+
+                    Get organic if available
+
+                    - [ ] Milk
+                    - [x] Eggs
+                    """.trimIndent(),
             ),
         )
     }

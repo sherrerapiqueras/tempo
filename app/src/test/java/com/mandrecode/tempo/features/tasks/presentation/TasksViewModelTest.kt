@@ -2640,7 +2640,16 @@ class TasksViewModelTest {
             assertThat(effects).containsExactly(
                 TasksContract.UiEffect.ShareTask(
                     subject = "Buy groceries",
-                    text = "Buy groceries\n\nOrganic only\n\n- [ ] Milk\n- [ ] Bread\n- [x] Eggs",
+                    text =
+                        """
+                        Buy groceries
+
+                        Organic only
+
+                        - [ ] Milk
+                        - [ ] Bread
+                        - [x] Eggs
+                        """.trimIndent(),
                 ),
             )
         }
