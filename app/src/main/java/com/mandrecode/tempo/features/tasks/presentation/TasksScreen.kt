@@ -394,33 +394,14 @@ internal fun TaskEditor(
         onSetPeriodicityEndDate = { onEvent(TasksContract.UiEvent.SetPeriodicityEndDate(it)) },
         onDismiss = { onEvent(TasksContract.UiEvent.HideTaskDialog) },
         onClearErrors = { onEvent(TasksContract.UiEvent.ClearTaskErrors) },
-        onConfirm = { title, description, categoryId ->
-            onEvent(
-                TasksContract.UiEvent.CreateOrUpdateTask(
-                    title = title,
-                    description = description,
-                    categoryId = categoryId,
-                    parentTaskId = uiState.taskForm.parentTaskId,
-                    autoSave = false,
-                ),
-            )
-        },
-        onAutoSave = { title, description, categoryId ->
-            onEvent(
-                TasksContract.UiEvent.CreateOrUpdateTask(
-                    title = title,
-                    description = description,
-                    categoryId = categoryId,
-                    parentTaskId = uiState.taskForm.parentTaskId,
-                    autoSave = true,
-                ),
-            )
-        },
+        onConfirm = taskEditorSaveAction(uiState.taskForm.parentTaskId, autoSave = false, onEvent = onEvent),
+        onAutoSave = taskEditorSaveAction(uiState.taskForm.parentTaskId, autoSave = true, onEvent = onEvent),
         task = uiState.taskForm.editingTask,
         onDelete =
             uiState.taskForm.editingTask?.let { editingTask ->
                 { onEvent(TasksContract.UiEvent.RequestDeleteTask(editingTask)) }
             },
+        onShare = taskEditorShareAction(uiState.taskForm.editingTask?.id, onEvent),
         onToggleCompletion = { onEvent(TasksContract.UiEvent.ToggleTaskCompletion(it)) },
         placement = placement,
         dismissRequestKey = dismissRequestKey,
@@ -432,6 +413,39 @@ internal fun TaskEditor(
             ),
     )
 }
+
+private fun taskEditorSaveAction(
+    parentTaskId: Long?,
+    autoSave: Boolean,
+    onEvent: (TasksContract.UiEvent) -> Unit,
+): (String, String, Long) -> Unit =
+    { title, description, categoryId ->
+        onEvent(
+            TasksContract.UiEvent.CreateOrUpdateTask(
+                title = title,
+                description = description,
+                categoryId = categoryId,
+                parentTaskId = parentTaskId,
+                autoSave = autoSave,
+            ),
+        )
+    }
+
+private fun taskEditorShareAction(
+    editingTaskId: Long?,
+    onEvent: (TasksContract.UiEvent) -> Unit,
+): ((String, String) -> Unit)? =
+    editingTaskId?.let { taskId ->
+        { title, description ->
+            onEvent(
+                TasksContract.UiEvent.ShareTask(
+                    taskId = taskId,
+                    title = title,
+                    description = description,
+                ),
+            )
+        }
+    }
 
 private fun TasksContract.UiState.taskEditorCategoryId(): Long =
     when {

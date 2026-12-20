@@ -199,6 +199,13 @@ object TasksContract {
             val task: Task,
         ) : UiEvent
 
+        /** Formats and shares the live task text via the system share sheet (#597). */
+        data class ShareTask(
+            val taskId: Long,
+            val title: String,
+            val description: String,
+        ) : UiEvent
+
         data object ClearTaskErrors : UiEvent
 
         // Task options
@@ -363,5 +370,10 @@ object TasksContract {
                 }
             }
         }
+
+        data class ShareTask(
+            val subject: String,
+            val text: String,
+        ) : UiEffect
     }
 }

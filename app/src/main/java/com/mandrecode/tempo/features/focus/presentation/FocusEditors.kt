@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mandrecode.tempo.core.ui.adaptive.SheetPlacement
@@ -16,6 +17,7 @@ import com.mandrecode.tempo.features.tasks.presentation.TaskEditor
 import com.mandrecode.tempo.features.tasks.presentation.TasksContract
 import com.mandrecode.tempo.features.tasks.presentation.TasksViewModel
 import com.mandrecode.tempo.features.tasks.presentation.components.dialogs.DeleteTaskConfirmDialog
+import com.mandrecode.tempo.features.tasks.presentation.shareTaskText
 
 /**
  * The task editor, opened from Focus without leaving it.
@@ -36,10 +38,22 @@ internal fun FocusTaskEditor(
     placement: SheetPlacement,
     dismissRequestKey: Int,
     isRequested: Boolean = true,
+    collectShareEffects: Boolean = false,
     viewModel: TasksViewModel = viewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val currentOnDismiss by rememberUpdatedState(onDismiss)
+
+    if (collectShareEffects) {
+        val context = LocalContext.current
+        LaunchedEffect(viewModel) {
+            viewModel.uiEffect.collect { effect ->
+                if (effect is TasksContract.UiEffect.ShareTask) {
+                    context.shareTaskText(subject = effect.subject, text = effect.text)
+                }
+            }
+        }
+    }
 
     // Opened once per target, not once per composition. The view model outlives a configuration
     // change but this composable does not, and asking it to open again would reset the form the

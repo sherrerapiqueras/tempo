@@ -16,6 +16,7 @@ import com.mandrecode.tempo.features.tasks.domain.model.TaskAttachment
 import com.mandrecode.tempo.features.tasks.domain.usecase.CreateTaskUseCase
 import com.mandrecode.tempo.features.tasks.domain.usecase.ToggleTaskCompletionUseCase
 import com.mandrecode.tempo.features.tasks.domain.usecase.UpdateTaskUseCase
+import com.mandrecode.tempo.features.tasks.domain.util.TaskShareTextFormatter
 import com.mandrecode.tempo.features.tasks.presentation.TasksContract.TaskFormState
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toPersistentSet
@@ -693,5 +694,25 @@ internal fun TasksViewModel.reorderTasks(
                 listOf(e.toUserFacingMessage()),
             )
         }
+    }
+}
+
+internal fun TasksViewModel.shareTask(
+    taskId: Long,
+    title: String,
+    description: String,
+) {
+    val subtasks =
+        mutableUiState.value.tasks
+            .filter { it.parentTaskId == taskId }
+            .sortedWith(compareBy<Task> { it.sortOrder }.thenBy { it.id })
+    val payload = TaskShareTextFormatter.format(title = title, description = description, subtasks = subtasks) ?: return
+    viewModelScope.launch {
+        sendEffect(
+            TasksContract.UiEffect.ShareTask(
+                subject = payload.subject,
+                text = payload.text,
+            ),
+        )
     }
 }

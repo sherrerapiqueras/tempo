@@ -112,6 +112,10 @@ class TasksViewModel
         // reminders that no longer matter.
         internal var permissionLookupJob: Job? = null
 
+        internal suspend fun sendEffect(effect: TasksContract.UiEffect) {
+            _uiEffect.send(effect)
+        }
+
         internal suspend fun showSnackbar(
             @StringRes messageResId: Int,
             formatArgs: List<Any> = emptyList(),
@@ -192,6 +196,8 @@ class TasksViewModel
                 is TasksContract.UiEvent.RequestDeleteTask -> requestDeleteTask(event.task)
                 is TasksContract.UiEvent.CancelDeleteTask -> cancelDeleteTask()
                 is TasksContract.UiEvent.ConfirmDeleteTask -> confirmDeleteTask(event.task)
+                is TasksContract.UiEvent.ShareTask ->
+                    shareTask(event.taskId, event.title, event.description)
                 is TasksContract.UiEvent.ClearTaskErrors -> clearTaskErrors()
                 is TasksContract.UiEvent.SetPriority -> onSetPriority(event.priority)
                 is TasksContract.UiEvent.ClearPriority -> onClearPriority()
