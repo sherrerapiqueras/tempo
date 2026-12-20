@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.22.0](https://github.com/sherrerapiqueras/tempo/compare/v1.21.0...v1.22.0) (2026-12-20)
+
+
+### Features
+
+* **#597:** share task in text format ([#601](https://github.com/sherrerapiqueras/tempo/issues/601)) ([dbeec38](https://github.com/sherrerapiqueras/tempo/commit/dbeec38811bf355a37afc04187c613dcabfce4ef)), refs [#597](https://github.com/sherrerapiqueras/tempo/issues/597)
+
+
+### Bug Fixes
+
+* **#595:** start task list at the top when switching categories ([#599](https://github.com/sherrerapiqueras/tempo/issues/599)) ([e48cad2](https://github.com/sherrerapiqueras/tempo/commit/e48cad2907970eb0f04edb6bc1add608508b1e2b)), refs [#595](https://github.com/sherrerapiqueras/tempo/issues/595)
+
 ## [1.21.0](https://github.com/sherrerapiqueras/tempo/compare/v1.20.0...v1.21.0) (2026-11-22)
 
 
