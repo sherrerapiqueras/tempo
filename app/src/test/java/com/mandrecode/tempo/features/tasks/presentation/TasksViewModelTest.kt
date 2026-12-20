@@ -287,6 +287,60 @@ class TasksViewModelTest {
         }
 
     @Test
+    fun `listCategoryId updates atomically with loaded tasks on ShowDefaultCategory and CategorySelected`() =
+        runTest {
+            val work = Category(id = 1L, name = "Work")
+            val inbox = Category(id = 2L, name = "Inbox", isDefault = true)
+            val workTask = Task(id = 10L, title = "Work task", description = "", categoryId = work.id)
+            val inboxTask = Task(id = 20L, title = "Inbox task", description = "", categoryId = inbox.id)
+            coEvery { categoryRepository.getAllCategories() } returns flowOf(listOf(work, inbox))
+            coEvery { taskRepository.getAllTasks() } returns flowOf(listOf(workTask, inboxTask))
+            every { tasksScreenPreferencesRepository.getSelectedCategoryId() } returns work.id
+
+            val vm = createViewModel()
+            advanceUntilIdle()
+            assertThat(vm.uiState.value.selectedCategoryId).isEqualTo(work.id)
+            assertThat(vm.uiState.value.listCategoryId).isEqualTo(work.id)
+            assertThat(
+                vm.uiState.value.activeTasks.values
+                    .flatten(),
+            ).containsExactly(workTask)
+
+            // Phase 1: chip selection changes immediately, listCategoryId stays with Work's tasks.
+            vm.onEvent(TasksContract.UiEvent.ShowDefaultCategory)
+            assertThat(vm.uiState.value.selectedCategoryId).isEqualTo(inbox.id)
+            assertThat(vm.uiState.value.listCategoryId).isEqualTo(work.id)
+            assertThat(
+                vm.uiState.value.activeTasks.values
+                    .flatten(),
+            ).containsExactly(workTask)
+
+            // Phase 2: loadData commits Inbox's tasks and listCategoryId together.
+            advanceUntilIdle()
+            assertThat(vm.uiState.value.listCategoryId).isEqualTo(inbox.id)
+            assertThat(
+                vm.uiState.value.activeTasks.values
+                    .flatten(),
+            ).containsExactly(inboxTask)
+
+            // Going back to Work follows the same two-phase guarantee.
+            vm.onEvent(TasksContract.UiEvent.CategorySelected(work.id))
+            assertThat(vm.uiState.value.selectedCategoryId).isEqualTo(work.id)
+            assertThat(vm.uiState.value.listCategoryId).isEqualTo(inbox.id)
+            assertThat(
+                vm.uiState.value.activeTasks.values
+                    .flatten(),
+            ).containsExactly(inboxTask)
+
+            advanceUntilIdle()
+            assertThat(vm.uiState.value.listCategoryId).isEqualTo(work.id)
+            assertThat(
+                vm.uiState.value.activeTasks.values
+                    .flatten(),
+            ).containsExactly(workTask)
+        }
+
+    @Test
     fun `selectCategory persists selected category id`() =
         runTest {
             viewModel.onEvent(TasksContract.UiEvent.CategorySelected(5L))

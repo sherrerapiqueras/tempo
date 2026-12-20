@@ -283,6 +283,7 @@ internal fun TasksViewModel.loadData() {
                         sectionedList = data.sectionedList,
                         sectionsByCategory = data.sectionsByCategory,
                         selectedCategoryId = data.effectiveSelectedId,
+                        listCategoryId = data.effectiveSelectedId,
                         sortOption = sortOption,
                         isLoading = false,
                     )
