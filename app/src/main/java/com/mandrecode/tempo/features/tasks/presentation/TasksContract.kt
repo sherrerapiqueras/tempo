@@ -72,6 +72,12 @@ object TasksContract {
         val sectionsByCategory: ImmutableMap<Long, ImmutableList<TaskSection>> = persistentMapOf(),
         /** Sections the user collapsed; remembered on the device across navigation and restarts. */
         val collapsedSectionIds: PersistentSet<Long> = persistentSetOf(),
+        /**
+         * Category whose items are currently held by [activeTasks], [completedTaskGroups], and
+         * [sectionedList]. Updates atomically with those collections in `loadData()`, whereas
+         * [selectedCategoryId] updates immediately so category chips respond at once (#595).
+         */
+        val listCategoryId: Long = selectedCategoryId,
     )
 
     data class TaskFormState(

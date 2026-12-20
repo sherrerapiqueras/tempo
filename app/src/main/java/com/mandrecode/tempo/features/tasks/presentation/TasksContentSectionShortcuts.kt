@@ -46,7 +46,7 @@ internal fun TasksSectionShortcuts(
     // The last section seen stays checked while the list shows something that belongs to none,
     // such as the Completed block.
     var lastSection by remember(list) { mutableStateOf<SectionKey>(SectionKey.Of(shortcuts.firstOrNull()?.sectionId)) }
-    val checkedIndex by remember(shortcuts) {
+    val checkedIndex by remember(shortcuts, listState) {
         derivedStateOf {
             val firstKey =
                 listKeySection(
