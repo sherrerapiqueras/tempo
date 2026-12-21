@@ -237,7 +237,7 @@ internal fun HabitBottomSheetContent(
         if (formState.shouldAutoSelectColor && formState.selectedColorKey == null) {
             val existingColors =
                 when (formState.selectedTab) {
-                    HabitSheetTab.HABIT ->
+                    HabitSheetTab.HABIT -> {
                         habits.mapNotNull {
                             it.colorKey?.let { key ->
                                 resolveColor(
@@ -247,8 +247,9 @@ internal fun HabitBottomSheetContent(
                                 )
                             }
                         }
+                    }
 
-                    HabitSheetTab.HABIT_CHAIN ->
+                    HabitSheetTab.HABIT_CHAIN -> {
                         habitChains.mapNotNull {
                             it.colorKey?.let { key ->
                                 resolveColor(
@@ -258,6 +259,7 @@ internal fun HabitBottomSheetContent(
                                 )
                             }
                         }
+                    }
                 }
 
             val availableOptions = materialYouColors + getMonochromeColor() + pastelColors
@@ -408,13 +410,17 @@ internal fun HabitBottomSheetContent(
     }
     val dispatchAutosave: (Any) -> Unit = { snapshot ->
         when (snapshot) {
-            is HabitFormSnapshot -> onAutoSaveHabit?.invoke(snapshot.title, snapshot.description)
-            is ChainFormSnapshot ->
+            is HabitFormSnapshot -> {
+                onAutoSaveHabit?.invoke(snapshot.title, snapshot.description)
+            }
+
+            is ChainFormSnapshot -> {
                 onAutoSaveHabitChain?.invoke(
                     snapshot.title,
                     snapshot.description,
                     snapshot.habitIds,
                 )
+            }
         }
     }
     DebouncedSnapshotEffect(
@@ -423,7 +429,7 @@ internal fun HabitBottomSheetContent(
         debounceMillis = EDITOR_AUTO_SAVE_DEBOUNCE_MS,
         snapshotProvider = {
             when (formState.selectedTab) {
-                HabitSheetTab.HABIT ->
+                HabitSheetTab.HABIT -> {
                     HabitFormSnapshot(
                         title = title,
                         description = descriptionState.value.text,
@@ -433,8 +439,9 @@ internal fun HabitBottomSheetContent(
                         reminderDate = formState.reminderDate,
                         habitType = formState.selectedHabitType,
                     )
+                }
 
-                HabitSheetTab.HABIT_CHAIN ->
+                HabitSheetTab.HABIT_CHAIN -> {
                     ChainFormSnapshot(
                         title = title,
                         description = descriptionState.value.text,
@@ -444,6 +451,7 @@ internal fun HabitBottomSheetContent(
                         repeatDays = formState.selectedRepeatDays,
                         periodicReminder = formState.reminderDate,
                     )
+                }
             }
         },
         onSnapshot = { snapshot ->
@@ -454,7 +462,7 @@ internal fun HabitBottomSheetContent(
     val onSheetDismissRequest: () -> Unit = {
         val currentSnapshot: Any =
             when (formState.selectedTab) {
-                HabitSheetTab.HABIT ->
+                HabitSheetTab.HABIT -> {
                     HabitFormSnapshot(
                         title = title,
                         description = descriptionState.value.text,
@@ -464,8 +472,9 @@ internal fun HabitBottomSheetContent(
                         reminderDate = formState.reminderDate,
                         habitType = formState.selectedHabitType,
                     )
+                }
 
-                HabitSheetTab.HABIT_CHAIN ->
+                HabitSheetTab.HABIT_CHAIN -> {
                     ChainFormSnapshot(
                         title = title,
                         description = descriptionState.value.text,
@@ -475,6 +484,7 @@ internal fun HabitBottomSheetContent(
                         repeatDays = formState.selectedRepeatDays,
                         periodicReminder = formState.reminderDate,
                     )
+                }
             }
         if (autoSaveEnabled && title.isNotBlank()) {
             autosaveController.trySave(currentSnapshot, isSaveable = isSnapshotSaveable, onSave = dispatchAutosave)
@@ -496,14 +506,17 @@ internal fun HabitBottomSheetContent(
             if (!isTitleError) {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 when (formState.selectedTab) {
-                    HabitSheetTab.HABIT ->
+                    HabitSheetTab.HABIT -> {
                         onConfirmHabit(title, descriptionState.value.text)
-                    HabitSheetTab.HABIT_CHAIN ->
+                    }
+
+                    HabitSheetTab.HABIT_CHAIN -> {
                         onConfirmHabitChain(
                             title,
                             descriptionState.value.text,
                             selectedHabitIds,
                         )
+                    }
                 }
             }
         }

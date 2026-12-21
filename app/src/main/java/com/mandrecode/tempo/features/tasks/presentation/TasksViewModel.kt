@@ -112,6 +112,10 @@ class TasksViewModel
         // reminders that no longer matter.
         internal var permissionLookupJob: Job? = null
 
+        internal suspend fun sendEffect(effect: TasksContract.UiEffect) {
+            _uiEffect.send(effect)
+        }
+
         internal suspend fun showSnackbar(
             @StringRes messageResId: Int,
             formatArgs: List<Any> = emptyList(),
@@ -163,24 +167,63 @@ class TasksViewModel
 
         fun onEvent(event: TasksContract.UiEvent) {
             when (event) {
-                is TasksContract.UiEvent.CategorySelected -> selectCategory(event.categoryId)
-                is TasksContract.UiEvent.ShowDefaultCategory -> showDefaultCategory()
-                is TasksContract.UiEvent.ShowCategoryDialog -> showCategoryDialog(event.category)
-                is TasksContract.UiEvent.HideCategoryDialog -> hideCategoryDialog()
-                is TasksContract.UiEvent.AddCategory ->
+                is TasksContract.UiEvent.CategorySelected -> {
+                    selectCategory(event.categoryId)
+                }
+
+                is TasksContract.UiEvent.ShowDefaultCategory -> {
+                    showDefaultCategory()
+                }
+
+                is TasksContract.UiEvent.ShowCategoryDialog -> {
+                    showCategoryDialog(event.category)
+                }
+
+                is TasksContract.UiEvent.HideCategoryDialog -> {
+                    hideCategoryDialog()
+                }
+
+                is TasksContract.UiEvent.AddCategory -> {
                     addCategory(event.name, event.color, event.icon, event.sectionsEnabled)
-                is TasksContract.UiEvent.UpdateCategory -> updateCategory(event.category)
-                is TasksContract.UiEvent.RequestDeleteCategory -> requestDeleteCategory(event.category)
-                is TasksContract.UiEvent.CancelDeleteCategory -> cancelDeleteCategory()
-                is TasksContract.UiEvent.DeleteCategory -> deleteCategory(event.category)
-                is TasksContract.UiEvent.ClearCategoryError -> clearCategoryError()
-                is TasksContract.UiEvent.SetDefaultCategory -> setDefaultCategory(event.categoryId)
-                is TasksContract.UiEvent.ReorderCategories ->
+                }
+
+                is TasksContract.UiEvent.UpdateCategory -> {
+                    updateCategory(event.category)
+                }
+
+                is TasksContract.UiEvent.RequestDeleteCategory -> {
+                    requestDeleteCategory(event.category)
+                }
+
+                is TasksContract.UiEvent.CancelDeleteCategory -> {
+                    cancelDeleteCategory()
+                }
+
+                is TasksContract.UiEvent.DeleteCategory -> {
+                    deleteCategory(event.category)
+                }
+
+                is TasksContract.UiEvent.ClearCategoryError -> {
+                    clearCategoryError()
+                }
+
+                is TasksContract.UiEvent.SetDefaultCategory -> {
+                    setDefaultCategory(event.categoryId)
+                }
+
+                is TasksContract.UiEvent.ReorderCategories -> {
                     reorderCategories(event.fromIndex, event.toIndex, event.categories)
-                is TasksContract.UiEvent.ShowTaskDialog ->
+                }
+
+                is TasksContract.UiEvent.ShowTaskDialog -> {
                     showTaskDialog(event.task, event.parentTaskId, event.sectionId)
-                is TasksContract.UiEvent.HideTaskDialog -> hideTaskDialog()
-                is TasksContract.UiEvent.CreateOrUpdateTask ->
+                }
+
+                is TasksContract.UiEvent.HideTaskDialog -> {
+                    hideTaskDialog()
+                }
+
+                is TasksContract.UiEvent.CreateOrUpdateTask -> {
                     createOrUpdateTask(
                         event.title,
                         event.description,
@@ -188,14 +231,41 @@ class TasksViewModel
                         event.parentTaskId,
                         event.autoSave,
                     )
-                is TasksContract.UiEvent.ToggleTaskCompletion -> toggleTaskCompletion(event.task)
-                is TasksContract.UiEvent.RequestDeleteTask -> requestDeleteTask(event.task)
-                is TasksContract.UiEvent.CancelDeleteTask -> cancelDeleteTask()
-                is TasksContract.UiEvent.ConfirmDeleteTask -> confirmDeleteTask(event.task)
-                is TasksContract.UiEvent.ClearTaskErrors -> clearTaskErrors()
-                is TasksContract.UiEvent.SetPriority -> onSetPriority(event.priority)
-                is TasksContract.UiEvent.ClearPriority -> onClearPriority()
-                is TasksContract.UiEvent.SetReminder ->
+                }
+
+                is TasksContract.UiEvent.ToggleTaskCompletion -> {
+                    toggleTaskCompletion(event.task)
+                }
+
+                is TasksContract.UiEvent.RequestDeleteTask -> {
+                    requestDeleteTask(event.task)
+                }
+
+                is TasksContract.UiEvent.CancelDeleteTask -> {
+                    cancelDeleteTask()
+                }
+
+                is TasksContract.UiEvent.ConfirmDeleteTask -> {
+                    confirmDeleteTask(event.task)
+                }
+
+                is TasksContract.UiEvent.ShareTask -> {
+                    shareTask(event.taskId, event.title, event.description)
+                }
+
+                is TasksContract.UiEvent.ClearTaskErrors -> {
+                    clearTaskErrors()
+                }
+
+                is TasksContract.UiEvent.SetPriority -> {
+                    onSetPriority(event.priority)
+                }
+
+                is TasksContract.UiEvent.ClearPriority -> {
+                    onClearPriority()
+                }
+
+                is TasksContract.UiEvent.SetReminder -> {
                     setReminder(
                         event.year,
                         event.month,
@@ -203,51 +273,147 @@ class TasksViewModel
                         event.hour,
                         event.minute,
                     )
-                is TasksContract.UiEvent.ClearReminder -> clearReminder()
-                is TasksContract.UiEvent.AddAttachments -> addAttachments(event.uris)
-                is TasksContract.UiEvent.RemoveAttachment -> removeAttachment(event.attachment)
-                is TasksContract.UiEvent.AttachmentOpenFailed -> onAttachmentOpenFailed()
-                is TasksContract.UiEvent.SetPeriodicity -> onSetPeriodicity(event.periodicity)
-                is TasksContract.UiEvent.ClearPeriodicity -> onClearPeriodicity()
-                is TasksContract.UiEvent.SetPeriodicityInterval -> onSetPeriodicityInterval(event.interval)
-                is TasksContract.UiEvent.SetRepeatDays -> onSetRepeatDays(event.days)
-                is TasksContract.UiEvent.SetMonthDayOption -> onSetMonthDayOption(event.option)
-                is TasksContract.UiEvent.SetPeriodicityEndDate -> onSetPeriodicityEndDate(event.endDate)
-                is TasksContract.UiEvent.SetSortOption -> setSortOption(event.sortOption)
-                is TasksContract.UiEvent.ShowSortMenu -> showSortMenu()
-                is TasksContract.UiEvent.HideSortMenu -> hideSortMenu()
-                is TasksContract.UiEvent.ToggleCompletedTasksVisibility -> toggleCompletedTasksVisibility()
-                is TasksContract.UiEvent.ToggleTaskExpanded -> toggleTaskExpanded(event.taskId)
-                is TasksContract.UiEvent.ReorderTasks ->
+                }
+
+                is TasksContract.UiEvent.ClearReminder -> {
+                    clearReminder()
+                }
+
+                is TasksContract.UiEvent.AddAttachments -> {
+                    addAttachments(event.uris)
+                }
+
+                is TasksContract.UiEvent.RemoveAttachment -> {
+                    removeAttachment(event.attachment)
+                }
+
+                is TasksContract.UiEvent.AttachmentOpenFailed -> {
+                    onAttachmentOpenFailed()
+                }
+
+                is TasksContract.UiEvent.SetPeriodicity -> {
+                    onSetPeriodicity(event.periodicity)
+                }
+
+                is TasksContract.UiEvent.ClearPeriodicity -> {
+                    onClearPeriodicity()
+                }
+
+                is TasksContract.UiEvent.SetPeriodicityInterval -> {
+                    onSetPeriodicityInterval(event.interval)
+                }
+
+                is TasksContract.UiEvent.SetRepeatDays -> {
+                    onSetRepeatDays(event.days)
+                }
+
+                is TasksContract.UiEvent.SetMonthDayOption -> {
+                    onSetMonthDayOption(event.option)
+                }
+
+                is TasksContract.UiEvent.SetPeriodicityEndDate -> {
+                    onSetPeriodicityEndDate(event.endDate)
+                }
+
+                is TasksContract.UiEvent.SetSortOption -> {
+                    setSortOption(event.sortOption)
+                }
+
+                is TasksContract.UiEvent.ShowSortMenu -> {
+                    showSortMenu()
+                }
+
+                is TasksContract.UiEvent.HideSortMenu -> {
+                    hideSortMenu()
+                }
+
+                is TasksContract.UiEvent.ToggleCompletedTasksVisibility -> {
+                    toggleCompletedTasksVisibility()
+                }
+
+                is TasksContract.UiEvent.ToggleTaskExpanded -> {
+                    toggleTaskExpanded(event.taskId)
+                }
+
+                is TasksContract.UiEvent.ReorderTasks -> {
                     reorderTasks(
                         event.fromIndex,
                         event.toIndex,
                         event.tasks,
                     )
-                is TasksContract.UiEvent.ReorderSubtasks ->
+                }
+
+                is TasksContract.UiEvent.ReorderSubtasks -> {
                     reorderTasks(
                         event.fromIndex,
                         event.toIndex,
                         event.subtasks,
                     )
-                is TasksContract.UiEvent.AddSection -> addSection(event.name, event.afterSectionId)
-                is TasksContract.UiEvent.RenameSection -> renameSection(event.sectionId, event.name)
-                is TasksContract.UiEvent.ReorderSections ->
+                }
+
+                is TasksContract.UiEvent.AddSection -> {
+                    addSection(event.name, event.afterSectionId)
+                }
+
+                is TasksContract.UiEvent.RenameSection -> {
+                    renameSection(event.sectionId, event.name)
+                }
+
+                is TasksContract.UiEvent.ReorderSections -> {
                     reorderSections(event.fromIndex, event.toIndex, event.sections)
-                is TasksContract.UiEvent.DeleteSection -> deleteSection(event.section)
-                is TasksContract.UiEvent.ToggleSectionCollapsed -> toggleSectionCollapsed(event.sectionId)
-                is TasksContract.UiEvent.MoveTaskToSection ->
+                }
+
+                is TasksContract.UiEvent.DeleteSection -> {
+                    deleteSection(event.section)
+                }
+
+                is TasksContract.UiEvent.ToggleSectionCollapsed -> {
+                    toggleSectionCollapsed(event.sectionId)
+                }
+
+                is TasksContract.UiEvent.MoveTaskToSection -> {
                     moveTaskToSection(event.taskId, event.sectionId, event.index)
-                is TasksContract.UiEvent.SetTaskSection -> setTaskFormSection(event.sectionId)
-                is TasksContract.UiEvent.RequestDeleteCompletedTasks -> requestDeleteCompletedTasks()
-                is TasksContract.UiEvent.CancelDeleteCompletedTasks -> cancelDeleteCompletedTasks()
-                is TasksContract.UiEvent.ConfirmDeleteCompletedTasks -> confirmDeleteCompletedTasks()
-                is TasksContract.UiEvent.DismissPermissionRequestDialog -> dismissPermissionRequestDialog()
-                is TasksContract.UiEvent.DismissPermissionRevokedDialog -> dismissPermissionRevokedDialog()
-                is TasksContract.UiEvent.ConfirmClearAllReminders -> confirmClearAllReminders()
-                is TasksContract.UiEvent.OnPermissionsGranted -> onPermissionsGranted()
-                is TasksContract.UiEvent.UndoDeletion -> undoDeletion(event.token)
-                is TasksContract.UiEvent.DismissDeletionUndo -> dismissDeletionUndo(event.token)
+                }
+
+                is TasksContract.UiEvent.SetTaskSection -> {
+                    setTaskFormSection(event.sectionId)
+                }
+
+                is TasksContract.UiEvent.RequestDeleteCompletedTasks -> {
+                    requestDeleteCompletedTasks()
+                }
+
+                is TasksContract.UiEvent.CancelDeleteCompletedTasks -> {
+                    cancelDeleteCompletedTasks()
+                }
+
+                is TasksContract.UiEvent.ConfirmDeleteCompletedTasks -> {
+                    confirmDeleteCompletedTasks()
+                }
+
+                is TasksContract.UiEvent.DismissPermissionRequestDialog -> {
+                    dismissPermissionRequestDialog()
+                }
+
+                is TasksContract.UiEvent.DismissPermissionRevokedDialog -> {
+                    dismissPermissionRevokedDialog()
+                }
+
+                is TasksContract.UiEvent.ConfirmClearAllReminders -> {
+                    confirmClearAllReminders()
+                }
+
+                is TasksContract.UiEvent.OnPermissionsGranted -> {
+                    onPermissionsGranted()
+                }
+
+                is TasksContract.UiEvent.UndoDeletion -> {
+                    undoDeletion(event.token)
+                }
+
+                is TasksContract.UiEvent.DismissDeletionUndo -> {
+                    dismissDeletionUndo(event.token)
+                }
             }
         }
 

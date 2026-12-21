@@ -562,9 +562,9 @@ enum class TempoIcon(
             val escaped = Regex.escape(keyword)
             val pattern =
                 if (keyword.length > WHOLE_WORD_BOUNDARY_MAX_LENGTH) {
-                    "(?<![\\p{L}\\p{N}])$escaped"
+                    """(?<![\p{L}\p{N}])$escaped"""
                 } else {
-                    "(?<![\\p{L}\\p{N}])$escaped(?:es|s)?(?![\\p{L}\\p{N}])"
+                    """(?<![\p{L}\p{N}])$escaped(?:es|s)?(?![\p{L}\p{N}])"""
                 }
             return Regex(pattern)
         }

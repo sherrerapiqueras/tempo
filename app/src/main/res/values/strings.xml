@@ -41,6 +41,7 @@
     <string name="task_deleted">Task deleted successfully</string>
     <string name="error_deleting_task">Failed to delete task</string>
     <string name="delete_task">Delete task</string>
+    <string name="share_task">Share task</string>
 
     <plurals name="tasks_count">
         <item quantity="one">1 task</item>

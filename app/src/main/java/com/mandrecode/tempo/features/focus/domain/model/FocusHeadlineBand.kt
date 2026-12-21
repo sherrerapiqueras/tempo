@@ -30,14 +30,21 @@ enum class FocusHeadlineBand {
             completedCount: Int,
         ): FocusHeadlineBand =
             when {
-                scheduledCount <= 0 -> NOTHING_SCHEDULED
-                completedCount >= scheduledCount -> COMPLETE
-                else ->
+                scheduledCount <= 0 -> {
+                    NOTHING_SCHEDULED
+                }
+
+                completedCount >= scheduledCount -> {
+                    COMPLETE
+                }
+
+                else -> {
                     when (completedCount.toDouble() / scheduledCount) {
                         in 0.0..<UNDER_WAY_THRESHOLD -> JUST_STARTED
                         in UNDER_WAY_THRESHOLD..<NEARLY_THERE_THRESHOLD -> UNDER_WAY
                         else -> NEARLY_THERE
                     }
+                }
             }
     }
 }

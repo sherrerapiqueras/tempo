@@ -7,8 +7,13 @@ pluginManagement {
                 includeGroupByRegex("androidx.*")
             }
         }
-        mavenCentral()
+        // GitHub Actions shared egress IPs frequently hit HTTP 429 on Maven Central;
+        // prefer Google's Maven Central mirror in CI and fall back to Maven Central if needed.
+        if (System.getenv("CI") != null) {
+            maven("https://maven-central.storage-download.googleapis.com/maven2/")
+        }
         gradlePluginPortal()
+        mavenCentral()
     }
 }
 plugins {
@@ -42,6 +47,9 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
+        if (System.getenv("CI") != null) {
+            maven("https://maven-central.storage-download.googleapis.com/maven2/")
+        }
         mavenCentral()
     }
 }

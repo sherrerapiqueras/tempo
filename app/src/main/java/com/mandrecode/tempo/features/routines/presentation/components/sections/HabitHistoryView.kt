@@ -449,10 +449,13 @@ private fun HabitDot(
         targetValue =
             when {
                 !isScheduled -> outlineColor.copy(alpha = 0.35f)
+
                 isCompleted -> primaryColor
+
                 // Paused days sit between "done" and "missed": a faded fill of the completed
                 // color, so the gap next to an unchanged streak label reads as intentional.
                 isPaused -> primaryColor.copy(alpha = PAUSED_DOT_ALPHA)
+
                 else -> Color.Transparent
             },
         animationSpec = tween(durationMillis = 220),

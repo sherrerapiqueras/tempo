@@ -33,16 +33,22 @@ class TaskReminderSchedulerImpl(
         val currentTimeMillis = currentTimeMillisProvider()
 
         return when {
-            triggerAtMillis < currentTimeMillis -> ScheduleResult.Skipped
-            !taskAlarmScheduler.canScheduleExactAlarms() ->
+            triggerAtMillis < currentTimeMillis -> {
+                ScheduleResult.Skipped
+            }
+
+            !taskAlarmScheduler.canScheduleExactAlarms() -> {
                 ScheduleResult.PermissionError(context.getString(R.string.error_exact_alarm_permission))
-            else ->
+            }
+
+            else -> {
                 try {
                     taskAlarmScheduler.scheduleTaskReminder(task.id, triggerAtMillis)
                     ScheduleResult.Success(reminderDate)
                 } catch (_: SecurityException) {
                     ScheduleResult.PermissionError(context.getString(R.string.error_security_exception))
                 }
+            }
         }
     }
 

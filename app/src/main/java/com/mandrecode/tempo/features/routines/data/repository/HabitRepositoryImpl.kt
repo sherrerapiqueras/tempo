@@ -138,13 +138,17 @@ class HabitRepositoryImpl
                         // live activity session (e.g. overnight continuation after notification start).
                         val chainIdsForUpdate =
                             when {
-                                date == today || fromNotification -> habitChainMemberDao.getChainIdsForHabit(id)
-                                else ->
+                                date == today || fromNotification -> {
+                                    habitChainMemberDao.getChainIdsForHabit(id)
+                                }
+
+                                else -> {
                                     habitChainMemberDao
                                         .getChainIdsForHabit(id)
                                         .filter { chainId ->
                                             liveActivityManager.hasActiveLiveActivity(chainId)
                                         }
+                                }
                             }
 
                         if (chainIdsForUpdate.isNotEmpty()) {

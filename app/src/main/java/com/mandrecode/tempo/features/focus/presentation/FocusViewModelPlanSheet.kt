@@ -20,14 +20,18 @@ import kotlinx.datetime.toLocalDateTime
  */
 internal fun FocusViewModel.onPlanSheetEvent(event: FocusContract.UiEvent) {
     when (event) {
-        FocusContract.UiEvent.UndatedTasksClicked -> openPlanSheet()
+        FocusContract.UiEvent.UndatedTasksClicked -> {
+            openPlanSheet()
+        }
 
         is FocusContract.UiEvent.PlanTask -> {
             val now = clock.now().toLocalDateTime(TimeZone.currentSystemDefault())
             askFor(event.taskId, PlanReminderTimeUtil.resolve(event.date, now))
         }
 
-        is FocusContract.UiEvent.UnplanTask -> askFor(event.taskId, reminderDate = null)
+        is FocusContract.UiEvent.UnplanTask -> {
+            askFor(event.taskId, reminderDate = null)
+        }
 
         FocusContract.UiEvent.ClosePlanSheet -> {
             val sheet = mutableUiState.value.planSheet ?: return
@@ -45,10 +49,13 @@ internal fun FocusViewModel.onPlanSheetEvent(event: FocusContract.UiEvent) {
             }
         }
 
-        is FocusContract.UiEvent.UndoPlanBatch ->
+        is FocusContract.UiEvent.UndoPlanBatch -> {
             viewModelScope.launch { restoreTaskReminders(event.batch) }
+        }
 
-        else -> onEditorEvent(event)
+        else -> {
+            onEditorEvent(event)
+        }
     }
 }
 

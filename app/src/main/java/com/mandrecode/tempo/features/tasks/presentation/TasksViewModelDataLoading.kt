@@ -91,9 +91,13 @@ internal fun TasksViewModel.loadData() {
             // current selection instead of inventing an id, which would also be stored as the choice.
             val effectiveSelectedId =
                 when {
-                    allCategories.isEmpty() || allCategories.any { it.id == selectedCategoryId } ->
+                    allCategories.isEmpty() || allCategories.any { it.id == selectedCategoryId } -> {
                         selectedCategoryId
-                    else -> allCategories.firstOrNull { it.isDefault }?.id ?: allCategories.first().id
+                    }
+
+                    else -> {
+                        allCategories.firstOrNull { it.isDefault }?.id ?: allCategories.first().id
+                    }
                 }
 
             val uncompletedTasksCounts =
@@ -118,51 +122,58 @@ internal fun TasksViewModel.loadData() {
 
             val activeTaskGroups: ImmutableMap<ActiveGroupKey, ImmutableList<Task>> =
                 when (sortOption) {
-                    SortOption.BY_DATE ->
+                    SortOption.BY_DATE -> {
                         run {
                             val byDateGroups: Map<ActiveGroupKey, List<Task>> =
                                 activeTasks
                                     .groupBy { task ->
                                         when {
-                                            task.reminderDate == null ->
+                                            task.reminderDate == null -> {
                                                 ActiveGroupKey.ByDate(null)
+                                            }
 
-                                            task.reminderDate.date < today ->
+                                            task.reminderDate.date < today -> {
                                                 ActiveGroupKey.Overdue
+                                            }
 
-                                            else ->
+                                            else -> {
                                                 ActiveGroupKey.ByDate(task.reminderDate.date)
+                                            }
                                         }
                                     }
                             byDateGroups.toImmutableListMap()
                         }
+                    }
 
-                    SortOption.BY_PRIORITY ->
+                    SortOption.BY_PRIORITY -> {
                         run {
                             val byPriorityGroups: Map<ActiveGroupKey, List<Task>> =
                                 activeTasks
                                     .groupBy { ActiveGroupKey.ByPriority(it.priority) }
                             byPriorityGroups.toImmutableListMap()
                         }
+                    }
 
-                    SortOption.BY_TITLE ->
+                    SortOption.BY_TITLE -> {
                         if (activeTasks.isEmpty()) {
                             persistentMapOf()
                         } else {
                             persistentMapOf(ActiveGroupKey.ByTitle to activeTasks.toPersistentList())
                         }
+                    }
 
-                    SortOption.MANUAL ->
+                    SortOption.MANUAL -> {
                         if (activeTasks.isEmpty()) {
                             persistentMapOf()
                         } else {
                             persistentMapOf(ActiveGroupKey.Flat to activeTasks.toPersistentList())
                         }
+                    }
                 }
 
             val completedTaskGroups: ImmutableMap<CompletedGroupKey, ImmutableList<Task>> =
                 when (sortOption) {
-                    SortOption.BY_DATE ->
+                    SortOption.BY_DATE -> {
                         run {
                             val byDateGroups: Map<CompletedGroupKey, List<Task>> =
                                 completedTasks
@@ -170,8 +181,9 @@ internal fun TasksViewModel.loadData() {
                                     .groupBy { CompletedGroupKey.ByDate(it.completedAt?.date) }
                             byDateGroups.toImmutableListMap()
                         }
+                    }
 
-                    SortOption.BY_PRIORITY ->
+                    SortOption.BY_PRIORITY -> {
                         run {
                             val byPriorityGroups: Map<CompletedGroupKey, List<Task>> =
                                 completedTasks
@@ -179,20 +191,23 @@ internal fun TasksViewModel.loadData() {
                                     .groupBy { CompletedGroupKey.ByPriority(it.priority) }
                             byPriorityGroups.toImmutableListMap()
                         }
+                    }
 
-                    SortOption.BY_TITLE ->
+                    SortOption.BY_TITLE -> {
                         if (completedTasks.isEmpty()) {
                             persistentMapOf()
                         } else {
                             persistentMapOf(CompletedGroupKey.ByTitle to completedTasks.toPersistentList())
                         }
+                    }
 
-                    SortOption.MANUAL ->
+                    SortOption.MANUAL -> {
                         if (completedTasks.isEmpty()) {
                             persistentMapOf()
                         } else {
                             persistentMapOf(CompletedGroupKey.Flat to completedTasks.toPersistentList())
                         }
+                    }
                 }
 
             val subtasksMap: ImmutableMap<Long, ImmutableList<Task>> =
@@ -283,6 +298,7 @@ internal fun TasksViewModel.loadData() {
                         sectionedList = data.sectionedList,
                         sectionsByCategory = data.sectionsByCategory,
                         selectedCategoryId = data.effectiveSelectedId,
+                        listCategoryId = data.effectiveSelectedId,
                         sortOption = sortOption,
                         isLoading = false,
                     )

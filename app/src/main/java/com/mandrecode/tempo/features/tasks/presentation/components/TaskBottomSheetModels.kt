@@ -16,6 +16,7 @@ import kotlinx.datetime.LocalDateTime
 
 internal const val TASK_BOTTOM_SHEET_TITLE_FIELD_TEST_TAG = "task_bottom_sheet_title_field"
 internal const val TASK_BOTTOM_SHEET_DESCRIPTION_FIELD_TEST_TAG = "task_bottom_sheet_description_field"
+internal const val TASK_BOTTOM_SHEET_SHARE_BUTTON_TEST_TAG = "task_bottom_sheet_share_button"
 internal const val TASK_PERIODICITY_END_DATE_ROW_TEST_TAG = "task_periodicity_end_date_row"
 
 /**
@@ -67,6 +68,7 @@ internal data class TaskBottomSheetBodyActions(
     val onSetRepeatDays: (Set<DayOfWeek>?) -> Unit,
     val onSetMonthDayOption: (MonthDayOption?) -> Unit,
     val onToggleCompletion: ((Task) -> Unit)?,
+    val onShare: (() -> Unit)? = null,
     val attachmentActions: TaskAttachmentActions? = null,
     val onSelectSection: (Long?) -> Unit = {},
     val onSetPeriodicityEndDate: (LocalDate?) -> Unit = {},

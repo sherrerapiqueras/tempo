@@ -155,20 +155,25 @@ class HabitChainLiveActivityManager
 
                 val contentText =
                     when {
-                        allCompleted -> context.getString(R.string.habit_chain_all_done)
-                        currentHabitTitle != null ->
+                        allCompleted -> {
+                            context.getString(R.string.habit_chain_all_done)
+                        }
+
+                        currentHabitTitle != null -> {
                             context.getString(
                                 R.string.habit_chain_next_habit,
                                 currentHabitTitle,
                             )
+                        }
 
-                        else ->
+                        else -> {
                             context.resources.getQuantityString(
                                 R.plurals.habit_chain_progress_text,
                                 totalCount,
                                 completedCount,
                                 totalCount,
                             )
+                        }
                     }
 
                 // Build the base notification using NotificationCompat for backward compatibility

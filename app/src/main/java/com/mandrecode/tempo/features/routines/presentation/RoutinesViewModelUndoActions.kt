@@ -21,9 +21,13 @@ internal fun RoutinesViewModel.undoDeletion(token: Long) {
         try {
             val result =
                 when (pending) {
-                    is PendingRoutineDeletion.Habit -> restoreDeletedHabitUseCase(pending.snapshot)
-                    is PendingRoutineDeletion.HabitChain ->
+                    is PendingRoutineDeletion.Habit -> {
+                        restoreDeletedHabitUseCase(pending.snapshot)
+                    }
+
+                    is PendingRoutineDeletion.HabitChain -> {
                         restoreDeletedHabitChainUseCase(pending.snapshot)
+                    }
                 }
             pendingDeletionSnapshots.remove(token)
             showSnackbar(

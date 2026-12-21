@@ -59,6 +59,7 @@ private fun PreviewSheet(
             onConfirm = { _, _, _ -> },
             task = task,
             onDelete = if (task != null) ({}) else null,
+            onShare = if (task != null) ({ _, _ -> }) else null,
             onToggleCompletion = if (task != null) ({}) else null,
         )
     }

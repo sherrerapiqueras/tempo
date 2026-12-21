@@ -31,8 +31,14 @@ class RenameTaskSectionUseCase
         ): Result {
             val trimmedName = name.trim()
             return when (ValidationUtils.validateCategoryName(trimmedName)) {
-                ValidationResult.Empty -> Result.EmptyName
-                ValidationResult.TooLong -> Result.TooLong
+                ValidationResult.Empty -> {
+                    Result.EmptyName
+                }
+
+                ValidationResult.TooLong -> {
+                    Result.TooLong
+                }
+
                 else -> {
                     val section = sectionRepository.getSectionById(sectionId) ?: return Result.NotFound
                     val clash =

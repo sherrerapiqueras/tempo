@@ -94,12 +94,17 @@ internal fun AnimatedOnboardingButton(
 
     when (style) {
         // Tonal is a filled button too; only its colours differ.
-        OnboardingButtonStyle.Primary, OnboardingButtonStyle.Tonal ->
+        OnboardingButtonStyle.Primary, OnboardingButtonStyle.Tonal -> {
             PrimaryOnboardingButton(label, onHapticClick, interactionSource, shape, colors, buttonModifier)
-        OnboardingButtonStyle.Glass ->
+        }
+
+        OnboardingButtonStyle.Glass -> {
             GlassOnboardingButton(label, onHapticClick, interactionSource, shape, colors, buttonModifier)
-        OnboardingButtonStyle.Text ->
+        }
+
+        OnboardingButtonStyle.Text -> {
             TextOnboardingButton(label, onHapticClick, interactionSource, shape, colors, buttonModifier)
+        }
     }
 }
 
@@ -114,26 +119,33 @@ private fun progressColor(isComplete: Boolean): Color =
 @Composable
 private fun onboardingButtonColors(style: OnboardingButtonStyle): OnboardingButtonColors =
     when (style) {
-        OnboardingButtonStyle.Primary ->
+        OnboardingButtonStyle.Primary -> {
             OnboardingButtonColors(
                 container = MaterialTheme.colorScheme.primary,
                 content = MaterialTheme.colorScheme.onPrimary,
             )
-        OnboardingButtonStyle.Tonal ->
+        }
+
+        OnboardingButtonStyle.Tonal -> {
             OnboardingButtonColors(
                 container = MaterialTheme.colorScheme.secondaryContainer,
                 content = MaterialTheme.colorScheme.onSecondaryContainer,
             )
-        OnboardingButtonStyle.Glass ->
+        }
+
+        OnboardingButtonStyle.Glass -> {
             OnboardingButtonColors(
                 container = Color.Transparent,
                 content = MaterialTheme.colorScheme.primary,
             )
-        OnboardingButtonStyle.Text ->
+        }
+
+        OnboardingButtonStyle.Text -> {
             OnboardingButtonColors(
                 container = Color.Transparent,
                 content = MaterialTheme.colorScheme.primary,
             )
+        }
     }
 
 @Composable

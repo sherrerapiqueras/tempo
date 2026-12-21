@@ -22,6 +22,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -165,6 +167,22 @@ private fun TaskTitleSection(
                     .testTag(TASK_BOTTOM_SHEET_TITLE_FIELD_TEST_TAG)
                     .taskTitleFocus(focusConfig),
         )
+        if (task != null && actions.onShare != null) {
+            IconButton(
+                onClick = actions.onShare,
+                enabled = state.taskTitle.isNotBlank(),
+                colors =
+                    IconButtonDefaults.iconButtonColors(
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                modifier = Modifier.testTag(TASK_BOTTOM_SHEET_SHARE_BUTTON_TEST_TAG),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_share),
+                    contentDescription = stringResource(R.string.share_task),
+                )
+            }
+        }
     }
 }
 

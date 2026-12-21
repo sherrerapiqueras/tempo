@@ -73,16 +73,20 @@ internal fun TasksViewModel.addAttachments(uris: List<String>) {
         var attachFailed = false
         when {
             // The editor closed, or another one opened, while the files were copying.
-            !form.isVisible || form.editorSessionId != editorSessionId ->
+            !form.isVisible || form.editorSessionId != editorSessionId -> {
                 imported.forEach { discardQuietly(it) }
+            }
 
-            editingTask != null -> attachFailed = !attachPendingAttachments(imported, editingTask.id)
+            editingTask != null -> {
+                attachFailed = !attachPendingAttachments(imported, editingTask.id)
+            }
 
-            else ->
+            else -> {
                 mutableUiState.update {
                     val attachments = (it.taskForm.attachments + imported).toPersistentList()
                     it.copy(taskForm = it.taskForm.copy(attachments = attachments))
                 }
+            }
         }
 
         // Every kind of rejection is reported: a pick with an oversized file and an unreadable

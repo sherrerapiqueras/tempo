@@ -111,12 +111,25 @@ class RestoreDriveBackupUseCase
             // Not while a backup runs: one that read the database before this import committed would
             // then upload the old data as the newest backup. Downloading can overlap; writing can't.
             return when (val outcome = lock.withLock { importBackup(content, mode, passphrase) }) {
-                is ImportOutcome.Success -> RestoreOutcome.Restored(outcome.summary)
-                ImportOutcome.WrongPassphrase -> RestoreOutcome.WrongPassphrase
-                ImportOutcome.CorruptFile -> RestoreOutcome.Corrupt
-                is ImportOutcome.UnsupportedVersion ->
+                is ImportOutcome.Success -> {
+                    RestoreOutcome.Restored(outcome.summary)
+                }
+
+                ImportOutcome.WrongPassphrase -> {
+                    RestoreOutcome.WrongPassphrase
+                }
+
+                ImportOutcome.CorruptFile -> {
+                    RestoreOutcome.Corrupt
+                }
+
+                is ImportOutcome.UnsupportedVersion -> {
                     RestoreOutcome.NewerVersion(outcome.fileVersion, outcome.maxSupported)
-                is ImportOutcome.ValidationFailed -> RestoreOutcome.Invalid
+                }
+
+                is ImportOutcome.ValidationFailed -> {
+                    RestoreOutcome.Invalid
+                }
             }
         }
     }

@@ -89,7 +89,9 @@ private fun settingsButtonColors(
         targetValue =
             when {
                 isPressed -> colorScheme.primaryContainer
+
                 selected -> colorScheme.secondaryContainer
+
                 // The add-category chip's fill, so the header gradient shows through it.
                 else -> colorScheme.surfaceVariant.copy(alpha = REST_CONTAINER_ALPHA)
             },

@@ -75,9 +75,14 @@ fun dropActionFor(
     manualOrder: Boolean = true,
 ): SectionDropAction? =
     when {
-        target.sectionId != fromSectionId ->
+        target.sectionId != fromSectionId -> {
             SectionDropAction.Move(target.sectionId, if (manualOrder) target.position else Int.MAX_VALUE)
-        !manualOrder -> null
+        }
+
+        !manualOrder -> {
+            null
+        }
+
         else -> {
             val toIndex = if (target.position > fromIndex) target.position - 1 else target.position
             if (toIndex == fromIndex) null else SectionDropAction.Reorder(fromIndex, toIndex)

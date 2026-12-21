@@ -31,9 +31,9 @@ import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 
+// One binding per repository; the function count grows with the app, not with complexity.
 @Module
 @InstallIn(SingletonComponent::class)
-// One binding per repository; the function count grows with the app, not with complexity.
 @Suppress("TooManyFunctions")
 abstract class RepositoryModule {
     @Binds

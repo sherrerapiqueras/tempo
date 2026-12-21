@@ -164,18 +164,23 @@ private fun FocusPaneContent(
     onEvent: (FocusContract.UiEvent) -> Unit,
 ) {
     when (pane.shownPane) {
-        FocusPane.EDITOR -> pane.shownTarget?.let { pane.content(it, SheetPlacement.DockedPane) }
+        FocusPane.EDITOR -> {
+            pane.shownTarget?.let { pane.content(it, SheetPlacement.DockedPane) }
+        }
+
         // Its own view model, as the session sheet has: the state it shows comes from the
         // repositories both observe. A subtask it opens goes to the agenda's editor, which takes
         // over the pane.
-        FocusPane.SESSION ->
+        FocusPane.SESSION -> {
             FocusSessionRoute(
                 onBack = onCloseSession,
                 placement = SheetPlacement.DockedPane,
                 onEditTask = { onEvent(FocusContract.UiEvent.EditTask(it)) },
                 viewModel = viewModel(key = DOCKED_SESSION_VIEW_MODEL_KEY),
             )
-        FocusPane.NONE -> Unit
+        }
+
+        FocusPane.NONE -> {}
     }
 }
 
@@ -229,14 +234,16 @@ private fun FocusEffects(
     LaunchedEffect(uiEffect, snackbarHostState) {
         uiEffect.collect { effect ->
             when (effect) {
-                FocusContract.UiEffect.OpenSessionScreen -> currentOnOpenSession()
+                FocusContract.UiEffect.OpenSessionScreen -> {
+                    currentOnOpenSession()
+                }
 
                 // Launched rather than awaited. A snackbar stands for seconds, and this collector
                 // is also where navigation arrives — awaiting it would leave a session started
                 // from Up next running with no screen opening until the notice about the planning
                 // had gone. Concurrent shows still queue on the host's own mutex, so nothing is
                 // lost by not waiting here.
-                is FocusContract.UiEffect.PlanBatchConfirmed ->
+                is FocusContract.UiEffect.PlanBatchConfirmed -> {
                     launch {
                         val result =
                             snackbarHostState.showSnackbar(
@@ -255,6 +262,7 @@ private fun FocusEffects(
                             currentOnEvent(FocusContract.UiEvent.UndoPlanBatch(effect.batch))
                         }
                     }
+                }
             }
         }
     }

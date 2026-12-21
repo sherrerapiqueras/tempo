@@ -136,8 +136,13 @@ fun TempoTheme(
                 dynamicColorScheme(context, isDark = darkTheme)
             }
 
-            darkTheme -> DarkColorScheme
-            else -> LightColorScheme
+            darkTheme -> {
+                DarkColorScheme
+            }
+
+            else -> {
+                LightColorScheme
+            }
         }
     val colorScheme = baseColorScheme.withPageSurfaceContrast(darkTheme)
 

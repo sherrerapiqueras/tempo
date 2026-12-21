@@ -77,7 +77,7 @@ internal fun TaskDateBadge(taskBadgeState: MetadataBadgeState) {
                     ReminderDateBadgeContent(kind.reminderDate)
                 }
 
-                MetadataBadgeState.None -> Unit
+                MetadataBadgeState.None -> {}
             }
         }
     }

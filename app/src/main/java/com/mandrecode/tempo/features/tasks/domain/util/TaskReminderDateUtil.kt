@@ -107,29 +107,34 @@ object TaskReminderDateUtil {
     ): LocalDateTime {
         val safeInterval = interval.coerceAtLeast(1)
         return when (periodicity) {
-            Periodicity.WEEKLY ->
+            Periodicity.WEEKLY -> {
                 if (!repeatDays.isNullOrEmpty()) {
                     nextWeeklyWithDays(from, safeInterval, repeatDays, zone)
                 } else {
                     advanceByPeriod(from, DateTimePeriod(days = DAYS_PER_WEEK * safeInterval), zone)
                 }
+            }
 
-            Periodicity.MONTHLY ->
+            Periodicity.MONTHLY -> {
                 nextMonthlyOccurrence(
                     from,
                     safeInterval,
                     monthDayOption ?: MonthDayOption.SAME_DAY,
                     zone,
                 )
+            }
 
-            Periodicity.DAILY ->
+            Periodicity.DAILY -> {
                 advanceByPeriod(from, DateTimePeriod(days = safeInterval), zone)
+            }
 
-            Periodicity.YEARLY ->
+            Periodicity.YEARLY -> {
                 advanceByPeriod(from, DateTimePeriod(years = safeInterval), zone)
+            }
 
-            Periodicity.HOURLY ->
+            Periodicity.HOURLY -> {
                 advanceByPeriod(from, DateTimePeriod(hours = safeInterval), zone)
+            }
         }
     }
 
@@ -158,10 +163,11 @@ object TaskReminderDateUtil {
         now: LocalDateTime,
     ): LocalDateTime =
         when {
-            periodicity == Periodicity.WEEKLY && !repeatDays.isNullOrEmpty() ->
+            periodicity == Periodicity.WEEKLY && !repeatDays.isNullOrEmpty() -> {
                 nextWeeklyWithDaysFuture(from, interval, repeatDays, zone, now)
+            }
 
-            periodicity == Periodicity.MONTHLY ->
+            periodicity == Periodicity.MONTHLY -> {
                 nextMonthlyOccurrenceFuture(
                     from,
                     interval,
@@ -169,9 +175,11 @@ object TaskReminderDateUtil {
                     zone,
                     now,
                 )
+            }
 
-            else ->
+            else -> {
                 nextSimpleFuture(from, periodicity, interval, zone, now)
+            }
         }
 
     /**
@@ -349,8 +357,9 @@ object TaskReminderDateUtil {
     ): LocalDateTime {
         val nextMonth = from.date.plus(DatePeriod(months = interval))
         return when (monthDayOption) {
-            MonthDayOption.SAME_DAY ->
+            MonthDayOption.SAME_DAY -> {
                 advanceByPeriod(from, DateTimePeriod(months = interval), zone)
+            }
 
             MonthDayOption.FIRST_DAY -> {
                 val firstOfMonth = LocalDate(nextMonth.year, nextMonth.month, 1)

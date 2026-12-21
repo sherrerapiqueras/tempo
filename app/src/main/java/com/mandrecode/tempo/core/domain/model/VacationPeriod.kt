@@ -48,15 +48,21 @@ data class VacationPeriod(
                 val last = merged.lastOrNull()
                 val lastEnd = last?.endInclusive
                 when {
-                    last == null -> merged.add(period)
+                    last == null -> {
+                        merged.add(period)
+                    }
+
                     // An open-ended period runs forever, so anything starting later is inside it.
-                    lastEnd == null -> Unit
+                    lastEnd == null -> {}
+
                     period.start <= lastEnd.plus(DatePeriod(days = 1)) -> {
                         merged[merged.lastIndex] =
                             last.copy(endInclusive = period.endInclusive?.let { maxOf(lastEnd, it) })
                     }
 
-                    else -> merged.add(period)
+                    else -> {
+                        merged.add(period)
+                    }
                 }
             }
 

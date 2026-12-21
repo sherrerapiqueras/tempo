@@ -21,7 +21,9 @@ data class DailyFocusActivity(
                 // A day with nothing scheduled and a day where nothing got done look the same on
                 // purpose: neither is worth calling out.
                 scheduledCount <= 0 || completedCount <= 0 -> FocusDayState.QUIET
+
                 completedCount >= scheduledCount -> FocusDayState.ALL
+
                 else -> FocusDayState.SOME
             }
 
