@@ -27,8 +27,9 @@ internal fun resolvePort(rawPort: String?): Int {
         return DEFAULT_PORT
     }
     val parsed =
-        rawPort.trim().toIntOrNull()
-            ?: error("Invalid PORT value '$rawPort': expected an integer between $MIN_PORT and $MAX_PORT")
+        requireNotNull(rawPort.trim().toIntOrNull()) {
+            "Invalid PORT value '$rawPort': expected an integer between $MIN_PORT and $MAX_PORT"
+        }
     require(parsed in MIN_PORT..MAX_PORT) {
         "Invalid PORT value '$rawPort': expected an integer between $MIN_PORT and $MAX_PORT"
     }

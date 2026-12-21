@@ -20,8 +20,8 @@ class ApplicationPortTest {
     }
 
     @Test
-    fun `resolvePort throws on non-numeric or out-of-range port values`() {
-        assertThrows<IllegalStateException> { resolvePort("abc") }
+    fun `resolvePort throws IllegalArgumentException on non-numeric or out-of-range port values`() {
+        assertThrows<IllegalArgumentException> { resolvePort("abc") }
         assertThrows<IllegalArgumentException> { resolvePort("0") }
         assertThrows<IllegalArgumentException> { resolvePort("-1") }
         assertThrows<IllegalArgumentException> { resolvePort("65536") }
