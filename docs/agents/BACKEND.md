@@ -54,8 +54,11 @@ backend/
     │   │   │   │   ├── ProblemDetails.kt # RFC 9457 application/problem+json DTO + FieldError
     │   │   │   │   └── StatusPages.kt  # Global HTTP exception/status-to-ProblemDetails mapping
     │   │   │   └── observability/
-    │   │   │       ├── CorrelationId.kt    # X-Request-Id sanitization, UUID generation, MDC key
-    │   │   │       └── LogFormatEncoder.kt # Janino-free JSON (Cloud Logging) / PRETTY Logback encoder
+    │   │   │       ├── BackendMetrics.kt            # Swappable metrics interface, DbPoolSnapshot, allowlist & label sanitizer
+    │   │   │       ├── CorrelationId.kt             # X-Request-Id sanitization, UUID generation, MDC key
+    │   │   │       ├── HikariPoolMetricsCollector.kt# Safe HikariPoolMXBean snapshot reader
+    │   │   │       ├── LogFormatEncoder.kt          # Janino-free JSON (Cloud Logging) / PRETTY Logback encoder
+    │   │   │       └── StructuredLogBackendMetrics.kt# Default structured JSON metric event emitter
     │   │   └── features/               # Cohesive feature slices (health/, accounts/, sync/, sharing/)
     │   │       ├── accounts/
     │   │       │   ├── data/
@@ -79,7 +82,9 @@ backend/
             │   ├── config/AppConfigTest.kt
             │   ├── db/                 # Unit tests + Testcontainers Postgres 17 RLS/Flyway suites
             │   ├── http/StatusPagesTest.kt
-            │   └── observability/ObservabilityTest.kt
+            │   └── observability/
+            │       ├── BackendMetricsTest.kt
+            │       └── ObservabilityTest.kt
             └── features/
                 ├── accounts/           # Model validation + Testcontainers CRUD suite
                 └── health/routes/
@@ -198,8 +203,19 @@ with a single `AppConfigException` listing **all** errors.
     carries `correlationId` for all route and error logs.
 - **Log formats (`LogFormatEncoder` in `logback.xml`):**
   - `LOG_FORMAT=JSON`: Cloud Logging-friendly JSON lines with `timestamp`, `severity`, `message`,
-    `logger`, allowlisted MDC `correlationId`, and `stack_trace` (when an exception is logged).
+    `logger`, allowlisted MDC `correlationId`, allowlisted structured metric arguments
+    (`MetricFields.ALLOWLISTED_KEYS`), and `stack_trace` (when an exception is logged). Arbitrary
+    MDC keys and unlisted structured arguments are dropped.
   - `LOG_FORMAT=PRETTY`: human-readable console pattern with `[correlationId]` for local dev.
+- **Metrics & alerting (`BackendMetrics` / #289):**
+  - `BackendMetrics` is wired into `AppDependencies` (defaulting to `StructuredLogBackendMetrics`)
+    and emits structured JSON metric events (`event_type = "metric"`) for sync counters
+    (`tempo.sync.pushes_accepted`, `tempo.sync.conflicts_resolved`, `tempo.sync.batches_rejected`)
+    and DB telemetry (`tempo.db.pool.snapshot` via `HikariPoolMetricsCollector`,
+    `tempo.db.query.duration_ms`) with low-cardinality label sanitization and zero user content.
+  - Cloud Monitoring log-based metrics, anti-flap alerting policies, 14-day Cloud Logging retention,
+    Log Explorer filters, and first-check triage steps live in
+    [`docs/operations/backend-observability-runbook.md`](../operations/backend-observability-runbook.md).
 - **Privacy guardrails ([`docs/design/privacy-and-data-protection.md`](../design/privacy-and-data-protection.md)):**
   - `CallLogging` logs only HTTP method, `call.request.path()` (never query strings), status code,
     duration in ms, and `correlationId`.

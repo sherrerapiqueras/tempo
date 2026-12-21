@@ -47,6 +47,7 @@ workflow; everything here is reference material.
 | Doc | Covers |
 |:--|:--|
 | [`operations/backend-deployment.md`](operations/backend-deployment.md) | Backend OCI container build, GCP/Neon testing bootstrap, pre-deploy migration ordering, production path, rollback, and cold-start measurement (#288) |
+| [`operations/backend-observability-runbook.md`](operations/backend-observability-runbook.md) | Backend metrics, Cloud Monitoring log-based metrics, anti-flap alerting, 14-day log retention, and incident triage runbook (#289) |
 
 ## Design & implementation notes
 

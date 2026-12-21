@@ -7,6 +7,7 @@ import ch.qos.logback.core.encoder.EncoderBase
 import com.mandrecode.tempo.backend.core.config.AppConfig
 import com.mandrecode.tempo.backend.core.config.AppEnvironment
 import com.mandrecode.tempo.backend.core.config.LogFormat
+import net.logstash.logback.composite.AbstractJsonProvider
 import net.logstash.logback.composite.loggingevent.LogLevelJsonProvider
 import net.logstash.logback.composite.loggingevent.LoggerNameJsonProvider
 import net.logstash.logback.composite.loggingevent.LoggingEventFormattedTimestampJsonProvider
@@ -15,6 +16,8 @@ import net.logstash.logback.composite.loggingevent.MdcJsonProvider
 import net.logstash.logback.composite.loggingevent.MessageJsonProvider
 import net.logstash.logback.composite.loggingevent.StackTraceJsonProvider
 import net.logstash.logback.encoder.LoggingEventCompositeJsonEncoder
+import net.logstash.logback.marker.SingleFieldAppendingMarker
+import tools.jackson.core.JsonGenerator
 
 /**
  * Logback encoder that switches between human-readable console output ([LogFormat.PRETTY]) and
@@ -87,6 +90,7 @@ class LogFormatEncoder : EncoderBase<ILoggingEvent>() {
                         addIncludeMdcKeyName(CorrelationId.MDC_KEY)
                     },
                 )
+                addProvider(AllowlistedArgumentsJsonProvider(MetricFields.ALLOWLISTED_KEYS))
                 addProvider(
                     StackTraceJsonProvider().apply {
                         fieldName = "stack_trace"
@@ -118,6 +122,22 @@ class LogFormatEncoder : EncoderBase<ILoggingEvent>() {
             }
             val parsedEnv = env[AppConfig.ENV_TEMPO_ENV]?.let(AppEnvironment::parse) ?: AppEnvironment.PRODUCTION
             return if (parsedEnv.isLocal) LogFormat.PRETTY else LogFormat.JSON
+        }
+    }
+}
+
+private class AllowlistedArgumentsJsonProvider(
+    private val allowedFieldNames: Set<String>,
+) : AbstractJsonProvider<ILoggingEvent>() {
+    override fun writeTo(
+        generator: JsonGenerator,
+        event: ILoggingEvent,
+    ) {
+        val args = event.argumentArray ?: return
+        for (arg in args) {
+            if (arg is SingleFieldAppendingMarker && arg.fieldName in allowedFieldNames) {
+                arg.writeTo(generator)
+            }
         }
     }
 }
