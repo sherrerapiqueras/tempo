@@ -40,6 +40,7 @@ workflow; everything here is reference material.
 | [`design/conflict-resolution.md`](design/conflict-resolution.md) | Conflict-resolution rules for synced and shared data across all entity types (#29) |
 | [`design/privacy-and-data-protection.md`](design/privacy-and-data-protection.md) | Cloud encryption posture, EU residency, retention/deletion rules, and Play Data Safety draft (#279) |
 | [`design/privacy-policy-v2-draft.md`](design/privacy-policy-v2-draft.md) | Staged ready-to-publish v2.0 privacy policy covering optional Shared Lists and Drive backup (#279) |
+| [`design/backend-hosting.md`](design/backend-hosting.md) | Backend runtime host (Cloud Run EU) and PostgreSQL provider (Neon EU) decision, cost model, and exit path (#280) |
 
 ## Design & implementation notes
 
