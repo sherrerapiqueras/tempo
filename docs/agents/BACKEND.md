@@ -6,20 +6,23 @@ Permitted by #277; scaffolded in #284 (until #284 lands, `:backend` is not yet i
 
 ## Module Boundaries
 
-- **Plain JVM module:** `:backend` targets **JVM 21** (matching the rest of the repository). It has
-  **zero Android dependencies** — no Android SDK, AndroidX, Compose, Room, or Hilt.
+- **Plain JVM module:** `:backend` targets the **highest LTS JDK** via Gradle toolchain — currently
+  **JDK 25 LTS** (independent of `:app`'s JDK 21 Android toolchain). It has **zero Android
+  dependencies** — no Android SDK, AndroidX, Compose, Room, or Hilt.
 - **Strict isolation from `:app`:** `:backend` must not depend on `:app`, and `:app` must not depend
   on `:backend`. The **OpenAPI contract** is the only coupling between them.
 - **No shared multiplatform (KMP) module in 2.0:** This is a deliberate decision, not an oversight.
   API DTOs are duplicated on both sides and kept honest by the OpenAPI specification and contract
-  tests. Extracting a shared KMP module is deferred to milestone **3.0** (when additional clients
-  justify the build complexity).
+  tests. Extracting a shared KMP module (for example, to share domain/sync logic across native
+  per-platform clients) is deferred to milestone **3.0**.
 - **Base package:** `com.mandrecode.tempo.backend`.
 
 ## Core Stack Baseline
 
-- **Language & runtime:** Kotlin on JVM 21
-- **Server framework:** Ktor (`kotlinx.serialization` content negotiation, routing, call logging)
+- **Language & runtime:** Latest stable Kotlin (matching `libs.versions.toml`, currently 2.5.x) on
+  **JDK 25 LTS**
+- **Server framework:** Latest stable **Ktor** (currently 3.6.x) with `kotlinx.serialization`
+  content negotiation, routing, and call logging
 - **Datastore:** PostgreSQL with migration-managed schema (exact access library and migration tool
   settled and documented in #286)
 - **Date/Time:** `kotlin.time` and `kotlinx-datetime` (no `java.util.Date` or `java.time` in

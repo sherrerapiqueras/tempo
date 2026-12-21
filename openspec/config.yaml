@@ -4,9 +4,9 @@ context: |
   Tempo & Habits is a monorepo containing two isolated runtime modules plus auxiliary tooling:
   - :app — native Android app using Clean Architecture + MVI, Jetpack Compose, Navigation 3,
     Room, Hilt, WorkManager, AlarmManager reminders, kotlinx-datetime, JUnit 4, MockK, and Truth.
-  - :backend — plain JVM 21 Ktor + PostgreSQL backend service (permitted by #277, scaffolded in
-    #284) with zero Android or :app dependencies, coupled to :app only via the OpenAPI contract
-    (no shared KMP module in 2.0).
+  - :backend — plain JVM (JDK 25 LTS) latest-stable Ktor + PostgreSQL backend service (permitted by
+    #277, scaffolded in #284) with zero Android or :app dependencies, coupled to :app only via the
+    OpenAPI contract (no shared KMP module in 2.0).
 
   Layer rules:
   - Android domain code lives under app/.../features/*/domain and must stay pure Kotlin: no android.*, Room, or Compose types.
