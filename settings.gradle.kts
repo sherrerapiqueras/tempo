@@ -56,4 +56,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "Tempo"
 include(":app")
+include(":backend")
 include(":benchmark")

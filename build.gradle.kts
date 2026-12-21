@@ -3,6 +3,8 @@ plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.test) apply false
     alias(libs.plugins.kotlin.compose) apply false
+    alias(libs.plugins.kotlin.jvm) apply false
+    alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.android.hilt) apply false
     alias(libs.plugins.kotlin.ksp) apply false
     alias(libs.plugins.kover) apply false
@@ -18,7 +20,7 @@ subprojects {
 
     configure<org.jlleitschuh.gradle.ktlint.KtlintExtension> {
         version.set(ktlintCliVersion)
-        android.set(true)
+        android.set(path != ":backend")
         outputToConsole.set(true)
         outputColorName.set("RED")
     }
