@@ -1,15 +1,21 @@
 schema: spec-driven
 
 context: |
-  Tempo & Habits is a native Android app in a single :app module using Clean Architecture + MVI,
-  Jetpack Compose, Navigation 3, Room, Hilt, WorkManager, AlarmManager reminders, kotlinx-datetime,
-  JUnit 4, MockK, and Truth.
+  Tempo & Habits is a monorepo containing two isolated runtime modules plus auxiliary tooling:
+  - :app — native Android app using Clean Architecture + MVI, Jetpack Compose, Navigation 3,
+    Room, Hilt, WorkManager, AlarmManager reminders, kotlinx-datetime, JUnit 4, MockK, and Truth.
+  - :backend — plain JVM 21 Ktor + PostgreSQL backend service (permitted by #277, scaffolded in
+    #284) with zero Android or :app dependencies, coupled to :app only via the OpenAPI contract
+    (no shared KMP module in 2.0).
 
   Layer rules:
-  - Domain code lives under features/*/domain and must stay pure Kotlin: no android.*, Room, or Compose types.
-  - Data code maps Room entities at repository boundaries using toDomain()/toEntity().
-  - Infrastructure implements Android schedulers, workers, receivers, notification integration, and permission-sensitive APIs.
-  - UI uses Screen/Content split, immutable UI state collections, and no hardcoded composable strings.
+  - Android domain code lives under app/.../features/*/domain and must stay pure Kotlin: no android.*, Room, or Compose types.
+  - Android data code maps Room entities at repository boundaries using toDomain()/toEntity().
+  - Android infrastructure implements schedulers, workers, receivers, notification integration, and permission-sensitive APIs.
+  - Android UI uses Screen/Content split, immutable UI state collections, and no hardcoded composable strings.
+  - Backend code lives under backend/ (base package com.mandrecode.tempo.backend), follows docs/agents/BACKEND.md,
+    keeps shared Kotlin conventions (trailing commas, ktlint, zero-baseline detekt, kotlinx-datetime,
+    kotlinx.serialization), and is exempt from Android-specific UI/Room/localization rules.
 
   GitHub issue workflow:
   - Branches with issues use <type>/[ID]-<slug>, for example fix/679-workmanager-reminder-update-skipping-tasks.

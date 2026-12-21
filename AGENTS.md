@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Native Android app (Tempo & Habits) — single runtime `:app` module plus auxiliary tooling modules, Clean Architecture + MVI, Jetpack Compose, Navigation 3.
+Tempo & Habits — native Android app (`:app`, Clean Architecture + MVI, Jetpack Compose, Navigation 3), plain-JVM Ktor backend service (`:backend`, permitted by #277 and scaffolded in #284), and auxiliary tooling modules.
 
 ## Default OpenSpec Workflow
 
@@ -37,6 +37,7 @@ Before writing code, read the reference doc for the layer you are touching:
 | Domain / UseCases | [`docs/agents/DOMAIN.md`](docs/agents/DOMAIN.md) | Pure Kotlin — zero `android.*` imports; `kotlinx-datetime` only (no `java.time`) |
 | Data / Room / Repos | [`docs/agents/DATA.md`](docs/agents/DATA.md) | Mapper extensions (`toDomain()`/`toEntity()`); bind domain/data repos in `core/di/RepositoryModule.kt`, `SharedPreferences`-backed repos in `core/di/PreferencesRepositoryModule.kt` |
 | Tests | [`docs/agents/TESTING.md`](docs/agents/TESTING.md) | MockK (`relaxed = true`), Truth assertions, Turbine for Flows; screenshot tests only for adaptive-layout regressions |
+| Backend (`:backend`) | [`docs/agents/BACKEND.md`](docs/agents/BACKEND.md) | Plain JVM 21 Ktor service; zero Android/`:app` deps; no KMP module in 2.0; zero detekt baseline |
 | Tech stack / versions | [`docs/agents/TECH_STACK.md`](docs/agents/TECH_STACK.md) | Do not add libraries not listed here without asking |
 
 ## Commands
@@ -58,7 +59,7 @@ JDK 21 required. Version is read from `version.txt` at repo root.
 ## CI / Quality Gates
 
 - **detekt and ktlint are blocking.** The `📐 Static Analysis` job in `.github/workflows/ci.yml` fails the build if `./gradlew ktlintCheck` or `./gradlew :app:detekt` fail. Run `./gradlew ktlintFormat` and `./gradlew :app:detekt` locally before pushing.
-- **The detekt baseline is frozen at 155 and may only decrease.** `app/detekt-baseline.xml` is the suppression ceiling. A CI guard counts `<ID>` entries and fails if the count exceeds 155. Do **not** add new suppressions to grow the baseline — fix the issue instead.
+- **The `:app` detekt baseline is frozen at 155 and may only decrease.** `app/detekt-baseline.xml` is the suppression ceiling for `:app`. A CI guard counts `<ID>` entries and fails if the count exceeds 155. Do **not** add new suppressions to grow the baseline — fix the issue instead. `:backend` starts with **no detekt baseline at all** (zero suppressions).
 - **Screenshot tests are blocking.** The `🖼️ Screenshot Tests` job runs `./gradlew validateDebugScreenshotTest` on every PR — JVM only, no emulator — and `✅ CI Status` requires it. If you change adaptive layout on purpose, run `./gradlew updateDebugScreenshotTest`, **review the diff report** at `app/build/reports/screenshotTest/preview/debug/index.html`, and commit the regenerated references. Never regenerate to make a red build green without looking at what moved.
 - **When you fix detekt issues**, regenerate/shrink the baseline (e.g. `./gradlew :app:detektBaseline` then prune resolved entries) and lower the `MAX=155` ceiling in the CI guard accordingly so the gate ratchets down.
 
@@ -82,7 +83,7 @@ For manual app smoke testing, prefer the user's real connected Pixel 7 when it i
 
 ## Architecture Constraints
 
-- **Runtime module boundary:** production app code lives in `:app`. Auxiliary non-runtime modules (for example `:benchmark`) are allowed when they target or support `:app` and do not contain production domain, data, or UI implementation.
+- **Runtime module boundary:** two runtime modules are permitted: `:app` (production Android application) and `:backend` (plain JVM 21 Ktor backend service, scaffolded in #284). Neither module may depend on the other — the OpenAPI contract is the only coupling between them. A shared multiplatform (KMP) module is explicitly out of scope for 2.0 (DTOs are duplicated on both sides and verified by contract tests; revisit in 3.0). Auxiliary non-runtime modules (for example `:benchmark`) are allowed when they target or support `:app` or `:backend` and do not contain production domain, data, or UI implementation. Backend code is exempt from Android-specific rules below (Compose, Room, `stringResource`, `kotlinx.collections.immutable` UI state) and follows [`docs/agents/BACKEND.md`](docs/agents/BACKEND.md).
 - **Domain layer** must be pure Kotlin. No `android.*` imports, no Room, no Compose types.
 - **Data layer** is the only layer that touches Room, SharedPreferences, or network.
 - **UI layer**: `*Screen.kt` owns ViewModel/navigation; `*Content.kt` is pure Compose with no ViewModel reference. All `@Preview` composables go under `src/debug/` — or `src/screenshotTest/` for the `@PreviewTest` previews backing committed reference images — never the main source set.

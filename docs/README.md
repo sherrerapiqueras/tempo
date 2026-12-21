@@ -12,6 +12,7 @@ workflow; everything here is reference material.
 | [`agents/DOMAIN.md`](agents/DOMAIN.md) | Writing use cases or repository interfaces |
 | [`agents/DATA.md`](agents/DATA.md) | Touching Room, mappers, or repository implementations |
 | [`agents/TESTING.md`](agents/TESTING.md) | Writing unit or Compose tests |
+| [`agents/BACKEND.md`](agents/BACKEND.md) | Working on the `:backend` Ktor service or checking module boundaries |
 
 ## Features
 

@@ -68,6 +68,16 @@ The modular documentation system reduces context size and hallucinations by allo
 - Test organization structure
 - Coverage requirements
 
+### [BACKEND.md](BACKEND.md)
+**When to use:** Working on the `:backend` Ktor service or checking `:app` / `:backend` module boundaries
+
+**Contains:**
+- Runtime module isolation rules (`:app` vs `:backend`, OpenAPI-only coupling, no KMP in 2.0)
+- Core backend stack baseline (JVM 21, Ktor, PostgreSQL, version catalog)
+- Shared Kotlin conventions and Android rule exemptions
+- Privacy, security, logging, and error-contract guardrails
+- Testing and zero-baseline detekt expectations
+
 ## How to Use
 
 ### For AI Agents
@@ -99,7 +109,7 @@ To validate the documentation structure:
 From the repository root:
 
 ```bash
-for file in docs/agents/{TECH_STACK,UI_UX,DOMAIN,DATA,TESTING}.md; do
+for file in docs/agents/{TECH_STACK,UI_UX,DOMAIN,DATA,TESTING,BACKEND}.md; do
   [ -f "$file" ] && echo "✓ $file exists" || echo "✗ $file missing"
 done
 ```
