@@ -39,7 +39,11 @@ class DevSeedLoader(
                 connection.commit()
                 logger.info("Applied development seed fixtures from {}", resourcePath)
             } catch (ex: SQLException) {
-                runCatching { connection.rollback() }
+                try {
+                    connection.rollback()
+                } catch (rollbackEx: SQLException) {
+                    ex.addSuppressed(rollbackEx)
+                }
                 throw ex
             } finally {
                 connection.autoCommit = previousAutoCommit

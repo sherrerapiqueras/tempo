@@ -90,5 +90,14 @@ class MigrationAndSeedGatingTest {
             loader.seedForDevelopment(DatabaseEnvironment.DEVELOPMENT, dataSource)
         }
         verify(exactly = 1) { connection.rollback() }
+
+        every { connection.rollback() } throws SQLException("rollback failed")
+        val failure =
+            assertThrows<SQLException> {
+                loader.seedForDevelopment(DatabaseEnvironment.DEVELOPMENT, dataSource)
+            }
+        assertThat(failure.message).isEqualTo("boom")
+        assertThat(failure.suppressed).hasLength(1)
+        assertThat(failure.suppressed[0].message).isEqualTo("rollback failed")
     }
 }

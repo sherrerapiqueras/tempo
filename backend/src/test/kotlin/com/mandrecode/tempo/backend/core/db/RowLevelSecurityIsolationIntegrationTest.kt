@@ -46,7 +46,9 @@ class RowLevelSecurityIsolationIntegrationTest {
 
     @AfterEach
     fun tearDown() {
-        client.close()
+        if (::client.isInitialized) {
+            client.close()
+        }
     }
 
     @Test
