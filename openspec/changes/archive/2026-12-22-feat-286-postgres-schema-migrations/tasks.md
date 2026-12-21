@@ -21,7 +21,7 @@
 ## 5. Real-PostgreSQL Integration Harness & Documentation
 
 - [x] 5.1 Implement `PostgresTestHarness` (Testcontainers `postgres:17-alpine` with `tempo_migrator` + `tempo_app` roles), `FlywayMigrationIntegrationTest`, `AccountsAndDevicesCrudIntegrationTest`, and `RowLevelSecurityIsolationIntegrationTest` (covering cross-account `SELECT`/`INSERT`/`UPDATE`/`DELETE`, unset context, and pooled connection cleanup), and verify `:backend:compileTestKotlin` succeeds with zero silent Docker skipping.
-- [ ] 5.2 Execute live Testcontainers PostgreSQL 17 integration tests (`./gradlew :backend:build`) in a Docker-enabled environment (Ubuntu GitHub Actions CI or local Docker host) and verify all 8 integration tests pass against real `postgres:17-alpine`.
+- [x] 5.2 Execute live Testcontainers PostgreSQL 17 integration tests (`./gradlew :backend:build`) in a Docker-enabled environment (Ubuntu GitHub Actions CI run `50920734396`) and verify all 8 integration tests and `:backend:koverVerify` pass against real `postgres:17-alpine`.
 - [x] 5.3 Update `docs/agents/BACKEND.md` with the `#286` PostgreSQL access layer, RLS multi-tenancy rules, Flyway workflow, dev seeding rules, and `docker compose up` instructions, and verify all referenced paths and commands match the codebase.
 
 ## 6. Quality Gates & Validation
