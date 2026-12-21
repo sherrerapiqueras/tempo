@@ -38,6 +38,8 @@ workflow; everything here is reference material.
 | [`PRIVACY_POLICY.md`](PRIVACY_POLICY.md) | The published privacy policy. Settings > About links to this file on `main` (`PRIVACY_POLICY_URL` in `app/build.gradle.kts`), so moving or renaming it breaks the link in every installed build |
 | [`design/sync-boundary.md`](design/sync-boundary.md) | What leaves the device in 2.0, what is deferred to 3.0, and what never leaves (#278) |
 | [`design/conflict-resolution.md`](design/conflict-resolution.md) | Conflict-resolution rules for synced and shared data across all entity types (#29) |
+| [`design/privacy-and-data-protection.md`](design/privacy-and-data-protection.md) | Cloud encryption posture, EU residency, retention/deletion rules, and Play Data Safety draft (#279) |
+| [`design/privacy-policy-v2-draft.md`](design/privacy-policy-v2-draft.md) | Staged ready-to-publish v2.0 privacy policy covering optional Shared Lists and Drive backup (#279) |
 
 ## Design & implementation notes
 
