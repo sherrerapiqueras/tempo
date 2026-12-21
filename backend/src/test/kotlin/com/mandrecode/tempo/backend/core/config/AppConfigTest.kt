@@ -1,0 +1,199 @@
+package com.mandrecode.tempo.backend.core.config
+
+import com.google.common.truth.Truth.assertThat
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import kotlin.time.Duration.Companion.milliseconds
+
+class AppConfigTest {
+    @Test
+    fun `fromEnv uses development defaults when env is empty`() {
+        val config = AppConfig.fromEnv(emptyMap())
+
+        assertThat(config.environment).isEqualTo(AppEnvironment.DEVELOPMENT)
+        assertThat(config.port).isEqualTo(AppConfig.DEFAULT_PORT)
+        assertThat(config.databaseUrl).isEqualTo(SecretValue(AppConfig.DEV_DEFAULT_DATABASE_URL))
+        assertThat(config.logFormat).isEqualTo(LogFormat.PRETTY)
+        assertThat(config.readinessTimeoutMs).isEqualTo(AppConfig.DEFAULT_READINESS_TIMEOUT_MS)
+        assertThat(config.readinessTimeout).isEqualTo(2000.milliseconds)
+    }
+
+    @Test
+    fun `fromEnv parses case-insensitive development, staging, and production environments`() {
+        val dev = AppConfig.fromEnv(mapOf(AppConfig.ENV_TEMPO_ENV to "  DeVeLoPmEnT  "))
+        assertThat(dev.environment).isEqualTo(AppEnvironment.DEVELOPMENT)
+        assertThat(dev.logFormat).isEqualTo(LogFormat.PRETTY)
+
+        val staging =
+            AppConfig.fromEnv(
+                mapOf(
+                    AppConfig.ENV_TEMPO_ENV to "STAGING",
+                    AppConfig.ENV_DATABASE_URL to "jdbc:postgresql://staging-db:5432/tempo",
+                ),
+            )
+        assertThat(staging.environment).isEqualTo(AppEnvironment.STAGING)
+        assertThat(staging.logFormat).isEqualTo(LogFormat.JSON)
+        assertThat(staging.databaseUrl.value).isEqualTo("jdbc:postgresql://staging-db:5432/tempo")
+
+        val prod =
+            AppConfig.fromEnv(
+                mapOf(
+                    AppConfig.ENV_TEMPO_ENV to "production",
+                    AppConfig.ENV_DATABASE_URL to "jdbc:postgresql://prod-db:5432/tempo",
+                    AppConfig.ENV_PORT to " 9090 ",
+                    AppConfig.ENV_LOG_FORMAT to "pretty",
+                    AppConfig.ENV_READINESS_TIMEOUT_MS to " 750 ",
+                ),
+            )
+        assertThat(prod.environment).isEqualTo(AppEnvironment.PRODUCTION)
+        assertThat(prod.port).isEqualTo(9090)
+        assertThat(prod.logFormat).isEqualTo(LogFormat.PRETTY)
+        assertThat(prod.readinessTimeoutMs).isEqualTo(750)
+        assertThat(prod.readinessTimeout).isEqualTo(750.milliseconds)
+    }
+
+    @Test
+    fun `fromEnv accepts port boundary values 1 and 65535 and readiness timeout 1`() {
+        val low =
+            AppConfig.fromEnv(
+                mapOf(
+                    AppConfig.ENV_PORT to "1",
+                    AppConfig.ENV_READINESS_TIMEOUT_MS to "1",
+                ),
+            )
+        assertThat(low.port).isEqualTo(1)
+        assertThat(low.readinessTimeoutMs).isEqualTo(1)
+
+        val high = AppConfig.fromEnv(mapOf(AppConfig.ENV_PORT to "65535"))
+        assertThat(high.port).isEqualTo(65535)
+    }
+
+    @Test
+    fun `fromEnv requires explicit non-blank DATABASE_URL in staging and production`() {
+        for (envName in listOf("staging", "production")) {
+            val missing =
+                assertThrows<AppConfigException> {
+                    AppConfig.fromEnv(mapOf(AppConfig.ENV_TEMPO_ENV to envName))
+                }
+            assertThat(missing.errors).hasSize(1)
+            assertThat(missing.errors.single()).contains(AppConfig.ENV_DATABASE_URL)
+
+            val blank =
+                assertThrows<AppConfigException> {
+                    AppConfig.fromEnv(
+                        mapOf(
+                            AppConfig.ENV_TEMPO_ENV to envName,
+                            AppConfig.ENV_DATABASE_URL to "   ",
+                        ),
+                    )
+                }
+            assertThat(blank.errors).hasSize(1)
+            assertThat(blank.errors.single()).contains(AppConfig.ENV_DATABASE_URL)
+        }
+    }
+
+    @Test
+    fun `fromEnv fails fast on unknown TEMPO_ENV while still validating other explicit keys`() {
+        val exception =
+            assertThrows<AppConfigException> {
+                AppConfig.fromEnv(
+                    mapOf(
+                        AppConfig.ENV_TEMPO_ENV to "qa",
+                        AppConfig.ENV_PORT to "not-a-number",
+                        AppConfig.ENV_LOG_FORMAT to "YAML",
+                        AppConfig.ENV_READINESS_TIMEOUT_MS to "-5",
+                    ),
+                )
+            }
+
+        assertThat(exception.errors).hasSize(4)
+        assertThat(exception.message).contains(AppConfig.ENV_TEMPO_ENV)
+        assertThat(exception.message).contains(AppConfig.ENV_PORT)
+        assertThat(exception.message).contains(AppConfig.ENV_LOG_FORMAT)
+        assertThat(exception.message).contains(AppConfig.ENV_READINESS_TIMEOUT_MS)
+    }
+
+    @Test
+    fun `fromEnv collects every missing and invalid key in a single AppConfigException`() {
+        val exception =
+            assertThrows<AppConfigException> {
+                AppConfig.fromEnv(
+                    mapOf(
+                        AppConfig.ENV_TEMPO_ENV to "production",
+                        AppConfig.ENV_PORT to "65536",
+                        AppConfig.ENV_LOG_FORMAT to "XML",
+                        AppConfig.ENV_READINESS_TIMEOUT_MS to "0",
+                    ),
+                )
+            }
+
+        assertThat(exception.errors).hasSize(4)
+        assertThat(exception.errors.any { it.contains(AppConfig.ENV_PORT) }).isTrue()
+        assertThat(exception.errors.any { it.contains(AppConfig.ENV_DATABASE_URL) }).isTrue()
+        assertThat(exception.errors.any { it.contains(AppConfig.ENV_LOG_FORMAT) }).isTrue()
+        assertThat(exception.errors.any { it.contains(AppConfig.ENV_READINESS_TIMEOUT_MS) }).isTrue()
+        assertThat(exception.message).contains("4 errors")
+    }
+
+    @Test
+    fun `fromEnv rejects invalid port and readiness timeout values`() {
+        for (badPort in listOf("0", "-1", "65536", "abc")) {
+            val exception =
+                assertThrows<AppConfigException> {
+                    AppConfig.fromEnv(mapOf(AppConfig.ENV_PORT to badPort))
+                }
+            assertThat(exception.errors).hasSize(1)
+            assertThat(exception.errors.single()).contains(AppConfig.ENV_PORT)
+        }
+
+        for (badTimeout in listOf("0", "-10", "not-a-number")) {
+            val exception =
+                assertThrows<AppConfigException> {
+                    AppConfig.fromEnv(mapOf(AppConfig.ENV_READINESS_TIMEOUT_MS to badTimeout))
+                }
+            assertThat(exception.errors).hasSize(1)
+            assertThat(exception.errors.single()).contains(AppConfig.ENV_READINESS_TIMEOUT_MS)
+        }
+    }
+
+    @Test
+    fun `secret databaseUrl is redacted in SecretValue, AppConfig toString, and toSafeSummary`() {
+        val secretUrl = "jdbc:postgresql://user:super-secret-pass-9876@prod-host.eu:5432/tempo_prod"
+        val config =
+            AppConfig.fromEnv(
+                mapOf(
+                    AppConfig.ENV_TEMPO_ENV to "production",
+                    AppConfig.ENV_DATABASE_URL to secretUrl,
+                ),
+            )
+
+        assertThat(config.databaseUrl.toString()).isEqualTo(SecretValue.REDACTED)
+        assertThat(config.databaseUrl.toString()).doesNotContain("super-secret-pass-9876")
+        assertThat(config.databaseUrl.toString()).doesNotContain("prod-host.eu")
+
+        val safeSummary = config.toSafeSummary()
+        val renderedToString = config.toString()
+
+        assertThat(renderedToString).isEqualTo(safeSummary)
+        assertThat(safeSummary).contains("environment=production")
+        assertThat(safeSummary).contains("port=8080")
+        assertThat(safeSummary).contains("logFormat=JSON")
+        assertThat(safeSummary).contains("readinessTimeoutMs=2000")
+        assertThat(safeSummary).contains("databaseUrl=${SecretValue.REDACTED}")
+        assertThat(safeSummary).doesNotContain("super-secret-pass-9876")
+        assertThat(safeSummary).doesNotContain(secretUrl)
+    }
+
+    @Test
+    fun `SecretValue implements value equality and hashCode without exposing secret`() {
+        val first = SecretValue("secret-a")
+        val second = SecretValue("secret-a")
+        val third = SecretValue("secret-b")
+
+        assertThat(first).isEqualTo(second)
+        assertThat(first.hashCode()).isEqualTo(second.hashCode())
+        assertThat(first).isNotEqualTo(third)
+        assertThat(first.equals("secret-a")).isFalse()
+        assertThat(first.toString()).isEqualTo(SecretValue.REDACTED)
+    }
+}
