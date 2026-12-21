@@ -28,13 +28,17 @@
 
 ```text
 Tempo/
-├── app/        # Production Android application module
+├── app/        # Production Android application module (:app, JVM 21)
+├── backend/    # Production Ktor backend service (:backend, JDK 25 LTS; permitted in #277, scaffolded in #284)
 └── benchmark/  # Non-runtime macrobenchmark/test module targeting :app
 ```
 
-Production domain, data, UI, and infrastructure code stays in `:app`. Additional modules should be
-tooling/test/support modules unless a dedicated architecture change explicitly expands the runtime
-module boundary.
+Production Android domain, data, UI, and infrastructure code stays in `:app`; production server-side
+code lives in `:backend` (plain JVM targeting JDK 25 LTS, latest stable Kotlin + Ktor, zero Android
+dependencies; see [`BACKEND.md`](BACKEND.md)). `:app` and `:backend` must never depend on each
+other — the OpenAPI contract is their only coupling, and a shared KMP module is deliberately out of
+scope for 2.0 (revisit in 3.0). Additional modules should be tooling/test/support modules unless a
+dedicated architecture change explicitly expands the runtime module boundary.
 
 ### App Package Layout
 

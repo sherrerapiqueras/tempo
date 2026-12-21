@@ -61,7 +61,7 @@ See [`docs/agents/TECH_STACK.md`](docs/agents/TECH_STACK.md) for the full, versi
 ## Project layout
 
 ```
-app/                     # The single runtime module
+app/                     # Production Android application module
   src/main/java/com/mandrecode/tempo/
     core/                # Shared data, domain, di, ui
     features/            # tasks, routines, focus, settings, backup,
