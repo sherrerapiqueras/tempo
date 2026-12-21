@@ -9,6 +9,8 @@
       "include-component-in-tag": false,
       "exclude-paths": [
         "backend",
+        ".dockerignore",
+        ".github/workflows/deploy-backend.yml",
         "docker-compose.yml",
         "docs",
         "openspec",

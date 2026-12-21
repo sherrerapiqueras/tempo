@@ -24,6 +24,7 @@ database, organized into cross-cutting `core/` packages and cohesive `features/`
 
 ```text
 backend/
+├── Dockerfile                          # Multi-stage JDK 25 -> non-root JRE 25 layered OCI image (#288)
 ├── build.gradle.kts
 ├── detekt.yml                          # Pure Kotlin/Ktor detekt config (no Android/Compose overrides)
 └── src/
@@ -44,7 +45,8 @@ backend/
     │   │   │   │   ├── DatabaseMigrator.kt       # Flyway migration runner (local-only on startup)
     │   │   │   │   ├── DevSeedLoader.kt          # Local-only idempotent seed loader (throws outside local)
     │   │   │   │   ├── ExposedColumnTypes.kt     # TIMESTAMPTZ <-> kotlin.time.Instant bridge
-    │   │   │   │   └── HikariDataSourceFactory.kt# PgBouncer-safe HikariCP pool configuration
+    │   │   │   │   ├── HikariDataSourceFactory.kt# PgBouncer-safe HikariCP pool configuration
+    │   │   │   │   └── MigrateMain.kt            # Pre-deploy Flyway CLI entrypoint + MigrationCli (#288)
     │   │   │   ├── http/
     │   │   │   │   ├── ApiException.kt # Typed HTTP exception hierarchy
     │   │   │   │   ├── ErrorCode.kt    # Stable UPPER_SNAKE_CASE error catalog
@@ -330,13 +332,14 @@ require a running Docker daemon and execute as part of `./gradlew :backend:test`
   `PostgresTestHarness`, never mocked away or substituted with H2.
 - API endpoints must be verified against the OpenAPI contract so client and server DTOs cannot drift.
 - **Coverage thresholds (Kover):** `:backend` enforces **80% line** and **70% branch** coverage via
-  `./gradlew :backend:koverVerify` (matching `:app`). Only the thin Netty entrypoint
-  `com.mandrecode.tempo.backend.MainKt` is excluded so `AppConfig` and `Application.module` stay
-  measured.
-- **Blocking CI pipeline & path filtering (#285):** `.github/workflows/ci.yml` uses a single
+  `./gradlew :backend:koverVerify` (matching `:app`). Only the thin process entrypoints
+  `com.mandrecode.tempo.backend.MainKt` and `com.mandrecode.tempo.backend.core.db.MigrateMainKt` are
+  excluded so `AppConfig`, `Application.module`, and `MigrationCli` stay measured.
+- **Blocking CI pipeline & path filtering (#285, #288):** `.github/workflows/ci.yml` uses a single
   workflow where `check-context` delegates changed-path classification to
   `scripts/ci/classify-changed-paths.sh` (tested by `scripts/ci/test-classify-changed-paths.sh`):
-  - Backend-only changes (`backend/**`, `docker-compose*.yml`, `api/**`) run only `⚙️ Backend CI`
+  - Backend-only changes (`backend/**`, `api/**`, `.dockerignore`,
+    `.github/workflows/deploy-backend.yml`, `docker-compose*.yml`) run only `⚙️ Backend CI`
     (`backend-check` on JDK 25: zero-baseline detekt guard rejecting `backend/detekt-baseline.xml`,
     `:backend:ktlintCheck`, `:backend:detekt`, `:backend:build`, Kover HTML/XML reports, and
     `:backend:koverVerify`) and skip Android jobs.
@@ -354,9 +357,9 @@ Tempo uses a **three-track versioning model** so backend deployments never coupl
 releases:
 
 1. **Android app (`:app`)** — Automated SemVer managed by `release-please` (`version.txt`,
-   `CHANGELOG.md`). `release-please-config.json` sets `"exclude-paths"` (`backend`,
-   `docker-compose.yml`, `docs`, `openspec`, `api`) so backend commits never bump `version.txt` or
-   appear in `CHANGELOG.md`.
+   `CHANGELOG.md`). `release-please-config.json` sets `"exclude-paths"` (`backend`, `.dockerignore`,
+   `.github/workflows/deploy-backend.yml`, `docker-compose.yml`, `docs`, `openspec`, `api`) so
+   backend commits never bump `version.txt` or appear in `CHANGELOG.md`.
 2. **Backend service (`:backend`)** — Unversioned continuously deployed service identified by git
    commit SHA and OCI container digest.
 3. **OpenAPI contract (`#31`)** — Manually maintained `info.version` in spec PRs alongside the
@@ -365,3 +368,19 @@ releases:
 **Shared catalog convention:** Because `gradle/libs.versions.toml` is shared with `:app` and not in
 `release-please`'s `exclude-paths`, put backend dependency updates in `chore(#ID):` commits (hidden
 from `CHANGELOG.md`) or separate them from `feat:`/`fix:` commits when needed.
+
+## Container Image, Pre-Deploy Migrations & Deployment (#288)
+
+- **Layered OCI image:** `backend/Dockerfile` (paired with root `.dockerignore`) builds `:backend`
+  on `eclipse-temurin:25-jdk` and copies third-party runtime jars and `backend*.jar` into separate
+  layers on a non-root `eclipse-temurin:25-jre` runtime (`tempo` user, port `8080`).
+- **Pre-deploy Flyway CLI:** `core/db/MigrateMain.kt` (`MigrationCli.runMigrations`) runs Flyway
+  migrations against the direct unpooled `DATABASE_MIGRATION_URL` (Neon `tempo_migrator`) strictly
+  before deploying a new Cloud Run revision. Runtime containers receive only the restricted pooled
+  `DATABASE_URL` (`tempo_app` `NOBYPASSRLS`) and never run startup migrations outside `development`.
+- **Staging deploy workflow & runbook:** `.github/workflows/deploy-backend.yml` validates the
+  container image on every backend push to `main` and deploys to Cloud Run (`europe-west1`) via
+  keyless WIF OIDC when GCP variables are configured. See
+  [`docs/operations/backend-deployment.md`](../operations/backend-deployment.md) for the complete
+  GCP/Neon staging bootstrap guide, migration ordering & expand/contract rules, production path,
+  rollback procedure, and cold-start measurement protocol.

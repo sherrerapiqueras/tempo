@@ -1,0 +1,51 @@
+# Version control, CI, and IDE metadata
+.git
+.github
+.gitignore
+.idea
+.vscode
+.agents
+.claude
+*.iml
+
+# Gradle / Kotlin local caches & build outputs
+.gradle
+.kotlin
+**/build
+local.properties
+
+# Android app, benchmark, Play Store metadata, docs, and helper scripts
+# (excluded so :backend Docker builds stay small and never invalidate on Android changes)
+app
+benchmark
+distribution
+scripts
+docker
+api
+docs
+openspec
+*.md
+*.apk
+*.aab
+*.jks
+*.keystore
+*.p12
+*.p8
+*.pem
+*.key
+*.asc
+google-services.json
+firebase*.json
+*service-account*.json
+*service_account*.json
+
+# Local runtime/dev files and release metadata
+.env
+.env.*
+*.log
+.DS_Store
+docker-compose*.yml
+version.txt
+release-please-config.json
+.release-please-manifest.json
+LICENSE
