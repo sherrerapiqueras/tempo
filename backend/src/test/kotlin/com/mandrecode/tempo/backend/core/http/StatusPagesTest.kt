@@ -20,6 +20,7 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import org.junit.jupiter.api.Test
 import org.slf4j.LoggerFactory
@@ -213,44 +214,89 @@ class StatusPagesTest {
         }
 
     @Test
-    fun `malformed JSON payload returns 400 RFC 9457 ProblemDetails`() =
+    fun `malformed JSON payload returns 400 ProblemDetails and never logs raw request body`() =
         testApplication {
-            application {
-                module(dependencies)
-                routing {
-                    post("/test/echo") {
-                        call.receive<SamplePayload>()
+            val statusLogger = LoggerFactory.getLogger("com.mandrecode.tempo.backend.core.http.StatusPages") as Logger
+            val appender = ListAppender<ILoggingEvent>().apply { start() }
+            statusLogger.addAppender(appender)
+            try {
+                application {
+                    module(dependencies)
+                    routing {
+                        post("/test/echo") {
+                            call.receive<SamplePayload>()
+                        }
                     }
                 }
-            }
 
-            val response =
-                client.post("/test/echo") {
-                    header(CorrelationId.HEADER_NAME, "corr-400")
-                    contentType(ContentType.Application.Json)
-                    setBody("{not-valid-json")
+                val response =
+                    client.post("/test/echo") {
+                        header(CorrelationId.HEADER_NAME, "corr-400")
+                        contentType(ContentType.Application.Json)
+                        setBody("""{"name":"PRIVATE_TASK_TITLE_123"""")
+                    }
+
+                assertThat(response.status).isEqualTo(HttpStatusCode.BadRequest)
+                assertThat(response.contentType()?.withoutParameters())
+                    .isEqualTo(ContentType.Application.ProblemJson)
+                assertThat(response.headers[CorrelationId.HEADER_NAME]).isEqualTo("corr-400")
+
+                val body = response.bodyAsText()
+                assertThat(body).doesNotContain("JsonDecodingException")
+                assertThat(body).doesNotContain("PRIVATE_TASK_TITLE_123")
+                val problem = dependencies.json.decodeFromString<ProblemDetails>(body)
+                assertThat(problem).isEqualTo(
+                    ProblemDetails(
+                        type = "https://tempo.mandrecode.com/errors/invalid-request",
+                        title = "Invalid Request",
+                        status = 400,
+                        detail = "The request payload or parameters are malformed.",
+                        instance = "/test/echo",
+                        code = ErrorCode.INVALID_REQUEST,
+                        retryable = false,
+                        correlationId = "corr-400",
+                    ),
+                )
+
+                assertThat(appender.list).isNotEmpty()
+                for (event in appender.list) {
+                    assertThat(event.formattedMessage).doesNotContain("PRIVATE_TASK_TITLE_123")
+                    assertThat(event.throwableProxy).isNull()
+                }
+            } finally {
+                statusLogger.detachAppender(appender)
+                appender.stop()
+            }
+        }
+
+    @Test
+    fun `CancellationException propagates instead of being converted into a 500 ProblemDetails`() =
+        testApplication {
+            val statusLogger = LoggerFactory.getLogger("com.mandrecode.tempo.backend.core.http.StatusPages") as Logger
+            val appender = ListAppender<ILoggingEvent>().apply { start() }
+            statusLogger.addAppender(appender)
+            try {
+                application {
+                    module(dependencies)
+                    routing {
+                        get("/test/cancel") {
+                            throw CancellationException("client disconnected")
+                        }
+                    }
                 }
 
-            assertThat(response.status).isEqualTo(HttpStatusCode.BadRequest)
-            assertThat(response.contentType()?.withoutParameters())
-                .isEqualTo(ContentType.Application.ProblemJson)
-            assertThat(response.headers[CorrelationId.HEADER_NAME]).isEqualTo("corr-400")
-
-            val body = response.bodyAsText()
-            assertThat(body).doesNotContain("JsonDecodingException")
-            val problem = dependencies.json.decodeFromString<ProblemDetails>(body)
-            assertThat(problem).isEqualTo(
-                ProblemDetails(
-                    type = "https://tempo.mandrecode.com/errors/invalid-request",
-                    title = "Invalid Request",
-                    status = 400,
-                    detail = "The request payload or parameters are malformed.",
-                    instance = "/test/echo",
-                    code = ErrorCode.INVALID_REQUEST,
-                    retryable = false,
-                    correlationId = "corr-400",
-                ),
-            )
+                val result = runCatching { client.get("/test/cancel") }
+                if (result.isSuccess) {
+                    val response = result.getOrThrow()
+                    assertThat(response.contentType()?.withoutParameters())
+                        .isNotEqualTo(ContentType.Application.ProblemJson)
+                    assertThat(response.bodyAsText()).doesNotContain("INTERNAL_ERROR")
+                }
+                assertThat(appender.list).isEmpty()
+            } finally {
+                statusLogger.detachAppender(appender)
+                appender.stop()
+            }
         }
 
     @Test

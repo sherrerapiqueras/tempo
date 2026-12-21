@@ -13,6 +13,7 @@ import io.ktor.server.plugins.statuspages.StatusPagesConfig
 import io.ktor.server.request.httpMethod
 import io.ktor.server.request.path
 import io.ktor.server.response.respondText
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
 
@@ -62,6 +63,9 @@ private fun StatusPagesConfig.registerExceptionHandlers(json: Json) {
     }
 
     exception<Throwable> { call, cause ->
+        if (cause is CancellationException) {
+            throw cause
+        }
         logger.error(
             "Unhandled exception on {} {} (correlationId={})",
             call.request.httpMethod.value,
@@ -104,13 +108,15 @@ private fun logMalformedRequest(
     reason: String,
     cause: Throwable,
 ) {
+    // Log only the exception type — never cause.message or stack traces, because parsers such as
+    // JsonDecodingException can include raw request body snippets containing user content or tokens.
     logger.warn(
-        "{} on {} {} (correlationId={})",
+        "{} on {} {} (correlationId={}, causeType={})",
         reason,
         call.request.httpMethod.value,
         call.request.path(),
         call.callId,
-        cause,
+        cause::class.simpleName ?: "Unknown",
     )
 }
 
