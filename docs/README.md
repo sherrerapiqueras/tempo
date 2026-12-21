@@ -36,6 +36,8 @@ workflow; everything here is reference material.
 | [`DB_ENCRYPTION.md`](DB_ENCRYPTION.md) | SQLCipher setup and the Keystore-held database key |
 | [`implementation/MIGRATIONS.md`](implementation/MIGRATIONS.md) | Room migration practice |
 | [`PRIVACY_POLICY.md`](PRIVACY_POLICY.md) | The published privacy policy. Settings > About links to this file on `main` (`PRIVACY_POLICY_URL` in `app/build.gradle.kts`), so moving or renaming it breaks the link in every installed build |
+| [`design/sync-boundary.md`](design/sync-boundary.md) | What leaves the device in 2.0, what is deferred to 3.0, and what never leaves (#278) |
+| [`design/conflict-resolution.md`](design/conflict-resolution.md) | Conflict-resolution rules for synced and shared data across all entity types (#29) |
 
 ## Design & implementation notes
 
