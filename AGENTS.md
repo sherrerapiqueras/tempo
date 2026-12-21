@@ -50,7 +50,9 @@ Before writing code, read the reference doc for the layer you are touching:
 ./gradlew updateDebugScreenshotTest    # Regenerate reference images after an intended UI change
 ./gradlew ktlintCheck            # Formatting lint
 ./gradlew ktlintFormat           # Auto-fix formatting — MUST run before every commit
-./gradlew :app:detekt            # Static analysis (code smells, complexity, naming)
+./gradlew :app:detekt            # Android static analysis (code smells, complexity, naming)
+./gradlew :backend:build         # Backend compile, test, and package (JDK 25 LTS)
+./gradlew :backend:detekt        # Backend static analysis (zero baseline)
 ./gradlew kspDebugKotlin         # Regenerate Room schemas (exported to app/schemas/)
 ```
 
