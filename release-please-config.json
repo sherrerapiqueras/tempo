@@ -7,6 +7,13 @@
       "bump-patch-for-minor-pre-major": true,
       "changelog-path": "CHANGELOG.md",
       "include-component-in-tag": false,
+      "exclude-paths": [
+        "backend",
+        "docker-compose.yml",
+        "docs",
+        "openspec",
+        "api"
+      ],
       "extra-files": [
         "version.txt"
       ],

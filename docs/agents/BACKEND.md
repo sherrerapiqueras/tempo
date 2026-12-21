@@ -28,7 +28,8 @@ backend/
 └── src/
     ├── main/
     │   ├── kotlin/com/mandrecode/tempo/backend/
-    │   │   ├── Application.kt          # Netty embeddedServer entrypoint + Application.module(deps)
+    │   │   ├── Main.kt                 # Thin Netty embeddedServer entrypoint (excluded from Kover)
+    │   │   ├── Application.kt          # Port parsing (resolvePort) + Application.module(deps)
     │   │   ├── AppDependencies.kt      # Plain manual composition root (no runtime DI framework)
     │   │   ├── core/                   # Cross-cutting infrastructure (config/, db/, http/, observability/)
     │   │   │   └── http/
@@ -62,7 +63,7 @@ backend/
   **JDK 25 LTS** via `kotlin { jvmToolchain(25) }`
 - **Server framework:** Latest stable **Ktor** (`3.6.3`) with **Netty** (`ktor-server-netty`),
   `ContentNegotiation` (`kotlinx.serialization`), `Routing`, and `CallLogging` (`logback-classic`)
-- **Packaging:** Standard Gradle `application` plugin (`mainClass = "com.mandrecode.tempo.backend.ApplicationKt"`),
+- **Packaging:** Standard Gradle `application` plugin (`mainClass = "com.mandrecode.tempo.backend.MainKt"`),
   supporting `./gradlew :backend:run` locally and `./gradlew :backend:installDist` for container builds
 - **Datastore:** PostgreSQL with migration-managed schema (Exposed SQL DSL + HikariCP + Flyway +
   Row-Level Security, implemented in #286)
@@ -75,12 +76,16 @@ backend/
 ## Commands
 
 ```bash
-./gradlew :backend:build        # Compile, test, and package :backend
-./gradlew :backend:test         # Run backend JUnit Jupiter tests
-./gradlew :backend:run          # Start the Ktor Netty server locally (default port 8080; override via PORT)
-./gradlew :backend:ktlintFormat # Auto-fix formatting for backend sources
-./gradlew :backend:ktlintCheck  # Verify formatting (plain-JVM rules, android = false)
-./gradlew :backend:detekt       # Static analysis against root detekt.yml (zero baseline)
+./gradlew :backend:build            # Compile, test, and package :backend
+./gradlew :backend:test             # Run backend JUnit Jupiter tests
+./gradlew :backend:run              # Start the Ktor Netty server locally (default port 8080; override via PORT)
+./gradlew :backend:ktlintFormat     # Auto-fix formatting for backend sources
+./gradlew :backend:ktlintCheck      # Verify formatting (plain-JVM rules, android = false)
+./gradlew :backend:detekt           # Static analysis against root detekt.yml (zero baseline)
+./gradlew :backend:koverVerify      # Enforce coverage thresholds (80% line, 70% branch)
+./gradlew :backend:koverHtmlReport  # Generate HTML coverage report in backend/build/reports/kover/
+./gradlew :backend:koverXmlReport   # Generate XML coverage report in backend/build/reports/kover/
+bash scripts/ci/test-classify-changed-paths.sh  # Verify CI path-filtering classifier rules
 ```
 
 ## Shared Conventions & Android Exemptions
@@ -129,13 +134,46 @@ backend/
 - Persistence and migration changes must be tested against real PostgreSQL (local stack and
   Testcontainers harness defined in #286), not mocked away.
 - API endpoints must be verified against the OpenAPI contract so client and server DTOs cannot drift.
-- Backend build, test, ktlint, detekt, and coverage thresholds run as blocking CI checks isolated
-  from Android-only changes (#285).
+- **Coverage thresholds (Kover):** `:backend` enforces **80% line** and **70% branch** coverage via
+  `./gradlew :backend:koverVerify` (matching `:app`). Only the thin Netty entrypoint
+  `com.mandrecode.tempo.backend.MainKt` is excluded so `resolvePort` and `Application.module` stay
+  measured.
+- **Blocking CI pipeline & path filtering (#285):** `.github/workflows/ci.yml` uses a single
+  workflow where `check-context` delegates changed-path classification to
+  `scripts/ci/classify-changed-paths.sh` (tested by `scripts/ci/test-classify-changed-paths.sh`):
+  - Backend-only changes (`backend/**`, `docker-compose*.yml`, `api/**`) run only `⚙️ Backend CI`
+    (`backend-check` on JDK 25: zero-baseline detekt guard rejecting `backend/detekt-baseline.xml`,
+    `:backend:ktlintCheck`, `:backend:detekt`, `:backend:build`, Kover HTML/XML reports, and
+    `:backend:koverVerify`) and skip Android jobs.
+  - Android-only changes (`app/**`, `benchmark/**`, `version.txt`, `distribution/**`, Android
+    scripts under `scripts/`) run only Android jobs (scoping Android ktlint to
+    `:app:ktlintCheck :benchmark:ktlintCheck`) and skip `⚙️ Backend CI`.
+  - Shared build/config/workflow/classifier files, any unclassified root file, `workflow_dispatch`,
+    and unresolvable git diff bases conservatively run **both** halves.
+  - Docs/OpenSpec/metadata-only changes skip heavy build jobs while still completing `✅ CI Status`.
+  - `✅ CI Status` is the authoritative cross-stack merge gate enforcing every selected half.
 
-## To Be Filled In During Phase 2 (#285–#287)
+## Versioning & Release Decoupling
+
+Tempo uses a **three-track versioning model** so backend deployments never couple to Play Store
+releases:
+
+1. **Android app (`:app`)** — Automated SemVer managed by `release-please` (`version.txt`,
+   `CHANGELOG.md`). `release-please-config.json` sets `"exclude-paths"` (`backend`,
+   `docker-compose.yml`, `docs`, `openspec`, `api`) so backend commits never bump `version.txt` or
+   appear in `CHANGELOG.md`.
+2. **Backend service (`:backend`)** — Unversioned continuously deployed service identified by git
+   commit SHA and OCI container digest.
+3. **OpenAPI contract (`#31`)** — Manually maintained `info.version` in spec PRs alongside the
+   `/v1` URL prefix.
+
+**Shared catalog convention:** Because `gradle/libs.versions.toml` is shared with `:app` and not in
+`release-please`'s `exclude-paths`, put backend dependency updates in `chore(#ID):` commits (hidden
+from `CHANGELOG.md`) or separate them from `feat:`/`fix:` commits when needed.
+
+## To Be Filled In During Phase 2 (#286–#287)
 
 Update this document in the same PRs as the remaining Phase 2 issues land:
-- Backend coverage task and CI workflow commands (#285)
 - Postgres access layer (Exposed + HikariCP + RLS), migration workflow (Flyway), and one-command
   local dev stack (`docker-compose.yml`) (#286)
 - Typed environment configuration keys, structured JSON logging, `/health/ready` probe, and RFC 9457

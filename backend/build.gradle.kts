@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     application
     alias(libs.plugins.detekt)
+    alias(libs.plugins.kover)
 }
 
 kotlin {
@@ -10,7 +11,7 @@ kotlin {
 }
 
 application {
-    mainClass.set("com.mandrecode.tempo.backend.ApplicationKt")
+    mainClass.set("com.mandrecode.tempo.backend.MainKt")
 }
 
 detekt {
@@ -18,6 +19,35 @@ detekt {
     config.setFrom(rootProject.files("detekt.yml"))
     basePath.set(rootProject.projectDir)
     parallel = true
+}
+
+kover {
+    reports {
+        filters {
+            excludes {
+                classes(
+                    // Thin Netty server entrypoint; resolvePort and Application.module remain measured.
+                    "com.mandrecode.tempo.backend.MainKt",
+                    "com.mandrecode.tempo.backend.MainKt$*",
+                )
+            }
+        }
+
+        verify {
+            rule {
+                bound {
+                    minValue = 80
+                    coverageUnits = kotlinx.kover.gradle.plugin.dsl.CoverageUnit.LINE
+                }
+            }
+            rule {
+                bound {
+                    minValue = 70
+                    coverageUnits = kotlinx.kover.gradle.plugin.dsl.CoverageUnit.BRANCH
+                }
+            }
+        }
+    }
 }
 
 tasks.test {

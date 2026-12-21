@@ -52,7 +52,9 @@ Before writing code, read the reference doc for the layer you are touching:
 ./gradlew ktlintFormat           # Auto-fix formatting — MUST run before every commit
 ./gradlew :app:detekt            # Android static analysis (code smells, complexity, naming)
 ./gradlew :backend:build         # Backend compile, test, and package (JDK 25 LTS)
+./gradlew :backend:ktlintCheck   # Backend formatting check (plain-JVM rules)
 ./gradlew :backend:detekt        # Backend static analysis (zero baseline)
+./gradlew :backend:koverVerify   # Backend coverage thresholds: 80% line, 70% branch
 ./gradlew kspDebugKotlin         # Regenerate Room schemas (exported to app/schemas/)
 ```
 
@@ -60,8 +62,10 @@ JDK 21 required for `:app` (`:backend` targets the highest LTS JDK — currently
 
 ## CI / Quality Gates
 
-- **detekt and ktlint are blocking.** The `📐 Static Analysis` job in `.github/workflows/ci.yml` fails the build if `./gradlew ktlintCheck` or `./gradlew :app:detekt` fail. Run `./gradlew ktlintFormat` and `./gradlew :app:detekt` locally before pushing.
-- **The `:app` detekt baseline is frozen at 155 and may only decrease.** `app/detekt-baseline.xml` is the suppression ceiling for `:app`. A CI guard counts `<ID>` entries and fails if the count exceeds 155. Do **not** add new suppressions to grow the baseline — fix the issue instead. `:backend` starts with **no detekt baseline at all** (zero suppressions).
+- **Path-filtered CI & cross-stack gate:** `.github/workflows/ci.yml` classifies changed paths in `check-context` via `scripts/ci/classify-changed-paths.sh` (tested by `scripts/ci/test-classify-changed-paths.sh`). Backend-only changes run `⚙️ Backend CI` (JDK 25) and skip Android jobs; Android-only changes run Android jobs and skip `⚙️ Backend CI`; shared/unknown files, `workflow_dispatch`, and unresolvable diff bases run both; docs/metadata-only changes skip heavy build jobs. `✅ CI Status` requires every selected half to succeed.
+- **detekt and ktlint are blocking.** `📐 Static Analysis` runs `./gradlew :app:ktlintCheck :benchmark:ktlintCheck` and `./gradlew :app:detekt`. `⚙️ Backend CI` runs a zero-baseline guard (failing if `backend/detekt-baseline.xml` exists), `./gradlew :backend:ktlintCheck`, `./gradlew :backend:detekt`, `./gradlew :backend:build`, and `./gradlew :backend:koverVerify` (80% line / 70% branch). Run `./gradlew ktlintFormat` and the relevant `detekt` task locally before pushing.
+- **The `:app` detekt baseline is frozen at 155 and may only decrease.** `app/detekt-baseline.xml` is the suppression ceiling for `:app`. A CI guard counts `<ID>` entries and fails if the count exceeds 155. Do **not** add new suppressions to grow the baseline — fix the issue instead. `:backend` enforces **zero detekt baseline** (no `backend/detekt-baseline.xml`).
+- **Decoupled versioning:** Android uses `release-please` SemVer (`version.txt`, `CHANGELOG.md`) with `release-please-config.json` excluding `backend`, `docker-compose.yml`, `docs`, `openspec`, and `api`. The backend is continuously deployed by git SHA/digest, and the OpenAPI spec's `info.version` is bumped manually in spec PRs (see [`docs/agents/BACKEND.md`](docs/agents/BACKEND.md)).
 - **Screenshot tests are blocking.** The `🖼️ Screenshot Tests` job runs `./gradlew validateDebugScreenshotTest` on every PR — JVM only, no emulator — and `✅ CI Status` requires it. If you change adaptive layout on purpose, run `./gradlew updateDebugScreenshotTest`, **review the diff report** at `app/build/reports/screenshotTest/preview/debug/index.html`, and commit the regenerated references. Never regenerate to make a red build green without looking at what moved.
 - **When you fix detekt issues**, regenerate/shrink the baseline (e.g. `./gradlew :app:detektBaseline` then prune resolved entries) and lower the `MAX=155` ceiling in the CI guard accordingly so the gate ratchets down.
 
