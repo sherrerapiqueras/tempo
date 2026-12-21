@@ -1,0 +1,37 @@
+package com.mandrecode.tempo.backend.features.accounts.domain.repository
+
+import com.mandrecode.tempo.backend.features.accounts.domain.model.Device
+import java.util.UUID
+import kotlin.time.Clock
+import kotlin.time.Instant
+
+/**
+ * Persistence contract for tenant-scoped client devices.
+ */
+interface DeviceRepository {
+    suspend fun register(
+        accountId: UUID,
+        refreshTokenHash: String,
+        deviceId: UUID = UUID.randomUUID(),
+        now: Instant = Clock.System.now(),
+    ): Device
+
+    suspend fun findById(
+        accountId: UUID,
+        deviceId: UUID,
+    ): Device?
+
+    suspend fun listForAccount(accountId: UUID): List<Device>
+
+    suspend fun updateRefreshTokenAndLastSeen(
+        accountId: UUID,
+        deviceId: UUID,
+        refreshTokenHash: String,
+        lastSeenAt: Instant = Clock.System.now(),
+    ): Device?
+
+    suspend fun delete(
+        accountId: UUID,
+        deviceId: UUID,
+    ): Boolean
+}

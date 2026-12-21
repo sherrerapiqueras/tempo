@@ -33,19 +33,42 @@ backend/
     │   │   ├── Application.kt          # Port parsing (resolvePort) + Application.module(deps)
     │   │   ├── AppDependencies.kt      # Plain manual composition root (no runtime DI framework)
     │   │   ├── core/                   # Cross-cutting infrastructure (config/, db/, http/, observability/)
+    │   │   │   ├── db/
+    │   │   │   │   ├── DatabaseBootstrap.kt      # Startup orchestration (dev-only migrate/seed + runtime pool)
+    │   │   │   │   ├── DatabaseClient.kt         # Typed inAccountTransaction / inSystemTransaction runner
+    │   │   │   │   ├── DatabaseConfig.kt         # Env-backed DB config with secret redaction
+    │   │   │   │   ├── DatabaseEnvironment.kt    # TEMPO_ENV gating (fail-safe PRODUCTION default)
+    │   │   │   │   ├── DatabaseHealthCheck.kt    # SELECT 1 readiness check ready for /health/ready
+    │   │   │   │   ├── DatabaseMigrator.kt       # Flyway migration runner (dev-only on startup)
+    │   │   │   │   ├── DevSeedLoader.kt          # Dev-only idempotent seed loader (throws outside dev)
+    │   │   │   │   ├── ExposedColumnTypes.kt     # TIMESTAMPTZ <-> kotlin.time.Instant bridge
+    │   │   │   │   └── HikariDataSourceFactory.kt# PgBouncer-safe HikariCP pool configuration
     │   │   │   └── http/
     │   │   │       └── Plugins.kt      # ContentNegotiation, CallLogging, Routing installation
     │   │   └── features/               # Cohesive feature slices (health/, accounts/, sync/, sharing/)
+    │   │       ├── accounts/
+    │   │       │   ├── data/
+    │   │       │   │   ├── repository/ # PostgresAccountRepository, PostgresDeviceRepository
+    │   │       │   │   └── table/      # AccountsTable, DevicesTable (Exposed SQL DSL)
+    │   │       │   └── domain/
+    │   │       │       ├── model/      # Account, Device (pure Kotlin, kotlin.time.Instant)
+    │   │       │       └── repository/ # AccountRepository, DeviceRepository interfaces
     │   │       └── health/
     │   │           ├── dto/            # @Serializable HTTP DTOs (HealthResponse)
     │   │           └── routes/         # Ktor Route extensions (GET /health/live)
     │   └── resources/
+    │       ├── db/
+    │       │   ├── migration/          # Versioned Flyway SQL migrations (V1__*.sql)
+    │       │   └── seed/               # Dev-only idempotent fixture SQL (dev_seed.sql)
     │       └── logback.xml             # SLF4J / Logback logging configuration
     └── test/
         └── kotlin/com/mandrecode/tempo/backend/
             ├── ApplicationPortTest.kt
-            └── features/health/routes/
-                └── HealthRoutesTest.kt
+            ├── core/db/                # Unit tests + Testcontainers Postgres 17 RLS/Flyway suites
+            └── features/
+                ├── accounts/           # Model validation + Testcontainers CRUD suite
+                └── health/routes/
+                    └── HealthRoutesTest.kt
 ```
 
 ### Internal Boundaries & Dependency Wiring
@@ -66,8 +89,9 @@ backend/
   `ContentNegotiation` (`kotlinx.serialization`), `Routing`, and `CallLogging` (`logback-classic`)
 - **Packaging:** Standard Gradle `application` plugin (`mainClass = "com.mandrecode.tempo.backend.MainKt"`),
   supporting `./gradlew :backend:run` locally and `./gradlew :backend:installDist` for container builds
-- **Datastore:** PostgreSQL with migration-managed schema (Exposed SQL DSL + HikariCP + Flyway +
-  Row-Level Security, implemented in #286)
+- **Datastore:** PostgreSQL 17 with migration-managed schema — Exposed v1 SQL DSL (`exposed-core`,
+  `exposed-jdbc`, `exposed-json`, `exposed-kotlin-datetime`), HikariCP, PostgreSQL JDBC driver,
+  Flyway (`flyway-core` + `flyway-database-postgresql`), and structural Row-Level Security (#286)
 - **Date/Time:** `kotlin.time` and `kotlinx-datetime` (no `java.util.Date` or `java.time` in
   application logic, matching `:app` conventions)
 - **Serialization:** `kotlinx.serialization`
@@ -128,14 +152,93 @@ bash scripts/ci/test-classify-changed-paths.sh  # Verify CI path-filtering class
 - **Health probes:** Liveness (`GET /health/live`) and readiness (`GET /health/ready`, reflecting
   database reachability in #287) are unauthenticated.
 
+## PostgreSQL Persistence, Multi-Tenancy & Migrations (#286)
+
+### Schema Conventions
+
+- **Primary keys:** `UUID` on every entity table (never sequential integer IDs).
+- **Timestamps:** `TIMESTAMPTZ NOT NULL DEFAULT NOW()` in SQL; mapped to `kotlin.time.Instant` via
+  `Table.timestamptz(name)` in `core/db/ExposedColumnTypes.kt` so `features/` code never imports
+  `java.time`.
+- **Tenant ownership:** Every tenant-owned child table carries an explicit
+  `account_id UUID NOT NULL REFERENCES accounts (id) ON DELETE CASCADE` column and index.
+- **Foundational vs synced tables:** `V1__create_accounts_and_devices.sql` establishes `accounts`,
+  `devices`, `app_current_account_id()`, and the RLS enforcement harness. Synced entity tables
+  (`categories`, `tasks`, `task_sections`, `tombstones`) will be added in a follow-up migration once
+  #31 finalizes the OpenAPI sync contract.
+
+### Defense-in-Depth Multi-Tenancy (PostgreSQL RLS)
+
+Cross-account isolation is enforced structurally inside PostgreSQL so an omitted `WHERE` clause
+cannot leak or mutate another tenant's rows:
+
+1. **Separate database roles:**
+   - `tempo_migrator` — privileged schema owner used exclusively by Flyway migrations (over a direct,
+     unpooled connection in staging/production).
+   - `tempo_app` — restricted runtime role (`LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT
+     NOREPLICATION NOBYPASSRLS`) with explicit table-level `SELECT, INSERT, UPDATE, DELETE` grants
+     only. Never owns tables, cannot run DDL, and has zero access to `flyway_schema_history`.
+2. **Mandatory RLS on every tenant-owned table:**
+   - Every new migration creating a tenant-owned table **must** execute both
+     `ALTER TABLE <t> ENABLE ROW LEVEL SECURITY;` and `ALTER TABLE <t> FORCE ROW LEVEL SECURITY;`,
+     attach a policy checking `app_current_account_id()`, grant `SELECT, INSERT, UPDATE, DELETE` on
+     `<t>` to `tempo_app`, and add a real-PostgreSQL RLS isolation test using `PostgresTestHarness`.
+3. **Transaction-local tenant binding (PgBouncer-safe):**
+   - `DatabaseClient.inAccountTransaction(accountId)` runs inside `withContext(Dispatchers.IO)` and
+     executes `SELECT set_config('app.current_account_id', ?, true)` (`is_local = true`). Because
+     the setting is strictly transaction-scoped, it automatically resets at transaction end and is
+     100% compatible with Neon PgBouncer transaction pooling (`prepareThreshold = 0`).
+   - `DatabaseClient.inSystemTransaction` explicitly clears `app.current_account_id` (`''`) and is
+     reserved solely for unauthenticated infrastructure flows (`SELECT 1` readiness checks via
+     `DatabaseHealthCheck.isReady()` and minting new accounts in `PostgresAccountRepository.create`).
+   - Queries under `tempo_app` without an active account context always return zero tenant rows.
+
+### Flyway Migration & Dev-Seeding Workflow
+
+- **Versioned migrations:** Add forward-only SQL migrations under
+  `backend/src/main/resources/db/migration/` using Flyway naming (`V<N>__<description>.sql`).
+  `DatabaseMigrator` enforces `validateOnMigrate = true`, `baselineOnMigrate = false`, and
+  `cleanDisabled = true`.
+- **Environment gating (`TEMPO_ENV`):**
+  - Startup auto-migration (`DatabaseMigrator.migrateOnStartupIfDevelopment`) and idempotent dev
+    fixture seeding (`DevSeedLoader`, reading `backend/src/main/resources/db/seed/dev_seed.sql`)
+    run **only** when `TEMPO_ENV=development`.
+  - In `staging`, `production`, or when `TEMPO_ENV` is unset (fail-safe `PRODUCTION`), startup
+    auto-migration is skipped (pre-deploy migrations run in #288) and `DevSeedLoader` refuses to
+    run (`IllegalStateException`).
+- **Database environment variables (`DatabaseConfig.fromEnv`):**
+  - `TEMPO_ENV` (`development` | `staging` | `production`; unset defaults safely to `production`)
+  - `DATABASE_URL` (required in staging/prod; defaults to `jdbc:postgresql://localhost:5432/tempo` in dev)
+  - `DATABASE_APP_USER` / `DATABASE_APP_PASSWORD` (defaults to `tempo_app` / `tempo_app_dev` in dev)
+  - `DATABASE_MIGRATOR_URL` / `DATABASE_MIGRATOR_USER` / `DATABASE_MIGRATOR_PASSWORD` (direct connection for Flyway; defaults to `tempo_migrator` / `tempo_migrator_dev` in dev)
+  - `DATABASE_MAX_POOL_SIZE` (optional positive integer, default `10`)
+  - `DATABASE_SEED_DEV_DATA` (`true` | `false`; defaults to `true` in dev, rejected if `true` outside dev)
+
+### Local PostgreSQL Development Stack & Real-Postgres Tests
+
+Boot a local PostgreSQL 17 instance with both `tempo_migrator` and restricted `tempo_app`
+(`NOBYPASSRLS`) roles provisioned via `docker/postgres/init/01-init-roles.sql`:
+
+```bash
+docker compose up -d          # Start postgres:17-alpine on localhost:5432
+docker compose ps             # Verify postgres reports (healthy)
+docker compose down -v        # Stop and wipe local dev volume when resetting from scratch
+```
+
+Persistence, migration, and RLS isolation tests run against real `postgres:17-alpine` via
+Testcontainers 2.x (`@Tag("integration")`, never H2 or an in-memory substitute). Integration tests
+require a running Docker daemon and execute as part of `./gradlew :backend:test` /
+`./gradlew :backend:build` in Docker-enabled environments and CI.
+
 ## Testing & Quality Gates
 
 - **Test stack:** JUnit Jupiter (`useJUnitPlatform()` with `junit-bom`, `junit-jupiter`, and
   `testRuntimeOnly(libs.junit.platform.launcher)` for Gradle 9), Google Truth assertions, MockK,
-  `kotlinx-coroutines-test`, and Ktor's `ktor-server-test-host` (`testApplication`).
-- Unit tests cover routes, business logic, validation, and conflict/sync rules.
-- Persistence and migration changes must be tested against real PostgreSQL (local stack and
-  Testcontainers harness defined in #286), not mocked away.
+  `kotlinx-coroutines-test`, Ktor's `ktor-server-test-host` (`testApplication`), and Testcontainers
+  2.x (`testcontainers-postgresql` + `testcontainers-junit-jupiter`).
+- Unit tests cover routes, config/gating logic, validation, and conflict/sync rules.
+- Persistence, Flyway migrations, and RLS policies must be tested against real PostgreSQL 17 via
+  `PostgresTestHarness`, never mocked away or substituted with H2.
 - API endpoints must be verified against the OpenAPI contract so client and server DTOs cannot drift.
 - **Coverage thresholds (Kover):** `:backend` enforces **80% line** and **70% branch** coverage via
   `./gradlew :backend:koverVerify` (matching `:app`). Only the thin Netty entrypoint
@@ -174,10 +277,8 @@ releases:
 `release-please`'s `exclude-paths`, put backend dependency updates in `chore(#ID):` commits (hidden
 from `CHANGELOG.md`) or separate them from `feat:`/`fix:` commits when needed.
 
-## To Be Filled In During Phase 2 (#286–#287)
+## To Be Filled In During Phase 2 (#287)
 
-Update this document in the same PRs as the remaining Phase 2 issues land:
-- Postgres access layer (Exposed + HikariCP + RLS), migration workflow (Flyway), and one-command
-  local dev stack (`docker-compose.yml`) (#286)
+Update this document when the remaining Phase 2 issue lands:
 - Typed environment configuration keys, structured JSON logging, `/health/ready` probe, and RFC 9457
   error code catalog (#287)
