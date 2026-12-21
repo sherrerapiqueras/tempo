@@ -14,8 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -26,10 +26,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -110,7 +113,8 @@ fun TasksContent(
     onContentBlockTopChange: (Dp) -> Unit = {},
 ) {
     val density = LocalDensity.current
-    val listState = rememberLazyListState()
+    val listCategoryId = uiState.listCategoryId
+    val listState = rememberCategoryListState(listCategoryId)
     val listBottomPadding = floatingNavigationBottomClearancePadding(defaultPadding = 16.dp)
     val horizontalMargin = adaptiveHorizontalMargin()
 
@@ -122,10 +126,10 @@ fun TasksContent(
     val sectionEditState = remember(uiState.selectedCategoryId) { SectionEditState() }
     val useStickySectionHeaders = isShortWindow()
     val showSectionShortcuts = currentWindowWidthClass().isAtLeast(WindowWidthClass.LARGE)
-    val dragState = remember { TaskDragState() }
+    val dragState = remember(listCategoryId) { TaskDragState() }
     // Tasks move between sections in any sort (#61); only Manual also places them by hand.
     val sectionDragState =
-        remember(uiState.selectedCategoryId, uiState.sortOption) {
+        remember(listCategoryId, uiState.sortOption) {
             SectionDragState(manualOrder = uiState.sortOption == SortOption.MANUAL)
         }
 
@@ -148,7 +152,10 @@ fun TasksContent(
     // Counts, not the sections themselves: the key has to change when a row crosses, and only then.
     val activeTaskCount = activeTaskGroups.values.sumOf { it.size }
     val completedTaskCount = completedTaskGroups.values.sumOf { it.size }
-    val holdViewport = rememberViewportHold(listState, activeTaskCount, completedTaskCount)
+    val holdViewport =
+        key(listCategoryId) {
+            rememberViewportHold(listState, activeTaskCount, completedTaskCount)
+        }
     val onRowEvent: (TasksContract.UiEvent) -> Unit = { event ->
         if (event is TasksContract.UiEvent.ToggleTaskCompletion) holdViewport()
         onEvent(event)
@@ -233,7 +240,7 @@ fun TasksContent(
                 if (showSectionShortcuts && sectionedList != null && sectionedList.sections.isNotEmpty()) {
                     TasksSectionShortcuts(
                         list = sectionedList,
-                        category = uiState.categories.firstOrNull { it.id == uiState.selectedCategoryId },
+                        category = uiState.categories.firstOrNull { it.id == listCategoryId },
                         listState = listState,
                         collapsedSectionIds = uiState.collapsedSectionIds,
                         editState = sectionEditState,
@@ -264,113 +271,53 @@ fun TasksContent(
                     if (hasNothingToList && !hasSectionUi) {
                         EmptyStateContent()
                     } else {
-                        LazyColumn(
-                            state = listState,
-                            // 16dp at the top, the same as Routines, which is the same block with
-                            // the same 28dp corners. The first card starts inside that curve, so
-                            // anything less reads as the card being shoved against the seam rather
-                            // than sitting in the panel.
-                            contentPadding =
-                                PaddingValues(
-                                    start = horizontalMargin,
-                                    end = horizontalMargin,
-                                    top = 16.dp,
-                                    bottom = listBottomPadding,
-                                ),
-                            // The seam between the cards of a connected run; headers and other
-                            // rows add their own room (GroupSeparation).
-                            verticalArrangement = Arrangement.spacedBy(ConnectedCardGap),
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                            if (sectionedList != null) {
-                                sectionedTaskItems(
-                                    list = sectionedList,
-                                    collapsedSectionIds = uiState.collapsedSectionIds,
-                                    useStickyHeaders = useStickySectionHeaders,
-                                    editState = sectionEditState,
-                                    onEvent = onEvent,
-                                    taskRow = taskRow,
-                                    dragState = sectionDragState,
-                                )
-                            } else {
-                                val activeEntries =
-                                    sortedActiveEntries(
-                                        groups = activeTaskGroups,
-                                        sortOption = uiState.sortOption,
+                        key(listCategoryId) {
+                            LazyColumn(
+                                state = listState,
+                                // 16dp at the top, the same as Routines, which is the same block with
+                                // the same 28dp corners. The first card starts inside that curve, so
+                                // anything less reads as the card being shoved against the seam rather
+                                // than sitting in the panel.
+                                contentPadding =
+                                    PaddingValues(
+                                        start = horizontalMargin,
+                                        end = horizontalMargin,
+                                        top = 16.dp,
+                                        bottom = listBottomPadding,
+                                    ),
+                                // The seam between the cards of a connected run; headers and other
+                                // rows add their own room (GroupSeparation).
+                                verticalArrangement = Arrangement.spacedBy(ConnectedCardGap),
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                if (sectionedList != null) {
+                                    sectionedTaskItems(
+                                        list = sectionedList,
+                                        collapsedSectionIds = uiState.collapsedSectionIds,
+                                        useStickyHeaders = useStickySectionHeaders,
+                                        editState = sectionEditState,
+                                        onEvent = onEvent,
+                                        taskRow = taskRow,
+                                        dragState = sectionDragState,
                                     )
-                                val showActiveHeaders = uiState.sortOption.hasActiveGroupHeaders
+                                } else {
+                                    val activeEntries =
+                                        sortedActiveEntries(
+                                            groups = activeTaskGroups,
+                                            sortOption = uiState.sortOption,
+                                        )
+                                    val showActiveHeaders = uiState.sortOption.hasActiveGroupHeaders
 
-                                activeEntries.forEachIndexed { groupIndex, (key, tasksForGroup) ->
-                                    if (showActiveHeaders) {
-                                        item(key = "active_header_${key.stableKey}") {
-                                            ActiveGroupHeader(
-                                                label = resolveActiveGroupLabel(key),
-                                                isFirst = groupIndex == 0,
-                                                modifier =
-                                                    Modifier
-                                                        .animateItem()
-                                                        .groupSeparation(above = groupIndex > 0),
-                                            )
-                                        }
-                                    }
-
-                                    items(
-                                        items = tasksForGroup,
-                                        key = { task -> task.id },
-                                        contentType = { "task" },
-                                    ) { task ->
-                                        taskRow(task, null)
-                                    }
-                                }
-                            }
-
-                            if (hasCompletedTasks) {
-                                val sortOption = uiState.sortOption
-                                val showDivider = sortOption.hasCompletedGroupHeaders
-                                val completedEntries =
-                                    sortedCompletedEntries(
-                                        groups = completedTaskGroups,
-                                        sortOption = sortOption,
-                                    )
-
-                                item(key = "completed_separator") {
-                                    // A sectioned list always ends in its section controls (Add
-                                    // section, or the field naming a new one), so the separator
-                                    // follows them even when no task is active.
-                                    val followsContent = hasActiveTasks || sectionedList != null
-                                    val firstGroupLabel =
-                                        if (showDivider) {
-                                            resolveGroupLabel(completedEntries.firstOrNull()?.key)
-                                        } else {
-                                            null
-                                        }
-                                    CompletedTasksSeparator(
-                                        isExpanded = uiState.showCompletedTasks,
-                                        onToggle = {
-                                            onEvent(TasksContract.UiEvent.ToggleCompletedTasksVisibility)
-                                        },
-                                        showDivider = showDivider,
-                                        firstGroupLabel = firstGroupLabel,
-                                        isFirstVisibleItem = !followsContent,
-                                        followsSectionControls = sectionedList != null,
-                                        modifier =
-                                            Modifier
-                                                .animateItem()
-                                                .groupSeparation(above = followsContent),
-                                    )
-                                }
-
-                                if (uiState.showCompletedTasks) {
-                                    completedEntries.forEachIndexed { index, (key, tasksForGroup) ->
-                                        // Skip first group header — it's shown in the separator
-                                        if (index > 0 && showDivider) {
-                                            item(key = "group_header_${key.stableKey}") {
-                                                CompletedGroupHeader(
-                                                    label = resolveGroupLabel(key),
+                                    activeEntries.forEachIndexed { groupIndex, (key, tasksForGroup) ->
+                                        if (showActiveHeaders) {
+                                            item(key = "active_header_${key.stableKey}") {
+                                                ActiveGroupHeader(
+                                                    label = resolveActiveGroupLabel(key),
+                                                    isFirst = groupIndex == 0,
                                                     modifier =
                                                         Modifier
                                                             .animateItem()
-                                                            .groupSeparation(above = true),
+                                                            .groupSeparation(above = groupIndex > 0),
                                                 )
                                             }
                                         }
@@ -380,31 +327,93 @@ fun TasksContent(
                                             key = { task -> task.id },
                                             contentType = { "task" },
                                         ) { task ->
-                                            val taskSubtasks = subtasksMap[task.id] ?: persistentListOf()
-
-                                            TaskListItem(
-                                                task = task,
-                                                subtasks = taskSubtasks,
-                                                isSubtasksExpanded =
-                                                    task.id in uiState.expandedTaskIds || taskSubtasks.isEmpty(),
-                                                isSelected = task.id == selectedTaskId,
-                                                onEvent = onRowEvent,
-                                                groupPosition =
-                                                    groupPositions[task.id] ?: CardGroupPosition.SINGLE,
-                                                modifier = Modifier.animateItem(),
-                                            )
+                                            taskRow(task, null)
                                         }
                                     }
+                                }
 
-                                    // Below the last completed task rather than in the separator: it
-                                    // only shows once the tasks it deletes are on screen.
-                                    item(key = "completed_clear") {
-                                        ClearCompletedFooter(
-                                            onClick = {
-                                                onEvent(TasksContract.UiEvent.RequestDeleteCompletedTasks)
-                                            },
-                                            modifier = Modifier.animateItem().padding(top = GroupSeparation),
+                                if (hasCompletedTasks) {
+                                    val sortOption = uiState.sortOption
+                                    val showDivider = sortOption.hasCompletedGroupHeaders
+                                    val completedEntries =
+                                        sortedCompletedEntries(
+                                            groups = completedTaskGroups,
+                                            sortOption = sortOption,
                                         )
+
+                                    item(key = "completed_separator") {
+                                        // A sectioned list always ends in its section controls (Add
+                                        // section, or the field naming a new one), so the separator
+                                        // follows them even when no task is active.
+                                        val followsContent = hasActiveTasks || sectionedList != null
+                                        val firstGroupLabel =
+                                            if (showDivider) {
+                                                resolveGroupLabel(completedEntries.firstOrNull()?.key)
+                                            } else {
+                                                null
+                                            }
+                                        CompletedTasksSeparator(
+                                            isExpanded = uiState.showCompletedTasks,
+                                            onToggle = {
+                                                onEvent(TasksContract.UiEvent.ToggleCompletedTasksVisibility)
+                                            },
+                                            showDivider = showDivider,
+                                            firstGroupLabel = firstGroupLabel,
+                                            isFirstVisibleItem = !followsContent,
+                                            followsSectionControls = sectionedList != null,
+                                            modifier =
+                                                Modifier
+                                                    .animateItem()
+                                                    .groupSeparation(above = followsContent),
+                                        )
+                                    }
+
+                                    if (uiState.showCompletedTasks) {
+                                        completedEntries.forEachIndexed { index, (key, tasksForGroup) ->
+                                            // Skip first group header — it's shown in the separator
+                                            if (index > 0 && showDivider) {
+                                                item(key = "group_header_${key.stableKey}") {
+                                                    CompletedGroupHeader(
+                                                        label = resolveGroupLabel(key),
+                                                        modifier =
+                                                            Modifier
+                                                                .animateItem()
+                                                                .groupSeparation(above = true),
+                                                    )
+                                                }
+                                            }
+
+                                            items(
+                                                items = tasksForGroup,
+                                                key = { task -> task.id },
+                                                contentType = { "task" },
+                                            ) { task ->
+                                                val taskSubtasks = subtasksMap[task.id] ?: persistentListOf()
+
+                                                TaskListItem(
+                                                    task = task,
+                                                    subtasks = taskSubtasks,
+                                                    isSubtasksExpanded =
+                                                        task.id in uiState.expandedTaskIds || taskSubtasks.isEmpty(),
+                                                    isSelected = task.id == selectedTaskId,
+                                                    onEvent = onRowEvent,
+                                                    groupPosition =
+                                                        groupPositions[task.id] ?: CardGroupPosition.SINGLE,
+                                                    modifier = Modifier.animateItem(),
+                                                )
+                                            }
+                                        }
+
+                                        // Below the last completed task rather than in the separator: it
+                                        // only shows once the tasks it deletes are on screen.
+                                        item(key = "completed_clear") {
+                                            ClearCompletedFooter(
+                                                onClick = {
+                                                    onEvent(TasksContract.UiEvent.RequestDeleteCompletedTasks)
+                                                },
+                                                modifier = Modifier.animateItem().padding(top = GroupSeparation),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -425,6 +434,34 @@ fun TasksContent(
         }
     }
 }
+
+/**
+ * A [LazyListState] scoped to [categoryId]. Switching categories starts at the top `(0, 0)`, while
+ * configuration changes and tab round-trips on the same category restore the saved scroll position.
+ * Returning to Tasks on a different category discards the stale saved offset (#595).
+ */
+@Composable
+private fun rememberCategoryListState(categoryId: Long): LazyListState =
+    rememberSaveable(
+        categoryId,
+        saver =
+            listSaver(
+                save = { listOf(categoryId, it.firstVisibleItemIndex, it.firstVisibleItemScrollOffset) },
+                restore = { saved ->
+                    val (savedCategoryId, index, offset) = saved
+                    if (savedCategoryId == categoryId && index is Int && offset is Int) {
+                        LazyListState(
+                            firstVisibleItemIndex = index,
+                            firstVisibleItemScrollOffset = offset,
+                        )
+                    } else {
+                        LazyListState()
+                    }
+                },
+            ),
+    ) {
+        LazyListState()
+    }
 
 @Composable
 internal fun TaskListItem(
@@ -625,25 +662,31 @@ internal fun resolveGroupLabel(key: CompletedGroupKey?): String? {
     val yesterday = today.minus(1, DateTimeUnit.DAY)
 
     return when (key) {
-        is CompletedGroupKey.ByDate ->
+        is CompletedGroupKey.ByDate -> {
             when (key.date) {
                 today -> stringResource(R.string.completed_today)
                 yesterday -> stringResource(R.string.completed_yesterday)
                 null -> stringResource(R.string.completed_older)
                 else -> DateTimeFormatter.formatDate(key.date)
             }
+        }
 
-        is CompletedGroupKey.ByPriority ->
+        is CompletedGroupKey.ByPriority -> {
             when (key.priority) {
                 Priority.HIGH -> stringResource(R.string.priority_high)
                 Priority.MEDIUM -> stringResource(R.string.priority_medium)
                 Priority.LOW -> stringResource(R.string.priority_low)
                 null -> stringResource(R.string.priority_none)
             }
+        }
 
-        CompletedGroupKey.ByTitle -> stringResource(R.string.completed_alphabetical)
+        CompletedGroupKey.ByTitle -> {
+            stringResource(R.string.completed_alphabetical)
+        }
 
-        CompletedGroupKey.Flat, null -> null
+        CompletedGroupKey.Flat, null -> {
+            null
+        }
     }
 }
 
@@ -653,27 +696,37 @@ private fun sortedActiveEntries(
 ): List<Map.Entry<ActiveGroupKey, ImmutableList<Task>>> {
     val entries = groups.entries.toList()
     return when (sortOption) {
-        SortOption.BY_DATE ->
+        SortOption.BY_DATE -> {
             entries.sortedWith(
                 compareBy<Map.Entry<ActiveGroupKey, ImmutableList<Task>>> { entry ->
                     when (val key = entry.key) {
-                        ActiveGroupKey.Overdue -> ACTIVE_GROUP_OVERDUE_RANK
-                        is ActiveGroupKey.ByDate ->
+                        ActiveGroupKey.Overdue -> {
+                            ACTIVE_GROUP_OVERDUE_RANK
+                        }
+
+                        is ActiveGroupKey.ByDate -> {
                             if (key.date != null) {
                                 ACTIVE_GROUP_DATED_RANK
                             } else {
                                 ACTIVE_GROUP_NO_DATE_RANK
                             }
+                        }
 
-                        else -> ACTIVE_GROUP_FALLBACK_RANK
+                        else -> {
+                            ACTIVE_GROUP_FALLBACK_RANK
+                        }
                     }
                 }.thenBy { (it.key as? ActiveGroupKey.ByDate)?.date },
             )
+        }
 
-        SortOption.BY_PRIORITY ->
+        SortOption.BY_PRIORITY -> {
             entries.sortedBy { (it.key as? ActiveGroupKey.ByPriority)?.priority?.sortOrder ?: Int.MAX_VALUE }
+        }
 
-        else -> entries
+        else -> {
+            entries
+        }
     }
 }
 
@@ -683,26 +736,33 @@ internal fun sortedCompletedEntries(
 ): List<Map.Entry<CompletedGroupKey, ImmutableList<Task>>> {
     val entries = groups.entries.toList()
     return when (sortOption) {
-        SortOption.BY_DATE ->
+        SortOption.BY_DATE -> {
             entries.sortedWith(
                 compareBy<Map.Entry<CompletedGroupKey, ImmutableList<Task>>> { entry ->
                     when (val key = entry.key) {
-                        is CompletedGroupKey.ByDate ->
+                        is CompletedGroupKey.ByDate -> {
                             if (key.date == null) {
                                 COMPLETED_GROUP_NO_DATE_RANK
                             } else {
                                 COMPLETED_GROUP_DATED_RANK
                             }
+                        }
 
-                        else -> COMPLETED_GROUP_FALLBACK_RANK
+                        else -> {
+                            COMPLETED_GROUP_FALLBACK_RANK
+                        }
                     }
                 }.thenByDescending { (it.key as? CompletedGroupKey.ByDate)?.date },
             )
+        }
 
-        SortOption.BY_PRIORITY ->
+        SortOption.BY_PRIORITY -> {
             entries.sortedBy { (it.key as? CompletedGroupKey.ByPriority)?.priority?.sortOrder ?: Int.MAX_VALUE }
+        }
 
-        else -> entries
+        else -> {
+            entries
+        }
     }
 }
 
@@ -750,25 +810,31 @@ private fun resolveActiveGroupLabel(key: ActiveGroupKey?): String? {
     val tomorrow = today.plus(1, DateTimeUnit.DAY)
 
     return when (key) {
-        ActiveGroupKey.Overdue -> stringResource(R.string.active_overdue)
+        ActiveGroupKey.Overdue -> {
+            stringResource(R.string.active_overdue)
+        }
 
-        is ActiveGroupKey.ByDate ->
+        is ActiveGroupKey.ByDate -> {
             when (key.date) {
                 null -> stringResource(R.string.active_no_date)
                 today -> stringResource(R.string.completed_today)
                 tomorrow -> stringResource(R.string.tomorrow)
                 else -> DateTimeFormatter.formatDate(key.date)
             }
+        }
 
-        is ActiveGroupKey.ByPriority ->
+        is ActiveGroupKey.ByPriority -> {
             when (key.priority) {
                 Priority.HIGH -> stringResource(R.string.priority_high)
                 Priority.MEDIUM -> stringResource(R.string.priority_medium)
                 Priority.LOW -> stringResource(R.string.priority_low)
                 null -> stringResource(R.string.priority_none)
             }
+        }
 
-        ActiveGroupKey.ByTitle, ActiveGroupKey.Flat, null -> null
+        ActiveGroupKey.ByTitle, ActiveGroupKey.Flat, null -> {
+            null
+        }
     }
 }
 

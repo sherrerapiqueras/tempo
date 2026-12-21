@@ -26,9 +26,13 @@ internal fun FocusViewModel.onSessionEditorEvent(event: FocusContract.UiEvent) {
             sendEffect(FocusContract.UiEffect.OpenSessionScreen)
         }
 
-        is FocusContract.UiEvent.StartNewSession -> startNewSession(event.session)
+        is FocusContract.UiEvent.StartNewSession -> {
+            startNewSession(event.session)
+        }
 
-        else -> onSessionEvent(event)
+        else -> {
+            onSessionEvent(event)
+        }
     }
 }
 

@@ -97,9 +97,13 @@ class RunDriveBackupUseCase
         private suspend fun backUp() {
             val token =
                 when (val auth = authorization.authorize()) {
-                    is CloudAuthorizationResult.Authorized -> auth.accessToken
-                    CloudAuthorizationResult.NeedsUserConsent ->
+                    is CloudAuthorizationResult.Authorized -> {
+                        auth.accessToken
+                    }
+
+                    CloudAuthorizationResult.NeedsUserConsent -> {
                         throw CloudBackupException(DriveBackupFailure.AUTHORIZATION_NEEDED)
+                    }
                 }
             val passphrase =
                 passphraseStore.read() ?: throw CloudBackupException(DriveBackupFailure.PASSPHRASE_UNAVAILABLE)

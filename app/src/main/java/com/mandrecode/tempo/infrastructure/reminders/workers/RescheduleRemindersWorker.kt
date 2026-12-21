@@ -79,14 +79,18 @@ class RescheduleRemindersWorker
                             RollOverduePeriodicTaskUseCase.Result.SeriesEnded,
                             RollOverduePeriodicTaskUseCase.Result.FailedToCreate,
                             RollOverduePeriodicTaskUseCase.Result.MissingOriginal,
-                            -> return@forEach
-                            RollOverduePeriodicTaskUseCase.Result.NotApplicable ->
+                            -> {
+                                return@forEach
+                            }
+
+                            RollOverduePeriodicTaskUseCase.Result.NotApplicable -> {
                                 taskRepository.getTaskById(task.id)?.takeUnless { it.isCompleted }?.also {
                                     if (it.reminderDate == null) {
                                         taskReminderScheduler.cancel(it)
                                         return@forEach
                                     }
                                 } ?: return@forEach
+                            }
                         }
                     } else {
                         task

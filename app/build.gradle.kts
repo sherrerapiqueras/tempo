@@ -373,6 +373,9 @@ dependencies {
     implementation(libs.kotlinx.datetime)
     implementation(libs.kotlinx.serialization.json)
     ksp(libs.android.hilt.compiler)
+    // Hilt 2.61 pulls kotlin-metadata-jvm 2.3.x, which only reads metadata up to 2.4.0.
+    // Keep it aligned with the Kotlin version until Hilt ships a 2.5-compatible metadata library.
+    ksp(libs.kotlin.metadata.jvm)
     ksp(libs.androidx.room.compiler)
     ksp(libs.androidx.hilt.compiler)
     testImplementation(libs.junit)

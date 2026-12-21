@@ -115,14 +115,20 @@ class BackupRepositoryImpl
             val fileVersion = decodeSchemaVersion(plaintextJson, jsonFormat)
             return when {
                 // Versions below 1 never existed; such a file is not a Tempo backup.
-                fileVersion == null || fileVersion < 1 -> ImportOutcome.CorruptFile
-                fileVersion > BACKUP_SCHEMA_VERSION ->
+                fileVersion == null || fileVersion < 1 -> {
+                    ImportOutcome.CorruptFile
+                }
+
+                fileVersion > BACKUP_SCHEMA_VERSION -> {
                     ImportOutcome.UnsupportedVersion(
                         fileVersion = fileVersion,
                         maxSupported = BACKUP_SCHEMA_VERSION,
                     )
+                }
 
-                else -> validateAndApply(plaintextJson, mode, fileVersion)
+                else -> {
+                    validateAndApply(plaintextJson, mode, fileVersion)
+                }
             }
         }
 
@@ -136,14 +142,16 @@ class BackupRepositoryImpl
             // so the result is sanitized like any other uid; a v2 record is never rewritten.
             val data = if (fileVersion == 1) decoded.withLegacyInboxIdentity() else decoded
             return when (val result = validator.validate(data)) {
-                is BackupPayloadValidator.Result.Invalid ->
+                is BackupPayloadValidator.Result.Invalid -> {
                     ImportOutcome.ValidationFailed(result.issues)
+                }
 
-                is BackupPayloadValidator.Result.Valid ->
+                is BackupPayloadValidator.Result.Valid -> {
                     when (mode) {
                         ImportMode.REPLACE -> ImportOutcome.Success(replace(result.sanitized))
                         ImportMode.MERGE -> ImportOutcome.Success(merge(result.sanitized))
                     }
+                }
             }
         }
 
@@ -228,11 +236,15 @@ class BackupRepositoryImpl
         private suspend fun ensureDefaultCategory(categories: List<Category>): Int {
             val inbox = categories.firstOrNull { it.uid == DEFAULT_INBOX_UID }
             return when {
-                categories.any { it.isDefault } -> 0
+                categories.any { it.isDefault } -> {
+                    0
+                }
+
                 inbox != null -> {
                     database.categoryDao().setDefault(inbox.id)
                     0
                 }
+
                 else -> {
                     database.categoryDao().insertCategory(
                         DEFAULT_INBOX_CATEGORY_ENTITY.copy(
@@ -425,15 +437,25 @@ private fun resolvePlaintext(
     return when {
         // Not a decodable envelope at all, or one whose base64 payloads are malformed — a
         // tampered/truncated .tempo file or unrelated JSON, not a wrong-passphrase case.
-        envelopeDto == null -> PlaintextResolution.Failed(ImportOutcome.CorruptFile)
-        envelope == null -> PlaintextResolution.Failed(ImportOutcome.CorruptFile)
-        passphrase == null -> PlaintextResolution.Failed(ImportOutcome.CorruptFile)
-        else ->
+        envelopeDto == null -> {
+            PlaintextResolution.Failed(ImportOutcome.CorruptFile)
+        }
+
+        envelope == null -> {
+            PlaintextResolution.Failed(ImportOutcome.CorruptFile)
+        }
+
+        passphrase == null -> {
+            PlaintextResolution.Failed(ImportOutcome.CorruptFile)
+        }
+
+        else -> {
             when (val decrypted = encryptionService.decrypt(envelope, passphrase)) {
                 is DecryptResult.Success -> PlaintextResolution.Ready(decrypted.plaintext)
                 DecryptResult.WrongPassphrase -> PlaintextResolution.Failed(ImportOutcome.WrongPassphrase)
                 DecryptResult.Corrupt -> PlaintextResolution.Failed(ImportOutcome.CorruptFile)
             }
+        }
     }
 }
 

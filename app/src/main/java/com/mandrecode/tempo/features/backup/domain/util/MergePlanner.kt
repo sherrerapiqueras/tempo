@@ -162,12 +162,18 @@ class MergePlanner
                 val sameRecord = localByUid[incomingSection.uid]
                 val section =
                     when {
-                        sameRecord == null -> incomingSection
+                        sameRecord == null -> {
+                            incomingSection
+                        }
+
                         sameRecord.categoryId == categories.idMap[incomingSection.categoryId] -> {
                             idMap[incomingSection.id] = sameRecord.id
                             return@forEach
                         }
-                        else -> incomingSection.copy(uid = UNSET_UID)
+
+                        else -> {
+                            incomingSection.copy(uid = UNSET_UID)
+                        }
                     }
                 val canonical = firstByName.getOrPut(section.categoryId to section.name) { section.id }
                 if (canonical != section.id) {
@@ -178,13 +184,19 @@ class MergePlanner
                 val match =
                     localCategoryId?.let { id -> localByCategory[id]?.firstOrNull { it.name == section.name } }
                 when {
-                    match != null -> idMap[section.id] = match.id
+                    match != null -> {
+                        idMap[section.id] = match.id
+                    }
+
                     localCategoryId != null -> {
                         val sortOrder = nextSortOrder[localCategoryId] ?: 0
                         nextSortOrder[localCategoryId] = sortOrder + 1
                         toInsert += section.copy(sortOrder = sortOrder)
                     }
-                    section.categoryId in categories.insertedIds -> toInsert += section
+
+                    section.categoryId in categories.insertedIds -> {
+                        toInsert += section
+                    }
                 }
             }
             return SectionPlan(toInsert, idMap, aliases)
@@ -210,11 +222,13 @@ class MergePlanner
                 // sibling can exist and the task is a plain insert.
                 val parentId = task.parentTaskId
                 when {
-                    parentId != null && parentId in plan.conflictedIds ->
+                    parentId != null && parentId in plan.conflictedIds -> {
                         cascadeConflict(plan, conflicts, task)
+                    }
 
-                    parentId != null && parentId in plan.insertedIds ->
+                    parentId != null && parentId in plan.insertedIds -> {
                         insertTask(plan, task, scope = null, nextSortOrders)
+                    }
 
                     else -> {
                         val scope =
@@ -259,7 +273,10 @@ class MergePlanner
         ) {
             val match = siblings.firstOrNull { it.title == task.title }
             when {
-                match == null -> insertTask(plan, task, scope, nextSortOrders, siblings)
+                match == null -> {
+                    insertTask(plan, task, scope, nextSortOrders, siblings)
+                }
+
                 task.contentKey() == match.contentKey() -> {
                     plan.idMap[task.id] = match.id
                     plan.skipped++

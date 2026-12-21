@@ -52,11 +52,18 @@ private const val GOOGLE_SANS_MEDIUM = "google-sans-medium"
 
 private fun WidgetTextStyle.textStyle(color: ColorProvider): TextStyle =
     when {
-        !systemHasGoogleSans -> TextStyle(color = color, fontSize = size, fontWeight = weight)
+        !systemHasGoogleSans -> {
+            TextStyle(color = color, fontSize = size, fontWeight = weight)
+        }
+
         // The medium cut is its own family; asking for Medium weight on top would do nothing.
-        weight == FontWeight.Medium ->
+        weight == FontWeight.Medium -> {
             TextStyle(color = color, fontSize = size, fontFamily = FontFamily(GOOGLE_SANS_MEDIUM))
-        else -> TextStyle(color = color, fontSize = size, fontWeight = weight, fontFamily = FontFamily(GOOGLE_SANS))
+        }
+
+        else -> {
+            TextStyle(color = color, fontSize = size, fontWeight = weight, fontFamily = FontFamily(GOOGLE_SANS))
+        }
     }
 
 @Composable

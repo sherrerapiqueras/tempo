@@ -56,22 +56,35 @@ class OnboardingViewModel
 
         fun onEvent(event: OnboardingContract.UiEvent) {
             when (event) {
-                OnboardingContract.UiEvent.NextClicked -> moveToNextPage()
-                OnboardingContract.UiEvent.BackClicked -> moveToPreviousPage()
+                OnboardingContract.UiEvent.NextClicked -> {
+                    moveToNextPage()
+                }
+
+                OnboardingContract.UiEvent.BackClicked -> {
+                    moveToPreviousPage()
+                }
+
                 OnboardingContract.UiEvent.SkipClicked,
                 OnboardingContract.UiEvent.FinishClicked,
-                -> completeOnboarding()
+                -> {
+                    completeOnboarding()
+                }
 
-                is OnboardingContract.UiEvent.UseTempoColorsToggled ->
+                is OnboardingContract.UiEvent.UseTempoColorsToggled -> {
                     themePreferencesRepository.setUseTempoColors(event.useTempoColors)
+                }
 
-                is OnboardingContract.UiEvent.ThemeModeSelected ->
+                is OnboardingContract.UiEvent.ThemeModeSelected -> {
                     themePreferencesRepository.setThemeMode(event.mode)
+                }
 
-                OnboardingContract.UiEvent.RestoreFromDriveClicked ->
+                OnboardingContract.UiEvent.RestoreFromDriveClicked -> {
                     if (mutableUiState.value.isDriveRestoreAvailable) driveRestore.start(restoreHost)
+                }
 
-                is OnboardingContract.UiEvent.DriveRestore -> driveRestore.onEvent(event.event, restoreHost)
+                is OnboardingContract.UiEvent.DriveRestore -> {
+                    driveRestore.onEvent(event.event, restoreHost)
+                }
             }
         }
 

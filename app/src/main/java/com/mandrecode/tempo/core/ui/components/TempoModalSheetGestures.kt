@@ -36,16 +36,19 @@ internal suspend fun PointerInputScope.detectSheetDragGestures(
                             pointerActive = false
                         }
                     }
+
                     !change.pressed -> {
                         if (pastTouchSlop) {
                             onDragEnd()
                         }
                         pointerActive = false
                     }
+
                     pastTouchSlop -> {
                         change.consume()
                         onDrag(change.axisDelta(direction, layoutFactor))
                     }
+
                     else -> {
                         accumulatedDrag += change.axisDelta(direction, layoutFactor)
                         if (

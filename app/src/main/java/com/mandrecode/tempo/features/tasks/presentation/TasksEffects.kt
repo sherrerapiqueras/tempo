@@ -1,6 +1,8 @@
 package com.mandrecode.tempo.features.tasks.presentation
 
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -9,6 +11,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.ui.components.TempoSnackbarVisuals
 
 /**
@@ -50,8 +53,39 @@ internal suspend fun showTasksEffect(
                 )
             }
         }
+
+        is TasksContract.UiEffect.ShareTask -> {
+            context.shareTaskText(subject = effect.subject, text = effect.text)
+        }
     }
 }
+
+internal fun buildShareTaskIntent(
+    subject: String,
+    text: String,
+    intentFactory: (String) -> Intent = ::Intent,
+): Intent =
+    intentFactory(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, subject)
+        putExtra(Intent.EXTRA_TEXT, text)
+    }
+
+@Suppress("LocalContextGetResourceValueCall")
+internal fun Context.shareTaskText(
+    subject: String,
+    text: String,
+    intentFactory: (String) -> Intent = ::Intent,
+    chooserFactory: (Intent, CharSequence) -> Intent = Intent::createChooser,
+): Boolean =
+    try {
+        val sendIntent = buildShareTaskIntent(subject, text, intentFactory)
+        val chooser = chooserFactory(sendIntent, getString(R.string.share_task))
+        startActivity(chooser)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    }
 
 @Suppress("LocalContextGetResourceValueCall")
 private fun TasksContract.UiEffect.ShowSnackbar.toAnnotatedMessage(context: Context): AnnotatedString {

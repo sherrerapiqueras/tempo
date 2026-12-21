@@ -347,25 +347,30 @@ internal fun rememberAddAction(
     tasksState: TasksFloatingBarState,
 ): AddAction? =
     when (topLevelRoute) {
-        FocusRoute ->
+        FocusRoute -> {
             AddAction(
                 label = stringResource(R.string.add_session),
                 onClick = focusState.onAddSession,
             )
+        }
 
-        TasksRoute ->
+        TasksRoute -> {
             AddAction(
                 label = stringResource(R.string.add_task),
                 onClick = tasksState.onAddTask,
             )
+        }
 
-        RoutinesRoute ->
+        RoutinesRoute -> {
             AddAction(
                 label = stringResource(R.string.add_habit),
                 onClick = routinesState.onAddHabit,
             )
+        }
 
-        else -> null
+        else -> {
+            null
+        }
     }
 
 internal data class AddAction(

@@ -36,8 +36,11 @@ internal fun DriveBackupDialogHost(
     onEvent: (SettingsContract.UiEvent) -> Unit,
 ) {
     when (val dialog = uiState.driveBackupDialog) {
-        is Dialog.SetPassphrase -> DriveBackupPassphraseDialog(isChange = dialog.isChange, onEvent = onEvent)
-        Dialog.ConfirmTurnOff ->
+        is Dialog.SetPassphrase -> {
+            DriveBackupPassphraseDialog(isChange = dialog.isChange, onEvent = onEvent)
+        }
+
+        Dialog.ConfirmTurnOff -> {
             TempoConfirmDialog(
                 title = stringResource(R.string.drive_backup_turn_off_title),
                 confirmLabel = stringResource(R.string.drive_backup_turn_off_confirm),
@@ -47,14 +50,18 @@ internal fun DriveBackupDialogHost(
             ) {
                 Text(stringResource(R.string.drive_backup_turn_off_message))
             }
-        Dialog.Unavailable ->
+        }
+
+        Dialog.Unavailable -> {
             TempoMessageDialog(
                 title = stringResource(R.string.drive_backup_unavailable_title),
                 onDismiss = { onEvent(Event.DialogDismissed) },
             ) {
                 Text(stringResource(R.string.drive_backup_unavailable_message))
             }
-        null -> Unit
+        }
+
+        null -> {}
     }
     DriveRestoreDialogs(step = uiState.driveRestore, onEvent = { onEvent(Event.Restore(it)) })
 }

@@ -33,9 +33,16 @@ class CreateCategoryUseCase
         ): Result {
             val trimmedName = name.trim()
             when (ValidationUtils.validateCategoryName(trimmedName)) {
-                ValidationResult.Empty -> return Result.EmptyName
-                ValidationResult.TooLong -> return Result.TooLong
+                ValidationResult.Empty -> {
+                    return Result.EmptyName
+                }
+
+                ValidationResult.TooLong -> {
+                    return Result.TooLong
+                }
+
                 ValidationResult.Valid -> {}
+
                 else -> {}
             }
             categoryRepository.getCategoryByName(trimmedName)?.let {

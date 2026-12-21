@@ -37,51 +37,88 @@ internal fun DriveRestoreDialogs(
 ) {
     val dismiss = { onEvent(DriveRestoreEvent.Dismissed) }
     when (step) {
-        DriveRestoreStep.Searching -> ProgressDialog(stringResource(R.string.drive_restore_searching))
-        DriveRestoreStep.Restoring -> ProgressDialog(stringResource(R.string.drive_restore_in_progress))
-        is DriveRestoreStep.Offer -> {
-            val context = LocalContext.current
-            val date =
-                DateUtils.formatDateTime(
-                    context,
-                    step.backup.createdAt,
-                    DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_YEAR,
-                )
-            val size = Formatter.formatShortFileSize(context, step.backup.sizeBytes)
-            TempoConfirmDialog(
-                title = stringResource(R.string.drive_restore_offer_title),
-                confirmLabel = stringResource(R.string.drive_restore_confirm),
-                onConfirm = { onEvent(DriveRestoreEvent.RestoreClicked) },
-                onCancel = dismiss,
-                isDestructive = false,
-            ) { Text(stringResource(R.string.drive_restore_offer_message, date, size)) }
+        DriveRestoreStep.Searching -> {
+            ProgressDialog(stringResource(R.string.drive_restore_searching))
         }
-        DriveRestoreStep.NoBackups ->
+
+        DriveRestoreStep.Restoring -> {
+            ProgressDialog(stringResource(R.string.drive_restore_in_progress))
+        }
+
+        is DriveRestoreStep.Offer -> {
+            OfferRestoreDialog(step, onEvent, dismiss)
+        }
+
+        DriveRestoreStep.NoBackups -> {
             TempoMessageDialog(title = stringResource(R.string.drive_restore_none_title), onDismiss = dismiss) {
                 Text(stringResource(R.string.drive_restore_none_message))
             }
-        is DriveRestoreStep.ChooseMode -> ChooseModeDialog(onEvent)
-        is DriveRestoreStep.EnterPassphrase -> PassphraseDialog(step.previousAttemptWrong, onEvent)
-        is DriveRestoreStep.Restored ->
-            if (step.offerToKeepBackingUp) {
-                TempoConfirmDialog(
-                    title = stringResource(R.string.drive_restore_done_title),
-                    confirmLabel = stringResource(R.string.drive_restore_keep_confirm),
-                    cancelLabel = stringResource(R.string.drive_restore_keep_decline),
-                    onConfirm = { onEvent(DriveRestoreEvent.KeepBackingUpChosen(true)) },
-                    onCancel = { onEvent(DriveRestoreEvent.KeepBackingUpChosen(false)) },
-                    isDestructive = false,
-                ) { Text(stringResource(R.string.drive_restore_keep_message)) }
-            } else {
-                TempoMessageDialog(title = stringResource(R.string.drive_restore_done_title), onDismiss = dismiss) {
-                    Text(stringResource(R.string.drive_restore_done_message))
-                }
-            }
-        is DriveRestoreStep.Failed ->
+        }
+
+        is DriveRestoreStep.ChooseMode -> {
+            ChooseModeDialog(onEvent)
+        }
+
+        is DriveRestoreStep.EnterPassphrase -> {
+            PassphraseDialog(step.previousAttemptWrong, onEvent)
+        }
+
+        is DriveRestoreStep.Restored -> {
+            RestoredDialog(step, onEvent, dismiss)
+        }
+
+        is DriveRestoreStep.Failed -> {
             TempoMessageDialog(title = stringResource(R.string.drive_restore_failed_title), onDismiss = dismiss) {
                 Text(step.reason.message())
             }
-        null -> Unit
+        }
+
+        null -> {}
+    }
+}
+
+@Composable
+private fun OfferRestoreDialog(
+    step: DriveRestoreStep.Offer,
+    onEvent: (DriveRestoreEvent) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val date =
+        DateUtils.formatDateTime(
+            context,
+            step.backup.createdAt,
+            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_YEAR,
+        )
+    val size = Formatter.formatShortFileSize(context, step.backup.sizeBytes)
+    TempoConfirmDialog(
+        title = stringResource(R.string.drive_restore_offer_title),
+        confirmLabel = stringResource(R.string.drive_restore_confirm),
+        onConfirm = { onEvent(DriveRestoreEvent.RestoreClicked) },
+        onCancel = onDismiss,
+        isDestructive = false,
+    ) { Text(stringResource(R.string.drive_restore_offer_message, date, size)) }
+}
+
+@Composable
+private fun RestoredDialog(
+    step: DriveRestoreStep.Restored,
+    onEvent: (DriveRestoreEvent) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (step.offerToKeepBackingUp) {
+        TempoConfirmDialog(
+            title = stringResource(R.string.drive_restore_done_title),
+            confirmLabel = stringResource(R.string.drive_restore_keep_confirm),
+            cancelLabel = stringResource(R.string.drive_restore_keep_decline),
+            onConfirm = { onEvent(DriveRestoreEvent.KeepBackingUpChosen(true)) },
+            onCancel = { onEvent(DriveRestoreEvent.KeepBackingUpChosen(false)) },
+            isDestructive = false,
+        ) { Text(stringResource(R.string.drive_restore_keep_message)) }
+    } else {
+        TempoMessageDialog(title = stringResource(R.string.drive_restore_done_title), onDismiss = onDismiss) {
+            Text(stringResource(R.string.drive_restore_done_message))
+        }
     }
 }
 
@@ -155,12 +192,23 @@ private fun PassphraseDialog(
 @Composable
 private fun DriveRestoreFailure.message(): String =
     when (this) {
-        DriveRestoreFailure.Corrupt -> stringResource(R.string.drive_restore_failed_corrupt)
-        DriveRestoreFailure.Invalid -> stringResource(R.string.drive_restore_failed_invalid)
-        is DriveRestoreFailure.NewerVersion ->
+        DriveRestoreFailure.Corrupt -> {
+            stringResource(R.string.drive_restore_failed_corrupt)
+        }
+
+        DriveRestoreFailure.Invalid -> {
+            stringResource(R.string.drive_restore_failed_invalid)
+        }
+
+        is DriveRestoreFailure.NewerVersion -> {
             stringResource(R.string.drive_restore_failed_newer, fileVersion, maxSupported)
-        DriveRestoreFailure.Unavailable -> stringResource(R.string.drive_backup_unavailable_message)
-        is DriveRestoreFailure.Cloud ->
+        }
+
+        DriveRestoreFailure.Unavailable -> {
+            stringResource(R.string.drive_backup_unavailable_message)
+        }
+
+        is DriveRestoreFailure.Cloud -> {
             stringResource(
                 when (failure) {
                     DriveBackupFailure.NETWORK -> R.string.drive_restore_failed_network
@@ -168,4 +216,5 @@ private fun DriveRestoreFailure.message(): String =
                     else -> R.string.drive_restore_failed_unexpected
                 },
             )
+        }
     }

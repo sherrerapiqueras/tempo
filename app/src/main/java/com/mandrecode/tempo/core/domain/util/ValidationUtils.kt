@@ -38,14 +38,21 @@ object ValidationUtils {
         maxDescriptionLength: Int = MAX_DESCRIPTION_LENGTH,
     ): TitleDescriptionValidationResult =
         when (validateTitle(title, maxTitleLength)) {
-            ValidationResult.Empty -> TitleDescriptionValidationResult.TitleEmpty
-            ValidationResult.TooLong -> TitleDescriptionValidationResult.TitleTooLong
-            else ->
+            ValidationResult.Empty -> {
+                TitleDescriptionValidationResult.TitleEmpty
+            }
+
+            ValidationResult.TooLong -> {
+                TitleDescriptionValidationResult.TitleTooLong
+            }
+
+            else -> {
                 if (validateDescription(description, maxDescriptionLength) is ValidationResult.TooLong) {
                     TitleDescriptionValidationResult.DescriptionTooLong
                 } else {
                     TitleDescriptionValidationResult.Valid
                 }
+            }
         }
 
     fun validateCategoryName(

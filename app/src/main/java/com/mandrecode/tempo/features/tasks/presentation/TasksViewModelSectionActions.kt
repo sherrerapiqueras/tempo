@@ -20,11 +20,19 @@ internal fun TasksViewModel.addSection(
     val categoryId = mutableUiState.value.selectedCategoryId
     launchSectionAction {
         when (val result = sectionUseCases.create(categoryId, name, afterSectionId)) {
-            is CreateTaskSectionUseCase.Result.Success -> Unit
-            is CreateTaskSectionUseCase.Result.AlreadyExists ->
+            is CreateTaskSectionUseCase.Result.Success -> {}
+
+            is CreateTaskSectionUseCase.Result.AlreadyExists -> {
                 showSnackbar(R.string.msg_section_name_exists, listOf(result.name))
-            CreateTaskSectionUseCase.Result.EmptyName -> showSnackbar(R.string.msg_section_name_empty)
-            CreateTaskSectionUseCase.Result.TooLong -> showSnackbar(R.string.msg_section_name_too_long)
+            }
+
+            CreateTaskSectionUseCase.Result.EmptyName -> {
+                showSnackbar(R.string.msg_section_name_empty)
+            }
+
+            CreateTaskSectionUseCase.Result.TooLong -> {
+                showSnackbar(R.string.msg_section_name_too_long)
+            }
         }
     }
 }
@@ -35,11 +43,19 @@ internal fun TasksViewModel.renameSection(
 ) {
     launchSectionAction {
         when (val result = sectionUseCases.rename(sectionId, name)) {
-            RenameTaskSectionUseCase.Result.EmptyName -> showSnackbar(R.string.msg_section_name_empty)
-            RenameTaskSectionUseCase.Result.TooLong -> showSnackbar(R.string.msg_section_name_too_long)
-            is RenameTaskSectionUseCase.Result.AlreadyExists ->
+            RenameTaskSectionUseCase.Result.EmptyName -> {
+                showSnackbar(R.string.msg_section_name_empty)
+            }
+
+            RenameTaskSectionUseCase.Result.TooLong -> {
+                showSnackbar(R.string.msg_section_name_too_long)
+            }
+
+            is RenameTaskSectionUseCase.Result.AlreadyExists -> {
                 showSnackbar(R.string.msg_section_name_exists, listOf(result.name))
-            RenameTaskSectionUseCase.Result.Success, RenameTaskSectionUseCase.Result.NotFound -> Unit
+            }
+
+            RenameTaskSectionUseCase.Result.Success, RenameTaskSectionUseCase.Result.NotFound -> {}
         }
     }
 }

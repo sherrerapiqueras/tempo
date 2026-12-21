@@ -72,6 +72,12 @@ object TasksContract {
         val sectionsByCategory: ImmutableMap<Long, ImmutableList<TaskSection>> = persistentMapOf(),
         /** Sections the user collapsed; remembered on the device across navigation and restarts. */
         val collapsedSectionIds: PersistentSet<Long> = persistentSetOf(),
+        /**
+         * Category whose items are currently held by [activeTasks], [completedTaskGroups], and
+         * [sectionedList]. Updates atomically with those collections in `loadData()`, whereas
+         * [selectedCategoryId] updates immediately so category chips respond at once (#595).
+         */
+        val listCategoryId: Long = selectedCategoryId,
     )
 
     data class TaskFormState(
@@ -191,6 +197,13 @@ object TasksContract {
 
         data class ConfirmDeleteTask(
             val task: Task,
+        ) : UiEvent
+
+        /** Formats and shares the live task text via the system share sheet (#597). */
+        data class ShareTask(
+            val taskId: Long,
+            val title: String,
+            val description: String,
         ) : UiEvent
 
         data object ClearTaskErrors : UiEvent
@@ -357,5 +370,10 @@ object TasksContract {
                 }
             }
         }
+
+        data class ShareTask(
+            val subject: String,
+            val text: String,
+        ) : UiEffect
     }
 }

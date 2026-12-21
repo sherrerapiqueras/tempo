@@ -62,12 +62,18 @@ class CreateOrUpdateHabitChainUseCase
             val trimmedTitle = params.title.trim()
             val trimmedDescription = params.description.trim()
             when (ValidationUtils.validateTitleAndDescription(trimmedTitle, trimmedDescription)) {
-                TitleDescriptionValidationResult.TitleEmpty ->
+                TitleDescriptionValidationResult.TitleEmpty -> {
                     return Result.ValidationError(ValidationErrorType.TITLE_EMPTY)
-                TitleDescriptionValidationResult.TitleTooLong ->
+                }
+
+                TitleDescriptionValidationResult.TitleTooLong -> {
                     return Result.ValidationError(ValidationErrorType.TITLE_TOO_LONG)
-                TitleDescriptionValidationResult.DescriptionTooLong ->
+                }
+
+                TitleDescriptionValidationResult.DescriptionTooLong -> {
                     return Result.ValidationError(ValidationErrorType.DESCRIPTION_TOO_LONG)
+                }
+
                 TitleDescriptionValidationResult.Valid -> {}
             }
             if (ValidationUtils.validateHabitChainSize(params.habitIds.size) is ValidationResult.TooManyItems) {

@@ -93,8 +93,14 @@ internal fun resolveRowIcons(
     slotCount: Int,
 ): List<TempoIcon> =
     when {
-        selectedIconName == null -> sampledIcons
-        sampledIcons.any { it.iconName == selectedIconName } -> sampledIcons
+        selectedIconName == null -> {
+            sampledIcons
+        }
+
+        sampledIcons.any { it.iconName == selectedIconName } -> {
+            sampledIcons
+        }
+
         else -> {
             val selectedIcon = allIcons.firstOrNull { it.iconName == selectedIconName }
             if (selectedIcon != null) {

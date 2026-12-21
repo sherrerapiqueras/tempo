@@ -37,12 +37,17 @@ internal fun navigationTransition(
     val targetMainRoute = targetScene.entries.first().metadata[TOP_LEVEL_ROUTE_METADATA]
     return when {
         initialEntry.metadata.containsKey(ONBOARDING_ROUTE_METADATA) &&
-            targetMainRoute in topLevelRoutes ->
+            targetMainRoute in topLevelRoutes -> {
             onboardingHandoffEnterTransition() togetherWith onboardingHandoffExitTransition()
+        }
 
-        isTopLevelTabSwitch(initialMainRoute, targetMainRoute) -> tabSwitchTransition()
+        isTopLevelTabSwitch(initialMainRoute, targetMainRoute) -> {
+            tabSwitchTransition()
+        }
 
-        else -> defaultNavigationTransition()
+        else -> {
+            defaultNavigationTransition()
+        }
     }
 }
 

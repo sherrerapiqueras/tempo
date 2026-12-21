@@ -83,14 +83,20 @@ fun RoutinesScreen(
 
     LaunchedEffect(pendingNotificationAction) {
         when (val action = pendingNotificationAction) {
-            is PendingNotificationAction.OpenHabit -> viewModel.openHabitFromNotification(action.habitId)
-            is PendingNotificationAction.OpenHabitChain ->
+            is PendingNotificationAction.OpenHabit -> {
+                viewModel.openHabitFromNotification(action.habitId)
+            }
+
+            is PendingNotificationAction.OpenHabitChain -> {
                 viewModel.openHabitChainFromNotification(
                     chainId = action.chainId,
                     scheduledDate = action.scheduledDate,
                 )
+            }
 
-            else -> return@LaunchedEffect
+            else -> {
+                return@LaunchedEffect
+            }
         }
         currentOnConsumePendingNotificationAction()
     }
@@ -113,8 +119,9 @@ fun RoutinesScreen(
     LaunchedEffect(Unit) {
         viewModel.uiEffect.collect { effect ->
             when (effect) {
-                is RoutinesContract.UiEffect.ShowSnackbar ->
+                is RoutinesContract.UiEffect.ShowSnackbar -> {
                     showRoutinesSnackbar(effect, context, snackbarHostState, viewModel::onEvent)
+                }
             }
         }
     }
@@ -264,13 +271,17 @@ private fun RoutinesContract.UiEvent.targetsOpenDockedEditor(
 ): Boolean {
     if (!isDockedEditor || !uiState.habitForm.isVisible) return false
     return when (this) {
-        is RoutinesContract.UiEvent.ShowHabitBottomSheet ->
+        is RoutinesContract.UiEvent.ShowHabitBottomSheet -> {
             habit?.id != null && habit.id == uiState.habitForm.editingHabit?.id
+        }
 
-        is RoutinesContract.UiEvent.ShowHabitChainBottomSheet ->
+        is RoutinesContract.UiEvent.ShowHabitChainBottomSheet -> {
             habitChain?.id != null && habitChain.id == uiState.habitForm.editingHabitChain?.id
+        }
 
-        else -> false
+        else -> {
+            false
+        }
     }
 }
 

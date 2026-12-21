@@ -77,18 +77,21 @@ private data class HabitTypeResources(
     companion object {
         fun forType(type: HabitType): HabitTypeResources =
             when (type) {
-                HabitType.BUILD ->
+                HabitType.BUILD -> {
                     HabitTypeResources(
                         iconRes = R.drawable.ic_psychiatry,
                         titleRes = R.string.habit_type_build,
                         subtitleRes = R.string.habit_type_build_subtitle,
                     )
-                HabitType.QUIT ->
+                }
+
+                HabitType.QUIT -> {
                     HabitTypeResources(
                         iconRes = R.drawable.ic_smoke_free,
                         titleRes = R.string.habit_type_quit,
                         subtitleRes = R.string.habit_type_quit_subtitle,
                     )
+                }
             }
     }
 }

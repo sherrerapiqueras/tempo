@@ -215,7 +215,7 @@ private fun HabitTitleSection(
     when {
         state.formState.selectedTab == HabitSheetTab.HABIT &&
             editingHabit != null &&
-            onToggleHabitCompletion != null ->
+            onToggleHabitCompletion != null -> {
             HabitTitleCheckboxRow(
                 state = state,
                 actions = actions,
@@ -223,10 +223,11 @@ private fun HabitTitleSection(
                 editingHabit = editingHabit,
                 onToggleHabitCompletion = onToggleHabitCompletion,
             )
+        }
 
         state.formState.selectedTab == HabitSheetTab.HABIT_CHAIN &&
             editingHabitChain != null &&
-            onToggleHabitCompletion != null ->
+            onToggleHabitCompletion != null -> {
             HabitChainTitleCheckboxRow(
                 state = state,
                 actions = actions,
@@ -234,8 +235,9 @@ private fun HabitTitleSection(
                 editingHabitChain = editingHabitChain,
                 onToggleHabitCompletion = onToggleHabitCompletion,
             )
+        }
 
-        else ->
+        else -> {
             HabitTitleField(
                 state = state,
                 actions = actions,
@@ -243,6 +245,7 @@ private fun HabitTitleSection(
                 besideCheckbox = false,
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
     }
 }
 
@@ -325,13 +328,16 @@ private fun HabitTitleField(
         onValueChange = actions.onTitleChanged,
         placeholder =
             when (state.formState.selectedTab) {
-                HabitSheetTab.HABIT ->
+                HabitSheetTab.HABIT -> {
                     when (state.formState.selectedHabitType) {
                         HabitType.BUILD -> stringResource(R.string.habit_title_placeholder)
                         HabitType.QUIT -> stringResource(R.string.habit_title_placeholder_quit)
                     }
+                }
 
-                HabitSheetTab.HABIT_CHAIN -> stringResource(R.string.habit_chain_title_placeholder)
+                HabitSheetTab.HABIT_CHAIN -> {
+                    stringResource(R.string.habit_chain_title_placeholder)
+                }
             },
         error =
             when {

@@ -22,6 +22,7 @@ import com.mandrecode.tempo.features.routines.domain.util.HabitReminderDateUtil
 import com.mandrecode.tempo.features.routines.presentation.RoutinesContract.HabitFormState
 import com.mandrecode.tempo.features.routines.presentation.RoutinesContract.HabitSheetTab
 import com.mandrecode.tempo.features.routines.presentation.RoutinesContract.PendingHabitChainData
+import com.mandrecode.tempo.features.routines.presentation.RoutinesContract.UiEvent
 import com.mandrecode.tempo.util.findChainForHabit
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -535,24 +536,7 @@ internal fun RoutinesViewModel.addHabit(habit: Habit) {
                             chainLinkFailed = markChainLinkFailed(e)
                         }
                     }
-                    val messageResId =
-                        when {
-                            chainLinkFailed ->
-                                R.string.msg_habit_created_chain_link_failed
-
-                            result.scheduleResult is ScheduleResult.PermissionError -> {
-                                requestReminderPermission()
-                                R.string.msg_permission_needed
-                            }
-
-                            result.scheduleResult is ScheduleResult.Failure ->
-                                R.string.msg_habit_create_failed_scheduling
-
-                            result.reminderAdvanced ->
-                                R.string.msg_habit_created_reminder_advanced
-
-                            else -> R.string.msg_habit_created_success
-                        }
+                    val messageResId = resolveAddHabitMessage(chainLinkFailed, result)
                     hideHabitBottomSheet()
                     showSnackbar(messageResId)
                 }
@@ -570,6 +554,34 @@ internal fun RoutinesViewModel.addHabit(habit: Habit) {
         }
     }
 }
+
+@StringRes
+private fun RoutinesViewModel.resolveAddHabitMessage(
+    chainLinkFailed: Boolean,
+    result: CreateHabitUseCase.Result.Success,
+): Int =
+    when {
+        chainLinkFailed -> {
+            R.string.msg_habit_created_chain_link_failed
+        }
+
+        result.scheduleResult is ScheduleResult.PermissionError -> {
+            requestReminderPermission()
+            R.string.msg_permission_needed
+        }
+
+        result.scheduleResult is ScheduleResult.Failure -> {
+            R.string.msg_habit_create_failed_scheduling
+        }
+
+        result.reminderAdvanced -> {
+            R.string.msg_habit_created_reminder_advanced
+        }
+
+        else -> {
+            R.string.msg_habit_created_success
+        }
+    }
 
 internal suspend fun RoutinesViewModel.addHabitToChain(
     habitId: Long,
@@ -605,15 +617,21 @@ internal fun RoutinesViewModel.updateHabit(
                                 R.string.msg_permission_needed
                             }
 
-                            result.scheduleResult is ScheduleResult.Failure ->
+                            result.scheduleResult is ScheduleResult.Failure -> {
                                 R.string.msg_habit_update_failed_scheduling
+                            }
 
-                            result.reminderAdvanced ->
+                            result.reminderAdvanced -> {
                                 R.string.msg_habit_updated_reminder_advanced
+                            }
 
-                            autoSave -> null
+                            autoSave -> {
+                                null
+                            }
 
-                            else -> R.string.msg_habit_updated_success
+                            else -> {
+                                R.string.msg_habit_updated_success
+                            }
                         }
                     if (!autoSave) {
                         hideHabitBottomSheet()
@@ -639,33 +657,41 @@ internal fun RoutinesViewModel.updateHabit(
 
 internal fun RoutinesViewModel.handleHabitValidationError(type: CreateHabitUseCase.ValidationErrorType) {
     when (type) {
-        CreateHabitUseCase.ValidationErrorType.TITLE_EMPTY ->
+        CreateHabitUseCase.ValidationErrorType.TITLE_EMPTY -> {
             mutableUiState.update { it.copy(habitForm = it.habitForm.copy(titleError = R.string.task_title_required)) }
+        }
 
-        CreateHabitUseCase.ValidationErrorType.TITLE_TOO_LONG ->
+        CreateHabitUseCase.ValidationErrorType.TITLE_TOO_LONG -> {
             mutableUiState.update { it.copy(habitForm = it.habitForm.copy(titleError = R.string.error_habit_title_too_long)) }
+        }
 
-        CreateHabitUseCase.ValidationErrorType.DESCRIPTION_TOO_LONG ->
+        CreateHabitUseCase.ValidationErrorType.DESCRIPTION_TOO_LONG -> {
             mutableUiState.update { it.copy(habitForm = it.habitForm.copy(descriptionError = R.string.error_habit_description_too_long)) }
+        }
     }
 }
 
 internal fun RoutinesViewModel.handleHabitChainValidationError(type: CreateOrUpdateHabitChainUseCase.ValidationErrorType) {
     when (type) {
-        CreateOrUpdateHabitChainUseCase.ValidationErrorType.TITLE_EMPTY ->
+        CreateOrUpdateHabitChainUseCase.ValidationErrorType.TITLE_EMPTY -> {
             mutableUiState.update { it.copy(habitForm = it.habitForm.copy(titleError = R.string.task_title_required)) }
+        }
 
-        CreateOrUpdateHabitChainUseCase.ValidationErrorType.TITLE_TOO_LONG ->
+        CreateOrUpdateHabitChainUseCase.ValidationErrorType.TITLE_TOO_LONG -> {
             mutableUiState.update { it.copy(habitForm = it.habitForm.copy(titleError = R.string.error_habit_title_too_long)) }
+        }
 
-        CreateOrUpdateHabitChainUseCase.ValidationErrorType.DESCRIPTION_TOO_LONG ->
+        CreateOrUpdateHabitChainUseCase.ValidationErrorType.DESCRIPTION_TOO_LONG -> {
             mutableUiState.update { it.copy(habitForm = it.habitForm.copy(descriptionError = R.string.error_habit_description_too_long)) }
+        }
 
-        CreateOrUpdateHabitChainUseCase.ValidationErrorType.TOO_MANY_HABITS ->
+        CreateOrUpdateHabitChainUseCase.ValidationErrorType.TOO_MANY_HABITS -> {
             viewModelScope.launch { showSnackbar(R.string.error_habit_chain_too_long) }
+        }
 
-        CreateOrUpdateHabitChainUseCase.ValidationErrorType.QUIT_HABITS_NOT_ALLOWED ->
+        CreateOrUpdateHabitChainUseCase.ValidationErrorType.QUIT_HABITS_NOT_ALLOWED -> {
             viewModelScope.launch { showSnackbar(R.string.error_habit_chain_quit_not_allowed) }
+        }
     }
 }
 
@@ -712,6 +738,30 @@ internal fun RoutinesViewModel.deleteHabit() {
             showErrorSnackbar(R.string.msg_habit_delete_error, e)
         }
     }
+}
+
+internal fun RoutinesViewModel.showHabitBottomSheet(event: UiEvent.ShowHabitBottomSheet) {
+    showHabitBottomSheet(event.habit, event.tab, event.chainId)
+}
+
+internal fun RoutinesViewModel.createOrUpdateHabit(event: UiEvent.CreateOrUpdateHabit) {
+    createOrUpdateHabit(event.title, event.description, event.autoSave)
+}
+
+internal fun RoutinesViewModel.createOrUpdateHabitChain(event: UiEvent.CreateOrUpdateHabitChain) {
+    createOrUpdateHabitChain(event.title, event.description, event.habitIds, event.autoSave)
+}
+
+internal fun RoutinesViewModel.toggleHabitCompletion(event: UiEvent.ToggleHabitCompletion) {
+    toggleHabitCompletion(event.habitId, event.isCompleted)
+}
+
+internal fun RoutinesViewModel.setReminder(event: UiEvent.SetReminder) {
+    setReminder(event.year, event.month, event.day, event.hour, event.minute)
+}
+
+internal fun RoutinesViewModel.confirmDeleteChain(habitChain: HabitChain) {
+    showDeleteHabitChainConfirmation(habitChain)
 }
 
 internal fun RoutinesViewModel.showDeleteHabitChainConfirmation(habitChain: HabitChain) {

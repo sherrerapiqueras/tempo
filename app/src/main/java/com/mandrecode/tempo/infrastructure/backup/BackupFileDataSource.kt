@@ -103,14 +103,21 @@ class BackupFileDataSource
             val parentPath = relativePath.substringBeforeLast('/', missingDelimiterValue = "")
             val folder = parentPath.substringAfterLast('/')
             return when {
-                folder.isEmpty() -> context.getString(R.string.backup_export_location_internal_storage)
-                folder.equals("Download", ignoreCase = true) ->
+                folder.isEmpty() -> {
+                    context.getString(R.string.backup_export_location_internal_storage)
+                }
+
+                folder.equals("Download", ignoreCase = true) -> {
                     context.getString(R.string.backup_export_location_downloads)
+                }
 
-                folder.equals("Documents", ignoreCase = true) ->
+                folder.equals("Documents", ignoreCase = true) -> {
                     context.getString(R.string.backup_export_location_documents)
+                }
 
-                else -> folder
+                else -> {
+                    folder
+                }
             }
         }
 

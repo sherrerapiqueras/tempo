@@ -41,6 +41,7 @@
     <string name="task_deleted">Tarea eliminada con éxito</string>
     <string name="error_deleting_task">Error al eliminar tarea</string>
     <string name="delete_task">Eliminar tarea</string>
+    <string name="share_task">Compartir tarea</string>
 
     <plurals name="tasks_count">
         <item quantity="one">1 tarea</item>
