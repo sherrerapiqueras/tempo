@@ -135,6 +135,68 @@ class DatabaseConfigTest {
     }
 
     @Test
+    fun `config validation rejects non-positive timeouts, non-positive pool env, and invalid MigrationConfig`() {
+        assertThrows<IllegalArgumentException> {
+            DatabaseConfig.fromEnv(
+                mapOf(
+                    "TEMPO_ENV" to "development",
+                    "DATABASE_MAX_POOL_SIZE" to "0",
+                ),
+            )
+        }
+        assertThrows<IllegalArgumentException> {
+            DatabaseConfig(
+                environment = DatabaseEnvironment.DEVELOPMENT,
+                appJdbcUrl = "jdbc:postgresql://localhost:5432/tempo",
+                connectionTimeoutMs = 0L,
+            )
+        }
+        assertThrows<IllegalArgumentException> {
+            DatabaseConfig(
+                environment = DatabaseEnvironment.DEVELOPMENT,
+                appJdbcUrl = "jdbc:postgresql://localhost:5432/tempo",
+                idleTimeoutMs = 0L,
+            )
+        }
+        assertThrows<IllegalArgumentException> {
+            DatabaseConfig(
+                environment = DatabaseEnvironment.DEVELOPMENT,
+                appJdbcUrl = "jdbc:postgresql://localhost:5432/tempo",
+                maxLifetimeMs = 0L,
+            )
+        }
+        assertThrows<IllegalArgumentException> {
+            MigrationConfig(jdbcUrl = "jdbc:h2:mem:test")
+        }
+        assertThrows<IllegalArgumentException> {
+            MigrationConfig(
+                jdbcUrl = "jdbc:postgresql://localhost:5432/tempo",
+                locations = emptyList(),
+            )
+        }
+    }
+
+    @Test
+    fun `fromEnv wires explicit migrator URL in production without enabling auto-migrate`() {
+        val prodWithMigrator =
+            DatabaseConfig.fromEnv(
+                mapOf(
+                    "TEMPO_ENV" to "production",
+                    "DATABASE_URL" to "jdbc:postgresql://pooler.example/tempo",
+                    "DATABASE_MIGRATOR_URL" to "jdbc:postgresql://direct.example/tempo",
+                    "DATABASE_MIGRATOR_USER" to "tempo_migrator",
+                    "DATABASE_MIGRATOR_PASSWORD" to "mig-secret",
+                    "DATABASE_SEED_DEV_DATA" to "false",
+                ),
+            )
+
+        assertThat(prodWithMigrator.shouldAutoMigrateOnStartup).isFalse()
+        assertThat(prodWithMigrator.shouldSeedOnStartup).isFalse()
+        assertThat(prodWithMigrator.migratorConfig?.jdbcUrl).isEqualTo("jdbc:postgresql://direct.example/tempo")
+        assertThat(prodWithMigrator.toString()).doesNotContain("mig-secret")
+    }
+
+    @Test
     fun `toString redacts passwords and embedded JDBC credentials`() {
         val config =
             DatabaseConfig(

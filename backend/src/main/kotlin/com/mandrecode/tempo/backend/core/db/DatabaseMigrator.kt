@@ -75,7 +75,7 @@ class DatabaseMigrator(
             val result = flyway.migrate()
             return MigrationSummary(
                 migrationsExecuted = result.migrationsExecuted,
-                targetSchemaVersion = result.targetSchemaVersion,
+                targetSchemaVersion = result.targetSchemaVersion ?: result.initialSchemaVersion,
             )
         }
     }
