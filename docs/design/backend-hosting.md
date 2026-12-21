@@ -111,15 +111,16 @@ Two complementary layers protect shared lists without inflating cost:
 
 ---
 
-## 5. Cold-Start Assessment (JVM 21 + Ktor + Neon)
+## 5. Cold-Start Assessment (JDK 25 LTS + Ktor + Neon)
 
 Scaling both Cloud Run and Neon to zero introduces two cold-start sources when the first request
 arrives after an idle gap:
 
-- **Cloud Run JVM 21 + Ktor startup:** typically **1.5–4 seconds** with Cloud Run's **startup CPU
-  boost** enabled (and layered JRE 21 container + lean Ktor plugin set, no Spring/heavy reflection).
+- **Cloud Run JDK 25 LTS + Ktor startup:** typically **1–3 seconds** with Cloud Run's **startup
+  CPU boost** enabled (and layered JRE 25 container + lean Ktor 3.x plugin set, no Spring/heavy
+  reflection).
 - **Neon compute wake-up:** typically **300–500 ms** on the first query after 5 minutes idle.
-- **Combined worst-case cold request:** **~2–5 seconds**.
+- **Combined worst-case cold request:** **~1.5–4 seconds**.
 
 ### Why this is acceptable for Tempo 2.0
 
@@ -128,12 +129,14 @@ arrives after an idle gap:
    read timeout so cold starts never trigger spurious retries.
 2. **Interactive requests:** Only rare user-initiated actions (creating a share invite, joining a
    shared list, linking Google/Apple, exporting/deleting an account) wait synchronously on the
-   network, where a 2–4 s progress indicator on an occasional cold start is acceptable.
+   network, where a 1.5–3 s progress indicator on an occasional cold start is acceptable.
 3. **Measure, don't assume (#288):** `#288` must measure actual cold-start latency on staging and
    confirm it matches client timeout assumptions.
 4. **Clear mitigation ladder if cold starts ever hurt UX:**
-   - First: JVM tuning (`-XX:TieredStopAtLevel=1` / AppCDS / CRaC or Project Leyden AOT cache on
-     JDK 21/24+).
+   - First: **JDK 25 LTS built-in optimizations** — Project Leyden AOT class loading & linking cache
+     (JEP 483 / JEP 514, generated at Docker image build time) and Compact Object Headers
+     (`-XX:+UseCompactObjectHeaders`, JEP 519), which cut startup latency and memory footprint with
+     zero code changes.
    - Second: set `min-instances = 1` on Cloud Run (or migrate to a flat-rate Hetzner VPS) once
      user volume justifies a modest fixed monthly cost.
    - Third: GraalVM native image (only if ever truly needed; high build/maintenance complexity,
