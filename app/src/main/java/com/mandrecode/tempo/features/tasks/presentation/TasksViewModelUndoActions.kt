@@ -21,7 +21,10 @@ internal fun TasksViewModel.undoDeletion(token: Long) {
         try {
             val hasSchedulingFailure =
                 when (pending) {
-                    is PendingTaskDeletion.Tasks -> restoreDeletedTasksUseCase(pending.snapshot).hasSchedulingFailure
+                    is PendingTaskDeletion.Tasks -> {
+                        restoreDeletedTasksUseCase(pending.snapshot).hasSchedulingFailure
+                    }
+
                     is PendingTaskDeletion.Category -> {
                         restoreDeletedCategoryUseCase(pending.snapshot)
                             .also {
@@ -34,6 +37,7 @@ internal fun TasksViewModel.undoDeletion(token: Long) {
                                 }
                             }.hasSchedulingFailure
                     }
+
                     // Sections carry no reminders, so there is nothing to reschedule (#61).
                     is PendingTaskDeletion.Section -> {
                         restoreDeletedSection(pending)

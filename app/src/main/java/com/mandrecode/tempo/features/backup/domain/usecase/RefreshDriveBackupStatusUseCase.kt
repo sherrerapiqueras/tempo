@@ -58,7 +58,10 @@ class RefreshDriveBackupStatusUseCase
 
         private suspend fun check() {
             when (val auth = authorization.authorize()) {
-                CloudAuthorizationResult.NeedsUserConsent -> lostAccess()
+                CloudAuthorizationResult.NeedsUserConsent -> {
+                    lostAccess()
+                }
+
                 is CloudAuthorizationResult.Authorized -> {
                     // This install's own backups: another device's must not read as this one's.
                     val newest =

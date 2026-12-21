@@ -84,12 +84,17 @@ class RollOverduePeriodicTaskUseCase
 
             return when (transactionResult) {
                 null -> Result.NotApplicable
+
                 TransactionResult.FailedToCreate -> Result.FailedToCreate
+
                 TransactionResult.MissingOriginal -> Result.MissingOriginal
+
                 TransactionResult.NotApplicable -> Result.NotApplicable
+
                 // Touches no alarm: the reminder has passed, so none is pending, and cancelling
                 // would also dismiss the notification this occurrence may have just posted.
                 TransactionResult.SeriesEnded -> Result.SeriesEnded
+
                 is TransactionResult.Committed -> transactionResult.commit.toResult()
             }
         }
@@ -100,8 +105,14 @@ class RollOverduePeriodicTaskUseCase
         ): TransactionResult {
             val currentTask = taskRepository.getTaskById(taskId)
             return when {
-                currentTask == null -> TransactionResult.MissingOriginal
-                !currentTask.canRollOver(now) -> TransactionResult.NotApplicable
+                currentTask == null -> {
+                    TransactionResult.MissingOriginal
+                }
+
+                !currentTask.canRollOver(now) -> {
+                    TransactionResult.NotApplicable
+                }
+
                 else -> {
                     val transactionResult =
                         findReusableCommit(currentTask)?.let { TransactionResult.Committed(it) }
@@ -180,18 +191,21 @@ class RollOverduePeriodicTaskUseCase
         private fun RolloverCommit.toResult(): Result {
             val scheduleResult = scheduleOrCancel(nextInstance)
             return when (kind) {
-                RolloverCommit.Kind.CREATED ->
+                RolloverCommit.Kind.CREATED -> {
                     Result.CreatedNextInstance(
                         overdueTask = overdueTask,
                         nextInstance = nextInstance,
                         scheduleResult = scheduleResult,
                     )
-                RolloverCommit.Kind.REUSED ->
+                }
+
+                RolloverCommit.Kind.REUSED -> {
                     Result.ReusedNextInstance(
                         overdueTask = overdueTask,
                         nextInstance = nextInstance,
                         scheduleResult = scheduleResult,
                     )
+                }
             }
         }
 

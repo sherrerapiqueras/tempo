@@ -109,11 +109,18 @@ internal fun TaskBottomSheetContent(
         categories.firstOrNull { it.isDefault }?.id ?: categories.firstOrNull()?.id ?: NO_CATEGORY_ID
     val initialCategoryId =
         when {
-            task != null -> task.categoryId
+            task != null -> {
+                task.categoryId
+            }
+
             selectedCategoryIdFromFilter != null &&
-                selectedCategoryIdFromFilter != defaultCategoryId ->
+                selectedCategoryIdFromFilter != defaultCategoryId -> {
                 selectedCategoryIdFromFilter
-            else -> defaultCategoryId
+            }
+
+            else -> {
+                defaultCategoryId
+            }
         }
     var selectedCategoryId by
         rememberSaveable(editorKey, selectedCategoryIdFromFilter, defaultCategoryId) {

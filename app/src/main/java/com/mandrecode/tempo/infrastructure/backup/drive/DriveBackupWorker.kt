@@ -27,16 +27,23 @@ class DriveBackupWorker
             val outcome =
                 runDriveBackup { running -> if (running) notifier.showProgress() else notifier.hideProgress() }
             return when (outcome) {
-                is RunDriveBackupUseCase.Result.Failed ->
+                is RunDriveBackupUseCase.Result.Failed -> {
                     when {
-                        outcome.failure == DriveBackupFailure.NETWORK && runAttemptCount < MAX_NETWORK_RETRIES ->
+                        outcome.failure == DriveBackupFailure.NETWORK && runAttemptCount < MAX_NETWORK_RETRIES -> {
                             Result.retry()
+                        }
+
                         outcome.failure.needsUser -> {
                             notifier.notifyFailure(outcome.failure)
                             Result.success()
                         }
-                        else -> Result.success()
+
+                        else -> {
+                            Result.success()
+                        }
                     }
+                }
+
                 else -> {
                     notifier.clear()
                     Result.success()

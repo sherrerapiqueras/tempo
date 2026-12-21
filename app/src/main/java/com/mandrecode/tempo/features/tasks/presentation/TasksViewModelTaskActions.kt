@@ -29,18 +29,21 @@ import kotlinx.datetime.LocalDateTime
 /** @return `true` if [result] is an error and the corresponding form error field was set. */
 private fun TasksViewModel.applyTaskFormValidationError(result: TitleDescriptionValidationResult): Boolean {
     when (result) {
-        TitleDescriptionValidationResult.TitleEmpty ->
+        TitleDescriptionValidationResult.TitleEmpty -> {
             mutableUiState.update { it.copy(taskForm = it.taskForm.copy(titleError = R.string.task_title_required)) }
+        }
 
-        TitleDescriptionValidationResult.TitleTooLong ->
+        TitleDescriptionValidationResult.TitleTooLong -> {
             mutableUiState.update { it.copy(taskForm = it.taskForm.copy(titleError = R.string.error_task_title_too_long)) }
+        }
 
-        TitleDescriptionValidationResult.DescriptionTooLong ->
+        TitleDescriptionValidationResult.DescriptionTooLong -> {
             mutableUiState.update {
                 it.copy(taskForm = it.taskForm.copy(descriptionError = R.string.error_task_description_too_long))
             }
+        }
 
-        TitleDescriptionValidationResult.Valid -> Unit
+        TitleDescriptionValidationResult.Valid -> {}
     }
     return result != TitleDescriptionValidationResult.Valid
 }
@@ -152,10 +155,17 @@ internal fun TasksViewModel.sanitizePeriodicityFields(): TaskFormState {
     val periodicity = form.periodicity
     val interval =
         when {
-            periodicity == null -> 1
-            periodicity == Periodicity.HOURLY ->
+            periodicity == null -> {
+                1
+            }
+
+            periodicity == Periodicity.HOURLY -> {
                 form.periodicityInterval.coerceIn(1, Periodicity.MAX_HOURLY_INTERVAL)
-            else -> form.periodicityInterval.coerceAtLeast(1)
+            }
+
+            else -> {
+                form.periodicityInterval.coerceAtLeast(1)
+            }
         }
     return form.copy(
         periodicityInterval = interval,
@@ -173,16 +183,7 @@ internal fun TasksViewModel.addTask(
         try {
             when (val result = createTaskUseCase(task)) {
                 is CreateTaskUseCase.Result.ValidationError -> {
-                    val messageRes =
-                        when (result.type) {
-                            CreateTaskUseCase.ValidationErrorType.TITLE_EMPTY ->
-                                R.string.task_title_required
-                            CreateTaskUseCase.ValidationErrorType.TITLE_TOO_LONG ->
-                                R.string.error_task_title_too_long
-                            CreateTaskUseCase.ValidationErrorType.DESCRIPTION_TOO_LONG ->
-                                R.string.error_task_description_too_long
-                        }
-                    showSnackbar(messageRes)
+                    showSnackbar(result.type.toMessageResId())
                 }
 
                 is CreateTaskUseCase.Result.Success -> {
@@ -196,13 +197,22 @@ internal fun TasksViewModel.addTask(
                                 requestReminderPermission()
                                 R.string.msg_permission_needed
                             }
-                            result.scheduleResult is ScheduleResult.Failure ->
+
+                            result.scheduleResult is ScheduleResult.Failure -> {
                                 R.string.msg_task_added_failed_scheduling
-                            result.reminderAdvanced ->
+                            }
+
+                            result.reminderAdvanced -> {
                                 R.string.msg_task_added_reminder_advanced
-                            result.pastReminderWontFire ->
+                            }
+
+                            result.pastReminderWontFire -> {
                                 R.string.msg_task_added_past_reminder
-                            else -> R.string.msg_task_added_success
+                            }
+
+                            else -> {
+                                R.string.msg_task_added_success
+                            }
                         }
 
                     mutableUiState.update {
@@ -230,16 +240,7 @@ internal fun TasksViewModel.updateTask(
         try {
             when (val result = updateTaskUseCase(task)) {
                 is UpdateTaskUseCase.Result.ValidationError -> {
-                    val messageRes =
-                        when (result.type) {
-                            CreateTaskUseCase.ValidationErrorType.TITLE_EMPTY ->
-                                R.string.task_title_required
-                            CreateTaskUseCase.ValidationErrorType.TITLE_TOO_LONG ->
-                                R.string.error_task_title_too_long
-                            CreateTaskUseCase.ValidationErrorType.DESCRIPTION_TOO_LONG ->
-                                R.string.error_task_description_too_long
-                        }
-                    showSnackbar(messageRes)
+                    showSnackbar(result.type.toMessageResId())
                 }
 
                 is UpdateTaskUseCase.Result.Success -> {
@@ -249,14 +250,26 @@ internal fun TasksViewModel.updateTask(
                                 requestReminderPermission()
                                 R.string.msg_permission_needed
                             }
-                            result.scheduleResult is ScheduleResult.Failure ->
+
+                            result.scheduleResult is ScheduleResult.Failure -> {
                                 R.string.msg_task_updated_failed_scheduling
-                            result.reminderAdvanced ->
+                            }
+
+                            result.reminderAdvanced -> {
                                 R.string.msg_task_updated_reminder_advanced
-                            result.pastReminderWontFire ->
+                            }
+
+                            result.pastReminderWontFire -> {
                                 R.string.msg_task_updated_past_reminder
-                            comesFromDialog -> R.string.msg_task_updated_success
-                            else -> null
+                            }
+
+                            comesFromDialog -> {
+                                R.string.msg_task_updated_success
+                            }
+
+                            else -> {
+                                null
+                            }
                         }
 
                     mutableUiState.update { currentState ->
@@ -279,6 +292,13 @@ internal fun TasksViewModel.updateTask(
         }
     }
 }
+
+private fun CreateTaskUseCase.ValidationErrorType.toMessageResId(): Int =
+    when (this) {
+        CreateTaskUseCase.ValidationErrorType.TITLE_EMPTY -> R.string.task_title_required
+        CreateTaskUseCase.ValidationErrorType.TITLE_TOO_LONG -> R.string.error_task_title_too_long
+        CreateTaskUseCase.ValidationErrorType.DESCRIPTION_TOO_LONG -> R.string.error_task_description_too_long
+    }
 
 internal fun TasksViewModel.requestDeleteTask(task: Task) {
     viewModelScope.launch {
@@ -512,12 +532,19 @@ internal fun TasksViewModel.onSetPeriodicity(periodicity: Periodicity) {
         val wasHourly = form.periodicity == Periodicity.HOURLY
         val repeatDays =
             when {
-                isHourly -> null
-                periodicity == Periodicity.WEEKLY && form.repeatDays == null ->
+                isHourly -> {
+                    null
+                }
+
+                periodicity == Periodicity.WEEKLY && form.repeatDays == null -> {
                     form.reminderDate?.let { date ->
                         persistentSetOf(DayOfWeek.fromKotlinDayOfWeek(date.date.dayOfWeek))
                     }
-                else -> form.repeatDays
+                }
+
+                else -> {
+                    form.repeatDays
+                }
             }
         val monthDayOption = if (isHourly) null else form.monthDayOption
         val interval =

@@ -27,7 +27,10 @@ internal fun HabitBottomSheetFooter(
         }
     val confirmEnabled =
         when (selectedTab) {
-            HabitSheetTab.HABIT -> hasUnsavedChanges && title.isNotBlank()
+            HabitSheetTab.HABIT -> {
+                hasUnsavedChanges && title.isNotBlank()
+            }
+
             HabitSheetTab.HABIT_CHAIN -> {
                 (editingHabitChain || selectedHabitIds.isNotEmpty()) &&
                     hasUnsavedChanges &&

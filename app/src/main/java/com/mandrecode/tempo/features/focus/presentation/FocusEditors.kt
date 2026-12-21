@@ -66,11 +66,13 @@ internal fun FocusTaskEditor(
         openedFor = key
         viewModel.onEvent(
             when (target) {
-                is FocusContract.TaskEditorTarget.Existing ->
+                is FocusContract.TaskEditorTarget.Existing -> {
                     TasksContract.UiEvent.ShowTaskDialog(task = target.task)
+                }
 
-                is FocusContract.TaskEditorTarget.NewSubtask ->
+                is FocusContract.TaskEditorTarget.NewSubtask -> {
                     TasksContract.UiEvent.ShowTaskDialog(parentTaskId = target.parentTaskId)
+                }
             },
         )
     }

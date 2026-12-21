@@ -103,13 +103,29 @@ class DriveRestCloudStore
             if (code in HTTP_OK until HTTP_MULTIPLE_CHOICES) return
             val failure =
                 when {
-                    code == HTTP_UNAUTHORIZED -> DriveBackupFailure.AUTHORIZATION_NEEDED
-                    code == HTTP_FORBIDDEN && "storageQuotaExceeded" in body -> DriveBackupFailure.STORAGE_FULL
-                    code == HTTP_FORBIDDEN && ("rateLimitExceeded" in body || "userRateLimitExceeded" in body) ->
+                    code == HTTP_UNAUTHORIZED -> {
+                        DriveBackupFailure.AUTHORIZATION_NEEDED
+                    }
+
+                    code == HTTP_FORBIDDEN && "storageQuotaExceeded" in body -> {
+                        DriveBackupFailure.STORAGE_FULL
+                    }
+
+                    code == HTTP_FORBIDDEN && ("rateLimitExceeded" in body || "userRateLimitExceeded" in body) -> {
                         DriveBackupFailure.NETWORK
-                    code == HTTP_FORBIDDEN -> DriveBackupFailure.AUTHORIZATION_NEEDED
-                    code == HTTP_TOO_MANY_REQUESTS || code >= HTTP_SERVER_ERROR -> DriveBackupFailure.NETWORK
-                    else -> DriveBackupFailure.UNEXPECTED
+                    }
+
+                    code == HTTP_FORBIDDEN -> {
+                        DriveBackupFailure.AUTHORIZATION_NEEDED
+                    }
+
+                    code == HTTP_TOO_MANY_REQUESTS || code >= HTTP_SERVER_ERROR -> {
+                        DriveBackupFailure.NETWORK
+                    }
+
+                    else -> {
+                        DriveBackupFailure.UNEXPECTED
+                    }
                 }
             throw CloudBackupException(failure, IllegalStateException("Drive responded $code"))
         }

@@ -39,12 +39,17 @@ internal fun applyTaskDescriptionDashFormatting(
         }
 
     return when {
-        match == null -> proposedValue
-        match.groupValues[2].isBlank() && remainingLineText.isBlank() ->
+        match == null -> {
+            proposedValue
+        }
+
+        match.groupValues[2].isBlank() && remainingLineText.isBlank() -> {
             TextFieldValue(
                 text = proposedValue.text.removeRange(lineStart, insertionIndex + 1),
                 selection = TextRange(lineStart),
             )
+        }
+
         else -> {
             val prefix = "${match.groupValues[1]}- "
             TextFieldValue(

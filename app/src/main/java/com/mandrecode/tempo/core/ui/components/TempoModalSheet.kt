@@ -381,13 +381,19 @@ private val TempoModalSheetState.navigationBarPaddingModifier: Modifier
     @Composable
     get() =
         when (direction) {
-            TempoModalSheetDirection.Bottom -> Modifier.navigationBarsPadding()
-            TempoModalSheetDirection.End ->
+            TempoModalSheetDirection.Bottom -> {
+                Modifier.navigationBarsPadding()
+            }
+
+            TempoModalSheetDirection.End -> {
                 Modifier.windowInsetsPadding(
                     WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End),
                 )
+            }
 
-            TempoModalSheetDirection.Top -> Modifier
+            TempoModalSheetDirection.Top -> {
+                Modifier
+            }
         }
 
 /**

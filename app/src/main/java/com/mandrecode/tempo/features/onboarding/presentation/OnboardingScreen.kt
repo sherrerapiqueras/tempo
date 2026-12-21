@@ -35,10 +35,17 @@ fun OnboardingScreen(
     LaunchedEffect(viewModel) {
         viewModel.uiEffect.collect { effect ->
             when (effect) {
-                is OnboardingContract.UiEffect.Exit -> currentOnExit()
-                OnboardingContract.UiEffect.RequestNotificationPermission -> requestNotificationPermission()
-                is OnboardingContract.UiEffect.LaunchDriveConsent ->
+                is OnboardingContract.UiEffect.Exit -> {
+                    currentOnExit()
+                }
+
+                OnboardingContract.UiEffect.RequestNotificationPermission -> {
+                    requestNotificationPermission()
+                }
+
+                is OnboardingContract.UiEffect.LaunchDriveConsent -> {
                     driveConsentLauncher.launch(IntentSenderRequest.Builder(effect.intent).build())
+                }
             }
         }
     }

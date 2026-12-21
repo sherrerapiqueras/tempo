@@ -14,6 +14,7 @@ import com.mandrecode.tempo.features.routines.domain.usecase.RestoreDeletedHabit
 import com.mandrecode.tempo.features.routines.domain.usecase.RestoreDeletedHabitUseCase
 import com.mandrecode.tempo.features.routines.domain.usecase.ToggleHabitCompletionUseCase
 import com.mandrecode.tempo.features.routines.domain.usecase.UpdateHabitUseCase
+import com.mandrecode.tempo.features.routines.presentation.RoutinesContract.UiEvent
 import com.mandrecode.tempo.infrastructure.permissions.PermissionChecker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -76,73 +77,41 @@ class RoutinesViewModel
             observeVacationPeriods()
         }
 
-        fun onEvent(event: RoutinesContract.UiEvent) {
+        fun onEvent(event: UiEvent) {
             when (event) {
-                is RoutinesContract.UiEvent.ShowHabitBottomSheet ->
-                    showHabitBottomSheet(event.habit, event.tab, event.chainId)
-
-                is RoutinesContract.UiEvent.ShowHabitChainBottomSheet ->
-                    showHabitChainBottomSheet(event.habitChain)
-
-                is RoutinesContract.UiEvent.HideHabitBottomSheet -> hideHabitBottomSheet()
-                is RoutinesContract.UiEvent.SetSelectedTab -> setSelectedTab(event.tab)
-                is RoutinesContract.UiEvent.SetHabitType -> setHabitType(event.habitType)
-                is RoutinesContract.UiEvent.CreateOrUpdateHabit ->
-                    createOrUpdateHabit(event.title, event.description, event.autoSave)
-
-                is RoutinesContract.UiEvent.CreateOrUpdateHabitChain ->
-                    createOrUpdateHabitChain(event.title, event.description, event.habitIds, event.autoSave)
-
-                is RoutinesContract.UiEvent.ToggleHabitCompletion ->
-                    toggleHabitCompletion(event.habitId, event.isCompleted)
-
-                is RoutinesContract.UiEvent.ShowDeleteHabitConfirmation ->
-                    showDeleteHabitConfirmation(event.habit)
-
-                is RoutinesContract.UiEvent.HideDeleteHabitConfirmation -> hideDeleteHabitConfirmation()
-                is RoutinesContract.UiEvent.DeleteHabit -> deleteHabit()
-                is RoutinesContract.UiEvent.ShowDeleteHabitChainConfirmation ->
-                    showDeleteHabitChainConfirmation(event.habitChain)
-
-                is RoutinesContract.UiEvent.HideDeleteHabitChainConfirmation ->
-                    hideDeleteHabitChainConfirmation()
-
-                is RoutinesContract.UiEvent.DeleteHabitChain -> deleteHabitChain(event.deleteHabits)
-                is RoutinesContract.UiEvent.HideEmptyHabitChainConfirmation ->
-                    hideEmptyHabitChainConfirmation()
-
-                is RoutinesContract.UiEvent.ConfirmDeleteEmptyHabitChain ->
-                    confirmDeleteEmptyHabitChain()
-
-                is RoutinesContract.UiEvent.HideClearRemindersConfirmation ->
-                    hideClearRemindersConfirmation()
-
-                is RoutinesContract.UiEvent.ConfirmClearRemindersAndProceed ->
-                    confirmClearRemindersAndProceed()
-
-                is RoutinesContract.UiEvent.SetReminder ->
-                    setReminder(event.year, event.month, event.day, event.hour, event.minute)
-
-                is RoutinesContract.UiEvent.ClearReminder -> clearReminder()
-                is RoutinesContract.UiEvent.SetColorKey -> setColorKey(event.colorKey)
-                is RoutinesContract.UiEvent.ClearColor -> clearColor()
-                is RoutinesContract.UiEvent.SetIcon -> setIcon(event.icon)
-                is RoutinesContract.UiEvent.ClearIcon -> clearIcon()
-                is RoutinesContract.UiEvent.SetRepeatDays -> setRepeatDays(event.days)
-                is RoutinesContract.UiEvent.ClearHabitErrors -> clearHabitErrors()
-                is RoutinesContract.UiEvent.SelectDate -> selectDate(event.date)
-                is RoutinesContract.UiEvent.DismissPermissionRequestDialog ->
-                    dismissPermissionRequestDialog()
-
-                is RoutinesContract.UiEvent.DismissPermissionRevokedDialog ->
-                    dismissPermissionRevokedDialog()
-
-                is RoutinesContract.UiEvent.ConfirmClearAllHabitReminders ->
-                    confirmClearAllHabitReminders()
-
-                is RoutinesContract.UiEvent.OnPermissionsGranted -> onPermissionsGranted()
-                is RoutinesContract.UiEvent.UndoDeletion -> undoDeletion(event.token)
-                is RoutinesContract.UiEvent.DismissDeletionUndo -> dismissDeletionUndo(event.token)
+                is UiEvent.ShowHabitBottomSheet -> showHabitBottomSheet(event)
+                is UiEvent.ShowHabitChainBottomSheet -> showHabitChainBottomSheet(event.habitChain)
+                is UiEvent.HideHabitBottomSheet -> hideHabitBottomSheet()
+                is UiEvent.SetSelectedTab -> setSelectedTab(event.tab)
+                is UiEvent.SetHabitType -> setHabitType(event.habitType)
+                is UiEvent.CreateOrUpdateHabit -> createOrUpdateHabit(event)
+                is UiEvent.CreateOrUpdateHabitChain -> createOrUpdateHabitChain(event)
+                is UiEvent.ToggleHabitCompletion -> toggleHabitCompletion(event)
+                is UiEvent.ShowDeleteHabitConfirmation -> showDeleteHabitConfirmation(event.habit)
+                is UiEvent.HideDeleteHabitConfirmation -> hideDeleteHabitConfirmation()
+                is UiEvent.DeleteHabit -> deleteHabit()
+                is UiEvent.ShowDeleteHabitChainConfirmation -> confirmDeleteChain(event.habitChain)
+                is UiEvent.HideDeleteHabitChainConfirmation -> hideDeleteHabitChainConfirmation()
+                is UiEvent.DeleteHabitChain -> deleteHabitChain(event.deleteHabits)
+                is UiEvent.HideEmptyHabitChainConfirmation -> hideEmptyHabitChainConfirmation()
+                is UiEvent.ConfirmDeleteEmptyHabitChain -> confirmDeleteEmptyHabitChain()
+                is UiEvent.HideClearRemindersConfirmation -> hideClearRemindersConfirmation()
+                is UiEvent.ConfirmClearRemindersAndProceed -> confirmClearRemindersAndProceed()
+                is UiEvent.SetReminder -> setReminder(event)
+                is UiEvent.ClearReminder -> clearReminder()
+                is UiEvent.SetColorKey -> setColorKey(event.colorKey)
+                is UiEvent.ClearColor -> clearColor()
+                is UiEvent.SetIcon -> setIcon(event.icon)
+                is UiEvent.ClearIcon -> clearIcon()
+                is UiEvent.SetRepeatDays -> setRepeatDays(event.days)
+                is UiEvent.ClearHabitErrors -> clearHabitErrors()
+                is UiEvent.SelectDate -> selectDate(event.date)
+                is UiEvent.DismissPermissionRequestDialog -> dismissPermissionRequestDialog()
+                is UiEvent.DismissPermissionRevokedDialog -> dismissPermissionRevokedDialog()
+                is UiEvent.ConfirmClearAllHabitReminders -> confirmClearAllHabitReminders()
+                is UiEvent.OnPermissionsGranted -> onPermissionsGranted()
+                is UiEvent.UndoDeletion -> undoDeletion(event.token)
+                is UiEvent.DismissDeletionUndo -> dismissDeletionUndo(event.token)
             }
         }
 

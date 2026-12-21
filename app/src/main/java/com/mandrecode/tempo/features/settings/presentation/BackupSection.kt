@@ -71,22 +71,29 @@ private fun BackupDialogs(
     onEvent: (SettingsContract.UiEvent) -> Unit,
 ) {
     when (val dialog = uiState.backupDialog) {
-        is SettingsContract.BackupDialog.EnterExportPassphrase ->
+        is SettingsContract.BackupDialog.EnterExportPassphrase -> {
             ExportPassphraseDialog(onEvent = onEvent)
+        }
 
-        is SettingsContract.BackupDialog.ChooseImportMode ->
+        is SettingsContract.BackupDialog.ChooseImportMode -> {
             ImportModeDialog(onEvent = onEvent)
+        }
 
-        is SettingsContract.BackupDialog.EnterImportPassphrase ->
+        is SettingsContract.BackupDialog.EnterImportPassphrase -> {
             ImportPassphraseDialog(dialog = dialog, onEvent = onEvent)
+        }
 
-        is SettingsContract.BackupDialog.ImportSucceeded ->
+        is SettingsContract.BackupDialog.ImportSucceeded -> {
             ImportSucceededDialog(dialog = dialog, onEvent = onEvent)
+        }
 
-        is SettingsContract.BackupDialog.ImportFailed ->
+        is SettingsContract.BackupDialog.ImportFailed -> {
             ImportFailedDialog(error = dialog.error, onEvent = onEvent)
+        }
 
-        null -> if (uiState.backupInProgress) BackupProgressDialog()
+        null -> {
+            if (uiState.backupInProgress) BackupProgressDialog()
+        }
     }
 }
 
@@ -147,28 +154,33 @@ private fun ImportFailedDialog(
 @Composable
 private fun ValidationIssue.label(): AnnotatedString =
     when (kind) {
-        ValidationIssueKind.DUPLICATE_ID ->
+        ValidationIssueKind.DUPLICATE_ID -> {
             AnnotatedString(stringResource(R.string.backup_issue_duplicate_id, detail))
+        }
 
-        ValidationIssueKind.UNKNOWN_CATEGORY_REFERENCE ->
+        ValidationIssueKind.UNKNOWN_CATEGORY_REFERENCE -> {
             boldNameMessage(
                 prefixResId = R.string.backup_issue_unknown_category_prefix,
                 name = detail,
                 suffixResId = R.string.backup_issue_unknown_category_suffix,
             )
+        }
 
-        ValidationIssueKind.UNKNOWN_PARENT_TASK_REFERENCE ->
+        ValidationIssueKind.UNKNOWN_PARENT_TASK_REFERENCE -> {
             boldNameMessage(
                 prefixResId = R.string.backup_issue_unknown_parent_task_prefix,
                 name = detail,
                 suffixResId = R.string.backup_issue_unknown_parent_task_suffix,
             )
+        }
 
-        ValidationIssueKind.UNKNOWN_CHAIN_REFERENCE ->
+        ValidationIssueKind.UNKNOWN_CHAIN_REFERENCE -> {
             AnnotatedString(stringResource(R.string.backup_issue_unknown_chain, detail))
+        }
 
-        ValidationIssueKind.UNKNOWN_HABIT_REFERENCE ->
+        ValidationIssueKind.UNKNOWN_HABIT_REFERENCE -> {
             AnnotatedString(stringResource(R.string.backup_issue_unknown_habit, detail))
+        }
     }
 
 @Composable
@@ -211,20 +223,25 @@ private fun BackupProgressDialog() {
 @Composable
 private fun SettingsContract.ImportError.message(): String =
     when (this) {
-        is SettingsContract.ImportError.UnsupportedVersion ->
+        is SettingsContract.ImportError.UnsupportedVersion -> {
             stringResource(R.string.backup_import_error_unsupported_version, fileVersion, maxSupported)
+        }
 
-        is SettingsContract.ImportError.CorruptFile ->
+        is SettingsContract.ImportError.CorruptFile -> {
             stringResource(R.string.backup_import_error_corrupt)
+        }
 
-        is SettingsContract.ImportError.ValidationFailed ->
+        is SettingsContract.ImportError.ValidationFailed -> {
             stringResource(R.string.backup_import_error_validation)
+        }
 
-        is SettingsContract.ImportError.ReadFailed ->
+        is SettingsContract.ImportError.ReadFailed -> {
             stringResource(R.string.backup_import_error_read)
+        }
 
-        is SettingsContract.ImportError.Unexpected ->
+        is SettingsContract.ImportError.Unexpected -> {
             stringResource(R.string.backup_import_error_unexpected)
+        }
     }
 
 @Composable

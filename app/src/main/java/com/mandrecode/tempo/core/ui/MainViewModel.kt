@@ -85,7 +85,9 @@ class MainViewModel
                 // missed (e.g. process death), the user just taps the in-app "+" button again.
                 // Still clear any previously-persisted action so a process death in that window
                 // can't resurrect an unrelated, older pending action on restart.
-                PendingNotificationAction.OpenNewTaskDialog -> clearPendingNotificationAction()
+                PendingNotificationAction.OpenNewTaskDialog -> {
+                    clearPendingNotificationAction()
+                }
             }
             _pendingNotificationAction.value = action
         }
@@ -108,20 +110,27 @@ class MainViewModel
             val action =
                 if (type != null && id != null) {
                     when (type) {
-                        ACTION_TYPE_TASK ->
+                        ACTION_TYPE_TASK -> {
                             PendingNotificationAction.OpenTask(
                                 taskId = id,
                                 originalReminderDate = readPendingOriginalReminderDate(),
                             )
+                        }
 
-                        ACTION_TYPE_HABIT -> PendingNotificationAction.OpenHabit(id)
-                        ACTION_TYPE_HABIT_CHAIN ->
+                        ACTION_TYPE_HABIT -> {
+                            PendingNotificationAction.OpenHabit(id)
+                        }
+
+                        ACTION_TYPE_HABIT_CHAIN -> {
                             PendingNotificationAction.OpenHabitChain(
                                 chainId = id,
                                 scheduledDate = readPendingScheduledDate(),
                             )
+                        }
 
-                        else -> null
+                        else -> {
+                            null
+                        }
                     }
                 } else {
                     null

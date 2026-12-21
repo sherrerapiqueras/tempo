@@ -11,10 +11,13 @@ plugins {
     alias(libs.plugins.android.screenshot) apply false
 }
 
+val ktlintCliVersion = libs.versions.ktlintCli.get()
+
 subprojects {
     apply(plugin = "org.jlleitschuh.gradle.ktlint")
 
     configure<org.jlleitschuh.gradle.ktlint.KtlintExtension> {
+        version.set(ktlintCliVersion)
         android.set(true)
         outputToConsole.set(true)
         outputColorName.set("RED")

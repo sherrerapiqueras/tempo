@@ -37,12 +37,18 @@ class CreateHabitUseCase
         suspend operator fun invoke(habit: Habit): Result {
             val trimmedHabit = habit.copy(title = habit.title.trim(), description = habit.description.trim())
             when (ValidationUtils.validateTitleAndDescription(trimmedHabit.title, trimmedHabit.description)) {
-                TitleDescriptionValidationResult.TitleEmpty ->
+                TitleDescriptionValidationResult.TitleEmpty -> {
                     return Result.ValidationError(ValidationErrorType.TITLE_EMPTY)
-                TitleDescriptionValidationResult.TitleTooLong ->
+                }
+
+                TitleDescriptionValidationResult.TitleTooLong -> {
                     return Result.ValidationError(ValidationErrorType.TITLE_TOO_LONG)
-                TitleDescriptionValidationResult.DescriptionTooLong ->
+                }
+
+                TitleDescriptionValidationResult.DescriptionTooLong -> {
                     return Result.ValidationError(ValidationErrorType.DESCRIPTION_TOO_LONG)
+                }
+
                 TitleDescriptionValidationResult.Valid -> {}
             }
 

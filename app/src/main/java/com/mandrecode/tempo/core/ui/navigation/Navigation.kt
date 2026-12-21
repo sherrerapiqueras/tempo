@@ -90,13 +90,13 @@ sealed interface PendingNotificationAction {
     data object OpenNewTaskDialog : PendingNotificationAction
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 /**
  * windowInsetsPadding, not a plain padding(startInset, endInset): it also marks this horizontal
  * inset as consumed for descendants, so NavDisplay/Scaffold don't apply the same safe-drawing inset
  * a second time internally (a plain padding() modifier doesn't consume anything, which doubled this
  * offset and visibly displaced the app-bar title).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun rememberHorizontalInsetPadding(): Modifier =
     Modifier.windowInsetsPadding(
