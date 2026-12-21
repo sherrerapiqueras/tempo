@@ -26,6 +26,8 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     outputs:
       skip-checks: ${{ steps.detect.outputs.skip-checks }}
+      run-android: ${{ steps.paths.outputs.run-android }}
+      run-backend: ${{ steps.paths.outputs.run-backend }}
     steps:
       - name: Detect release-please PR
         id: detect
@@ -57,11 +59,89 @@ jobs:
           echo "skip-checks=$SKIP_CHECKS" >> "$GITHUB_OUTPUT"
           echo "skip-checks=$SKIP_CHECKS"
 
+      - name: Checkout repository
+        if: steps.detect.outputs.skip-checks != 'true' && github.event_name != 'workflow_dispatch'
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Test path classifier
+        if: steps.detect.outputs.skip-checks != 'true' && github.event_name != 'workflow_dispatch'
+        run: bash scripts/ci/test-classify-changed-paths.sh
+
+      - name: Classify changed paths
+        id: paths
+        env:
+          SKIP_CHECKS: ${{ steps.detect.outputs.skip-checks }}
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_SHA: ${{ github.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
+          PUSH_BEFORE_SHA: ${{ github.event.before || '' }}
+        run: |
+          if [[ "$SKIP_CHECKS" == "true" ]]; then
+            RUN_ANDROID="false"
+            RUN_BACKEND="false"
+            echo "Skipping path classification (release-please PR or merge commit)"
+          elif [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            RUN_ANDROID="true"
+            RUN_BACKEND="true"
+            echo "Manual workflow_dispatch: running both Android and backend checks"
+          else
+            BASE_SHA=""
+            HEAD_SHA="$GITHUB_SHA"
+
+            if [[ "$EVENT_NAME" == "pull_request" ]]; then
+              BASE_SHA="$PR_BASE_SHA"
+              HEAD_SHA="${PR_HEAD_SHA:-$GITHUB_SHA}"
+            elif [[ "$EVENT_NAME" == "push" ]]; then
+              BASE_SHA="$PUSH_BEFORE_SHA"
+            fi
+
+            ZERO_SHA="0000000000000000000000000000000000000000"
+            if [[ -z "$BASE_SHA" ]] || [[ "$BASE_SHA" == "$ZERO_SHA" ]] || \
+               ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null || \
+               ! git cat-file -e "${HEAD_SHA}^{commit}" 2>/dev/null; then
+              echo "Unable to resolve git diff base ('$BASE_SHA'..'${HEAD_SHA}'); falling back to running both Android and backend checks"
+              RUN_ANDROID="true"
+              RUN_BACKEND="true"
+            else
+              if [[ "$EVENT_NAME" == "pull_request" ]]; then
+                DIFF_RANGE="${BASE_SHA}...${HEAD_SHA}"
+              else
+                DIFF_RANGE="${BASE_SHA}..${HEAD_SHA}"
+              fi
+
+              if ! CHANGED_FILES="$(git -c core.quotepath=false diff --name-only "$DIFF_RANGE")"; then
+                echo "git diff failed for '$DIFF_RANGE'; falling back to running both Android and backend checks"
+                RUN_ANDROID="true"
+                RUN_BACKEND="true"
+              else
+                echo "Changed files ($DIFF_RANGE):"
+                printf '%s\n' "$CHANGED_FILES"
+                CLASSIFICATION="$(printf '%s\n' "$CHANGED_FILES" | bash scripts/ci/classify-changed-paths.sh)"
+                RUN_ANDROID="$(printf '%s\n' "$CLASSIFICATION" | awk -F= '$1=="run-android"{print $2}')"
+                RUN_BACKEND="$(printf '%s\n' "$CLASSIFICATION" | awk -F= '$1=="run-backend"{print $2}')"
+                if [[ "$RUN_ANDROID" != "true" && "$RUN_ANDROID" != "false" ]] || \
+                   [[ "$RUN_BACKEND" != "true" && "$RUN_BACKEND" != "false" ]]; then
+                  echo "Unexpected classifier output; falling back to running both Android and backend checks"
+                  RUN_ANDROID="true"
+                  RUN_BACKEND="true"
+                fi
+              fi
+            fi
+          fi
+
+          echo "run-android=$RUN_ANDROID" >> "$GITHUB_OUTPUT"
+          echo "run-backend=$RUN_BACKEND" >> "$GITHUB_OUTPUT"
+          echo "run-android=$RUN_ANDROID"
+          echo "run-backend=$RUN_BACKEND"
+
   schema-check:
     name: 🗃️ Schema Check
     runs-on: ubuntu-latest
     needs: check-context
-    if: needs.check-context.outputs.skip-checks != 'true'
+    if: needs.check-context.outputs.skip-checks != 'true' && needs.check-context.outputs.run-android == 'true'
     steps:
       - uses: actions/checkout@v7
 
@@ -90,7 +170,7 @@ jobs:
     name: 🤖 Android Lint
     runs-on: ubuntu-latest
     needs: check-context
-    if: needs.check-context.outputs.skip-checks != 'true'
+    if: needs.check-context.outputs.skip-checks != 'true' && needs.check-context.outputs.run-android == 'true'
     steps:
       - uses: actions/checkout@v7
 
@@ -118,7 +198,7 @@ jobs:
     name: 📐 Static Analysis
     runs-on: ubuntu-latest
     needs: check-context
-    if: needs.check-context.outputs.skip-checks != 'true'
+    if: needs.check-context.outputs.skip-checks != 'true' && needs.check-context.outputs.run-android == 'true'
     steps:
       - uses: actions/checkout@v7
 
@@ -144,7 +224,7 @@ jobs:
           fi
 
       - name: Run ktlint check
-        run: ./gradlew ktlintCheck --scan
+        run: ./gradlew :app:ktlintCheck :benchmark:ktlintCheck --scan
 
       - name: Run detekt
         run: ./gradlew :app:detekt --scan
@@ -161,7 +241,7 @@ jobs:
     name: 📦 Release Build
     runs-on: ubuntu-latest
     needs: check-context
-    if: needs.check-context.outputs.skip-checks != 'true'
+    if: needs.check-context.outputs.skip-checks != 'true' && needs.check-context.outputs.run-android == 'true'
     steps:
       - uses: actions/checkout@v7
 
@@ -185,7 +265,7 @@ jobs:
     name: 🧪 Unit Tests
     runs-on: ubuntu-latest
     needs: check-context
-    if: needs.check-context.outputs.skip-checks != 'true'
+    if: needs.check-context.outputs.skip-checks != 'true' && needs.check-context.outputs.run-android == 'true'
     steps:
       - uses: actions/checkout@v7
 
@@ -322,7 +402,7 @@ jobs:
     name: 🖼️ Screenshot Tests
     runs-on: ubuntu-latest
     needs: check-context
-    if: needs.check-context.outputs.skip-checks != 'true'
+    if: needs.check-context.outputs.skip-checks != 'true' && needs.check-context.outputs.run-android == 'true'
     steps:
       - uses: actions/checkout@v7
 
@@ -355,7 +435,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: check-context
-    if: needs.check-context.outputs.skip-checks != 'true'
+    if: needs.check-context.outputs.skip-checks != 'true' && needs.check-context.outputs.run-android == 'true'
     steps:
       - uses: actions/checkout@v7
 
@@ -390,50 +470,240 @@ jobs:
           path: app/build/reports/androidTests/
           retention-days: 14
 
+  backend-check:
+    name: ⚙️ Backend CI
+    runs-on: ubuntu-latest
+    needs: check-context
+    if: needs.check-context.outputs.skip-checks != 'true' && needs.check-context.outputs.run-backend == 'true'
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Verify backend detekt has zero baseline
+        run: |
+          if [ -e backend/detekt-baseline.xml ]; then
+            echo "::error::backend/detekt-baseline.xml must not exist. The :backend module enforces a zero-baseline detekt policy; fix issues instead of suppressing them."
+            exit 1
+          fi
+          echo "Verified: no backend/detekt-baseline.xml present"
+
+      - name: Run backend ktlint check
+        run: ./gradlew :backend:ktlintCheck --scan
+
+      - name: Run backend detekt
+        id: backend-detekt
+        run: ./gradlew :backend:detekt --scan
+
+      - name: Upload backend detekt results
+        if: always() && !cancelled() && steps.backend-detekt.outcome != 'skipped'
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-detekt-results
+          path: backend/build/reports/detekt/
+          retention-days: 7
+
+      - name: Build and test backend
+        id: backend-build
+        run: ./gradlew :backend:build --scan
+
+      - name: Generate backend coverage reports
+        if: always() && !cancelled() && steps.backend-build.outcome != 'skipped'
+        run: ./gradlew :backend:koverHtmlReport :backend:koverXmlReport --scan
+
+      - name: Verify backend coverage thresholds
+        id: kover-verify
+        if: always() && !cancelled() && steps.backend-build.outcome != 'skipped'
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          ./gradlew :backend:koverVerify 2>&1 | tee backend-kover-verify-output.txt
+
+      - name: Generate backend Kover summary
+        if: always() && !cancelled() && steps.backend-build.outcome != 'skipped'
+        run: |
+          parse_counter() {
+            local type=$1 report=$2
+            local line
+            line=$(grep -o "type=\"${type}\"[^/]*" "$report" | tail -1)
+            local missed covered
+            missed=$(echo "$line" | grep -o 'missed="[0-9]*"' | grep -o '[0-9]*')
+            covered=$(echo "$line" | grep -o 'covered="[0-9]*"' | grep -o '[0-9]*')
+            local total=$((missed + covered))
+            if [ "$total" -gt 0 ]; then
+              awk "BEGIN {printf \"%.1f\", $covered * 100.0 / $total}"
+            else
+              echo "0.0"
+            fi
+          }
+
+          XML_REPORT=$(find backend/build/reports/kover -name '*.xml' -type f 2>/dev/null | head -1)
+          LINE_THRESHOLD=80
+          BRANCH_THRESHOLD=70
+          PASSED=true
+
+          if [ -n "$XML_REPORT" ]; then
+            LINE_PCT=$(parse_counter LINE "$XML_REPORT")
+            BRANCH_PCT=$(parse_counter BRANCH "$XML_REPORT")
+
+            if awk "BEGIN {exit !($LINE_PCT >= $LINE_THRESHOLD)}"; then
+              LINE_EMOJI="✅"
+            else
+              LINE_EMOJI="❌"
+              PASSED=false
+            fi
+
+            if awk "BEGIN {exit !($BRANCH_PCT >= $BRANCH_THRESHOLD)}"; then
+              BRANCH_EMOJI="✅"
+            else
+              BRANCH_EMOJI="❌"
+              PASSED=false
+            fi
+          else
+            LINE_PCT="N/A"
+            BRANCH_PCT="N/A"
+            LINE_EMOJI="⚠️"
+            BRANCH_EMOJI="⚠️"
+            PASSED=false
+          fi
+
+          if [ "$LINE_PCT" = "N/A" ]; then
+            LINE_DISPLAY="$LINE_PCT"
+          else
+            LINE_DISPLAY="${LINE_PCT}%"
+          fi
+
+          if [ "$BRANCH_PCT" = "N/A" ]; then
+            BRANCH_DISPLAY="$BRANCH_PCT"
+          else
+            BRANCH_DISPLAY="${BRANCH_PCT}%"
+          fi
+
+          {
+            echo "## 📊 Backend coverage summary"
+            echo ""
+            echo "| Metric | Threshold | Coverage | Status |"
+            echo "| :--- | :--- | :--- | :---: |"
+            echo "| Line coverage | ${LINE_THRESHOLD}% | ${LINE_DISPLAY} | ${LINE_EMOJI} |"
+            echo "| Branch coverage | ${BRANCH_THRESHOLD}% | ${BRANCH_DISPLAY} | ${BRANCH_EMOJI} |"
+            echo ""
+            if [ "$PASSED" = "false" ]; then
+              echo "> ⚠️ Backend coverage thresholds not met — review the report for details."
+            else
+              echo "> ✅ All backend coverage thresholds passed."
+            fi
+          } | tee backend-kover-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload backend Kover summary
+        if: always() && !cancelled() && steps.backend-build.outcome != 'skipped'
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-kover-summary
+          path: backend-kover-summary.md
+          retention-days: 14
+
+      - name: Upload backend coverage report
+        if: always() && !cancelled() && steps.backend-build.outcome != 'skipped'
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-coverage-report
+          path: backend/build/reports/kover/
+          retention-days: 14
+
+      - name: Upload backend test results
+        if: always() && !cancelled() && steps.backend-build.outcome != 'skipped'
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-test-results
+          path: backend/build/reports/tests/
+          retention-days: 14
+
+      - name: Enforce backend coverage thresholds
+        if: always() && !cancelled() && steps.kover-verify.outcome == 'failure'
+        run: |
+          echo "::error::Backend coverage thresholds not met (minimum 80% line, 70% branch). See the backend coverage summary for details."
+          exit 1
+
   ci-status:
     name: ✅ CI Status
     runs-on: ubuntu-latest
-    needs: [check-context, schema-check, android-lint, static-analysis, release-build, unit-test, screenshot-test, android-test]
+    needs: [check-context, schema-check, android-lint, static-analysis, release-build, unit-test, screenshot-test, android-test, backend-check]
     if: >-
       always()
       && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     steps:
       - name: Check CI results
         run: |
+          if [[ "${{ needs.check-context.result }}" != "success" ]]; then
+            echo "::error::Check Context job did not succeed (${{ needs.check-context.result }})"
+            exit 1
+          fi
+
           if [[ "${{ needs.check-context.outputs.skip-checks }}" == "true" ]]; then
             echo "Skipped checks (release-please PR or merge commit)"
             exit 0
           fi
 
-          if [[ "${{ needs.schema-check.result }}" != "success" ]]; then
-            echo "::error::Schema check failed"
+          RUN_ANDROID="${{ needs.check-context.outputs.run-android }}"
+          RUN_BACKEND="${{ needs.check-context.outputs.run-backend }}"
+
+          if [[ "$RUN_ANDROID" != "true" && "$RUN_ANDROID" != "false" ]] || \
+             [[ "$RUN_BACKEND" != "true" && "$RUN_BACKEND" != "false" ]]; then
+            echo "::error::Invalid check-context outputs (run-android='$RUN_ANDROID', run-backend='$RUN_BACKEND')"
             exit 1
           fi
-          if [[ "${{ needs.android-lint.result }}" != "success" ]]; then
-            echo "::error::Android lint failed; check the uploaded lint report for details"
-            exit 1
+
+          if [[ "$RUN_ANDROID" == "false" && "$RUN_BACKEND" == "false" ]]; then
+            echo "Skipped build/test checks (docs/metadata-only change)"
+            exit 0
           fi
-          if [[ "${{ needs.static-analysis.result }}" != "success" ]]; then
-            echo "::error::Static analysis failed; run ./gradlew ktlintFormat and ./gradlew :app:detekt locally"
-            exit 1
+
+          if [[ "$RUN_ANDROID" == "true" ]]; then
+            if [[ "${{ needs.schema-check.result }}" != "success" ]]; then
+              echo "::error::Schema check failed"
+              exit 1
+            fi
+            if [[ "${{ needs.android-lint.result }}" != "success" ]]; then
+              echo "::error::Android lint failed; check the uploaded lint report for details"
+              exit 1
+            fi
+            if [[ "${{ needs.static-analysis.result }}" != "success" ]]; then
+              echo "::error::Static analysis failed; run ./gradlew ktlintFormat and ./gradlew :app:detekt locally"
+              exit 1
+            fi
+            if [[ "${{ needs.release-build.result }}" != "success" ]]; then
+              echo "::error::The minified release build failed; check R8 and lintVitalRelease output"
+              exit 1
+            fi
+            if [[ "${{ needs.unit-test.result }}" != "success" ]]; then
+              echo "::error::Unit tests failed"
+              exit 1
+            fi
+            if [[ "${{ needs.screenshot-test.result }}" != "success" ]]; then
+              echo "::error::Screenshot tests failed; download the screenshot-test-results artifact for the side-by-side diffs"
+              exit 1
+            fi
+            if [[ "${{ needs.android-test.result }}" != "success" && "${{ needs.android-test.result }}" != "skipped" ]]; then
+              echo "::error::Instrumented tests failed"
+              exit 1
+            fi
           fi
-          if [[ "${{ needs.release-build.result }}" != "success" ]]; then
-            echo "::error::The minified release build failed; check R8 and lintVitalRelease output"
-            exit 1
+
+          if [[ "$RUN_BACKEND" == "true" ]]; then
+            if [[ "${{ needs.backend-check.result }}" != "success" ]]; then
+              echo "::error::Backend CI failed; run ./gradlew :backend:ktlintFormat :backend:detekt :backend:build :backend:koverVerify locally"
+              exit 1
+            fi
           fi
-          if [[ "${{ needs.unit-test.result }}" != "success" ]]; then
-            echo "::error::Unit tests failed"
-            exit 1
-          fi
-          if [[ "${{ needs.screenshot-test.result }}" != "success" ]]; then
-            echo "::error::Screenshot tests failed; download the screenshot-test-results artifact for the side-by-side diffs"
-            exit 1
-          fi
-          if [[ "${{ needs.android-test.result }}" != "success" && "${{ needs.android-test.result }}" != "skipped" ]]; then
-            echo "::error::Instrumented tests failed"
-            exit 1
-          fi
-          echo "All required checks passed"
+
+          echo "All required checks passed (run-android=$RUN_ANDROID, run-backend=$RUN_BACKEND)"
 
   release-please:
     name: 🏷️ Release
