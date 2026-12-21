@@ -46,11 +46,15 @@ class GetFocusStreakUseCase
                 val day = byDate[cursor]
                 when {
                     day != null && day.hasActivity -> streak++
+
                     day != null && day.isUnscheduled -> Unit
+
                     isToday -> Unit
+
                     // Read after activity, never before it: a day away that you worked anyway is
                     // credited by the first branch rather than quietly skipped by this one.
                     VacationPeriod.activeOn(vacationPeriods, cursor) != null -> Unit
+
                     else -> broken = true
                 }
                 isToday = false

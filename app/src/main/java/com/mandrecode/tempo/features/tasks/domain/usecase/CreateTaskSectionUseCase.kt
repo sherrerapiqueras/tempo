@@ -35,14 +35,21 @@ class CreateTaskSectionUseCase
         ): Result {
             val trimmedName = name.trim()
             return when (ValidationUtils.validateCategoryName(trimmedName)) {
-                ValidationResult.Empty -> Result.EmptyName
-                ValidationResult.TooLong -> Result.TooLong
-                else ->
+                ValidationResult.Empty -> {
+                    Result.EmptyName
+                }
+
+                ValidationResult.TooLong -> {
+                    Result.TooLong
+                }
+
+                else -> {
                     if (sectionRepository.getSectionsByCategory(categoryId).any { it.name.equals(trimmedName, true) }) {
                         Result.AlreadyExists(trimmedName)
                     } else {
                         Result.Success(sectionRepository.createSection(categoryId, trimmedName, afterSectionId))
                     }
+                }
             }
         }
     }

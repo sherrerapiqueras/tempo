@@ -44,14 +44,21 @@ class ToggleTaskCompletionUseCase
 
             val result =
                 when {
-                    task.periodicity != null && !task.isCompleted && task.parentTaskId == null ->
+                    task.periodicity != null && !task.isCompleted && task.parentTaskId == null -> {
                         completePeriodic(task, now)
-                    task.parentTaskId == null && task.isCompleted && task.nextInstanceId != null ->
+                    }
+
+                    task.parentTaskId == null && task.isCompleted && task.nextInstanceId != null -> {
                         detachPeriodicCompletion(task)
-                    task.parentTaskId == null ->
+                    }
+
+                    task.parentTaskId == null -> {
                         toggleNonPeriodicParent(task, now)
-                    else ->
+                    }
+
+                    else -> {
                         toggleSubtask(task, now)
+                    }
                 }
 
             // Recorded after the toggle so the recount sees the new completion state.

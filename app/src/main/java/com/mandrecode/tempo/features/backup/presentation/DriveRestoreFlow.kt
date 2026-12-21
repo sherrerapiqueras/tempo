@@ -154,8 +154,11 @@ class DriveRestoreFlow
         ) {
             val current = step
             when (event) {
-                is DriveRestoreEvent.ConsentFinished -> onConsentFinished(event, host)
-                DriveRestoreEvent.RestoreClicked ->
+                is DriveRestoreEvent.ConsentFinished -> {
+                    onConsentFinished(event, host)
+                }
+
+                DriveRestoreEvent.RestoreClicked -> {
                     if (current is DriveRestoreStep.Offer) {
                         host.scope.launch {
                             show(
@@ -168,19 +171,30 @@ class DriveRestoreFlow
                             )
                         }
                     }
-                is DriveRestoreEvent.ModeChosen ->
+                }
+
+                is DriveRestoreEvent.ModeChosen -> {
                     if (current is DriveRestoreStep.ChooseMode) {
                         show(DriveRestoreStep.EnterPassphrase(current.backup, event.mode), host)
                     }
-                is DriveRestoreEvent.PassphraseEntered ->
+                }
+
+                is DriveRestoreEvent.PassphraseEntered -> {
                     if (current is DriveRestoreStep.EnterPassphrase) {
                         restore(current, event.passphrase, host)
                     } else {
                         event.passphrase.fill('\u0000')
                     }
-                is DriveRestoreEvent.KeepBackingUpChosen -> keepBackingUp(event.keep, host)
+                }
+
+                is DriveRestoreEvent.KeepBackingUpChosen -> {
+                    keepBackingUp(event.keep, host)
+                }
+
                 // Closing mid-save could end the host (onboarding finishes when the flow closes) and cancel it.
-                DriveRestoreEvent.Dismissed -> if (!keeping) show(null, host)
+                DriveRestoreEvent.Dismissed -> {
+                    if (!keeping) show(null, host)
+                }
             }
         }
 
@@ -232,7 +246,9 @@ class DriveRestoreFlow
         ) {
             when (authorization.consentOutcome(event.data)) {
                 ConsentOutcome.GRANTED -> host.scope.launch { findBackups(host) }
+
                 ConsentOutcome.CANCELLED -> show(null, host)
+
                 // An account was picked but Google refused: a terminal answer, not silence.
                 ConsentOutcome.FAILED -> show(DriveRestoreStep.Failed(DriveRestoreFailure.Unavailable), host)
             }
@@ -242,9 +258,13 @@ class DriveRestoreFlow
             show(DriveRestoreStep.Searching, host)
             val next =
                 when (val result = listBackups()) {
-                    is ListDriveBackupsUseCase.Result.Found ->
+                    is ListDriveBackupsUseCase.Result.Found -> {
                         result.backups.firstOrNull()?.let { DriveRestoreStep.Offer(it) } ?: DriveRestoreStep.NoBackups
-                    is ListDriveBackupsUseCase.Result.Failed -> failure(result.failure)
+                    }
+
+                    is ListDriveBackupsUseCase.Result.Failed -> {
+                        failure(result.failure)
+                    }
                 }
             show(next, host)
         }
@@ -274,15 +294,28 @@ class DriveRestoreFlow
                             if (offer) restoredWith = passphrase.copyOf()
                             DriveRestoreStep.Restored(outcome.summary.totalImported, offerToKeepBackingUp = offer)
                         }
-                        RestoreOutcome.WrongPassphrase -> step.copy(previousAttemptWrong = true)
-                        RestoreOutcome.Corrupt -> DriveRestoreStep.Failed(DriveRestoreFailure.Corrupt)
-                        is RestoreOutcome.NewerVersion ->
+
+                        RestoreOutcome.WrongPassphrase -> {
+                            step.copy(previousAttemptWrong = true)
+                        }
+
+                        RestoreOutcome.Corrupt -> {
+                            DriveRestoreStep.Failed(DriveRestoreFailure.Corrupt)
+                        }
+
+                        is RestoreOutcome.NewerVersion -> {
                             DriveRestoreStep.Failed(
                                 DriveRestoreFailure.NewerVersion(outcome.fileVersion, outcome.maxSupported),
                             )
-                        RestoreOutcome.Invalid -> DriveRestoreStep.Failed(DriveRestoreFailure.Invalid)
-                        is RestoreOutcome.CloudFailed ->
+                        }
+
+                        RestoreOutcome.Invalid -> {
+                            DriveRestoreStep.Failed(DriveRestoreFailure.Invalid)
+                        }
+
+                        is RestoreOutcome.CloudFailed -> {
                             DriveRestoreStep.Failed(DriveRestoreFailure.Cloud(outcome.failure))
+                        }
                     }
                 passphrase.fill('\u0000')
                 show(next, host)

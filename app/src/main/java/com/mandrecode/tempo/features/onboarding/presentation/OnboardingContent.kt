@@ -139,16 +139,29 @@ private fun OnboardingPage(
             contentAlignment = Alignment.Center,
         ) {
             when (page) {
-                OnboardingContract.Page.WELCOME ->
+                OnboardingContract.Page.WELCOME -> {
                     OnboardingWelcomePage(
                         layout = layout,
                         showRestoreOffer = uiState.isDriveRestoreAvailable,
                         onRestoreClick = { onEvent(OnboardingContract.UiEvent.RestoreFromDriveClicked) },
                     )
-                OnboardingContract.Page.FOCUS -> FocusPage(layout = layout)
-                OnboardingContract.Page.TASKS -> TasksAndCategoriesPage(layout = layout)
-                OnboardingContract.Page.ROUTINES -> RoutinesAndRemindersPage(layout = layout)
-                else -> AppearancePage(uiState = uiState, layout = layout, onEvent = onEvent)
+                }
+
+                OnboardingContract.Page.FOCUS -> {
+                    FocusPage(layout = layout)
+                }
+
+                OnboardingContract.Page.TASKS -> {
+                    TasksAndCategoriesPage(layout = layout)
+                }
+
+                OnboardingContract.Page.ROUTINES -> {
+                    RoutinesAndRemindersPage(layout = layout)
+                }
+
+                else -> {
+                    AppearancePage(uiState = uiState, layout = layout, onEvent = onEvent)
+                }
             }
         }
     }

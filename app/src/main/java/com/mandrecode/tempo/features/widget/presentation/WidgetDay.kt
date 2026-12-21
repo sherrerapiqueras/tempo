@@ -50,7 +50,7 @@ data class WidgetDay(
 
         private fun FocusAgendaItem.toRow(isOverdue: Boolean): WidgetTaskRow =
             when (this) {
-                is FocusAgendaItem.TaskEntry ->
+                is FocusAgendaItem.TaskEntry -> {
                     WidgetTaskRow(
                         taskId = task.id,
                         title = task.title,
@@ -62,6 +62,7 @@ data class WidgetDay(
                         isCompleted = isCompleted,
                         priority = priority,
                     )
+                }
             }
     }
 }

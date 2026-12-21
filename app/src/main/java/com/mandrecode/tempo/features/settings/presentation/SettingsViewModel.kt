@@ -167,11 +167,13 @@ class SettingsViewModel
                     missedReminderScheduler.sync()
                 }
 
-                is SettingsContract.UiEvent.VacationModeToggled ->
+                is SettingsContract.UiEvent.VacationModeToggled -> {
                     vacationModeRepository.setPaused(today(), event.enabled)
+                }
 
-                is SettingsContract.UiEvent.VacationEndDateChanged ->
+                is SettingsContract.UiEvent.VacationEndDateChanged -> {
                     vacationModeRepository.setPlannedEnd(today(), event.endInclusive)
+                }
 
                 is SettingsContract.UiEvent.ExportClicked,
                 is SettingsContract.UiEvent.ExportPassphraseConfirmed,
@@ -182,9 +184,13 @@ class SettingsViewModel
                 is SettingsContract.UiEvent.ImportPassphraseEntered,
                 is SettingsContract.UiEvent.ImportModeChosen,
                 is SettingsContract.UiEvent.BackupDialogDismissed,
-                -> backupDelegate.onEvent(event, backupHost)
+                -> {
+                    backupDelegate.onEvent(event, backupHost)
+                }
 
-                is SettingsContract.UiEvent.DriveBackup -> driveBackupDelegate.onEvent(event, backupHost)
+                is SettingsContract.UiEvent.DriveBackup -> {
+                    driveBackupDelegate.onEvent(event, backupHost)
+                }
             }
         }
 

@@ -79,15 +79,28 @@ internal fun SettingsGroupScope.driveBackupEntry(
 @Composable
 private fun SettingsContract.DriveBackupUiState.summary(): String =
     when {
-        !enabled -> stringResource(R.string.drive_backup_turn_on_description)
-        running -> stringResource(R.string.drive_backup_running)
-        failure != null -> stringResource(R.string.drive_backup_entry_attention)
-        lastSuccessAt != null ->
+        !enabled -> {
+            stringResource(R.string.drive_backup_turn_on_description)
+        }
+
+        running -> {
+            stringResource(R.string.drive_backup_running)
+        }
+
+        failure != null -> {
+            stringResource(R.string.drive_backup_entry_attention)
+        }
+
+        lastSuccessAt != null -> {
             stringResource(
                 R.string.drive_backup_entry_last_backup,
                 relativeTime(lastSuccessAt, midSentence = true),
             )
-        else -> stringResource(R.string.drive_backup_entry_pending)
+        }
+
+        else -> {
+            stringResource(R.string.drive_backup_entry_pending)
+        }
     }
 
 /**

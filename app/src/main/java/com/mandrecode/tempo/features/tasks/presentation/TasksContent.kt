@@ -662,25 +662,31 @@ internal fun resolveGroupLabel(key: CompletedGroupKey?): String? {
     val yesterday = today.minus(1, DateTimeUnit.DAY)
 
     return when (key) {
-        is CompletedGroupKey.ByDate ->
+        is CompletedGroupKey.ByDate -> {
             when (key.date) {
                 today -> stringResource(R.string.completed_today)
                 yesterday -> stringResource(R.string.completed_yesterday)
                 null -> stringResource(R.string.completed_older)
                 else -> DateTimeFormatter.formatDate(key.date)
             }
+        }
 
-        is CompletedGroupKey.ByPriority ->
+        is CompletedGroupKey.ByPriority -> {
             when (key.priority) {
                 Priority.HIGH -> stringResource(R.string.priority_high)
                 Priority.MEDIUM -> stringResource(R.string.priority_medium)
                 Priority.LOW -> stringResource(R.string.priority_low)
                 null -> stringResource(R.string.priority_none)
             }
+        }
 
-        CompletedGroupKey.ByTitle -> stringResource(R.string.completed_alphabetical)
+        CompletedGroupKey.ByTitle -> {
+            stringResource(R.string.completed_alphabetical)
+        }
 
-        CompletedGroupKey.Flat, null -> null
+        CompletedGroupKey.Flat, null -> {
+            null
+        }
     }
 }
 
@@ -690,27 +696,37 @@ private fun sortedActiveEntries(
 ): List<Map.Entry<ActiveGroupKey, ImmutableList<Task>>> {
     val entries = groups.entries.toList()
     return when (sortOption) {
-        SortOption.BY_DATE ->
+        SortOption.BY_DATE -> {
             entries.sortedWith(
                 compareBy<Map.Entry<ActiveGroupKey, ImmutableList<Task>>> { entry ->
                     when (val key = entry.key) {
-                        ActiveGroupKey.Overdue -> ACTIVE_GROUP_OVERDUE_RANK
-                        is ActiveGroupKey.ByDate ->
+                        ActiveGroupKey.Overdue -> {
+                            ACTIVE_GROUP_OVERDUE_RANK
+                        }
+
+                        is ActiveGroupKey.ByDate -> {
                             if (key.date != null) {
                                 ACTIVE_GROUP_DATED_RANK
                             } else {
                                 ACTIVE_GROUP_NO_DATE_RANK
                             }
+                        }
 
-                        else -> ACTIVE_GROUP_FALLBACK_RANK
+                        else -> {
+                            ACTIVE_GROUP_FALLBACK_RANK
+                        }
                     }
                 }.thenBy { (it.key as? ActiveGroupKey.ByDate)?.date },
             )
+        }
 
-        SortOption.BY_PRIORITY ->
+        SortOption.BY_PRIORITY -> {
             entries.sortedBy { (it.key as? ActiveGroupKey.ByPriority)?.priority?.sortOrder ?: Int.MAX_VALUE }
+        }
 
-        else -> entries
+        else -> {
+            entries
+        }
     }
 }
 
@@ -720,26 +736,33 @@ internal fun sortedCompletedEntries(
 ): List<Map.Entry<CompletedGroupKey, ImmutableList<Task>>> {
     val entries = groups.entries.toList()
     return when (sortOption) {
-        SortOption.BY_DATE ->
+        SortOption.BY_DATE -> {
             entries.sortedWith(
                 compareBy<Map.Entry<CompletedGroupKey, ImmutableList<Task>>> { entry ->
                     when (val key = entry.key) {
-                        is CompletedGroupKey.ByDate ->
+                        is CompletedGroupKey.ByDate -> {
                             if (key.date == null) {
                                 COMPLETED_GROUP_NO_DATE_RANK
                             } else {
                                 COMPLETED_GROUP_DATED_RANK
                             }
+                        }
 
-                        else -> COMPLETED_GROUP_FALLBACK_RANK
+                        else -> {
+                            COMPLETED_GROUP_FALLBACK_RANK
+                        }
                     }
                 }.thenByDescending { (it.key as? CompletedGroupKey.ByDate)?.date },
             )
+        }
 
-        SortOption.BY_PRIORITY ->
+        SortOption.BY_PRIORITY -> {
             entries.sortedBy { (it.key as? CompletedGroupKey.ByPriority)?.priority?.sortOrder ?: Int.MAX_VALUE }
+        }
 
-        else -> entries
+        else -> {
+            entries
+        }
     }
 }
 
@@ -787,25 +810,31 @@ private fun resolveActiveGroupLabel(key: ActiveGroupKey?): String? {
     val tomorrow = today.plus(1, DateTimeUnit.DAY)
 
     return when (key) {
-        ActiveGroupKey.Overdue -> stringResource(R.string.active_overdue)
+        ActiveGroupKey.Overdue -> {
+            stringResource(R.string.active_overdue)
+        }
 
-        is ActiveGroupKey.ByDate ->
+        is ActiveGroupKey.ByDate -> {
             when (key.date) {
                 null -> stringResource(R.string.active_no_date)
                 today -> stringResource(R.string.completed_today)
                 tomorrow -> stringResource(R.string.tomorrow)
                 else -> DateTimeFormatter.formatDate(key.date)
             }
+        }
 
-        is ActiveGroupKey.ByPriority ->
+        is ActiveGroupKey.ByPriority -> {
             when (key.priority) {
                 Priority.HIGH -> stringResource(R.string.priority_high)
                 Priority.MEDIUM -> stringResource(R.string.priority_medium)
                 Priority.LOW -> stringResource(R.string.priority_low)
                 null -> stringResource(R.string.priority_none)
             }
+        }
 
-        ActiveGroupKey.ByTitle, ActiveGroupKey.Flat, null -> null
+        ActiveGroupKey.ByTitle, ActiveGroupKey.Flat, null -> {
+            null
+        }
     }
 }
 

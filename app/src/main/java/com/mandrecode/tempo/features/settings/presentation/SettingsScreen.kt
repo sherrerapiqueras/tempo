@@ -58,6 +58,7 @@ import com.mandrecode.tempo.core.ui.navigation.isFloatingNavigationRailLayout
 import com.mandrecode.tempo.core.ui.theme.settingsTopBarTitleCollapsed
 import com.mandrecode.tempo.core.ui.theme.settingsTopBarTitleExpanded
 import com.mandrecode.tempo.features.backup.presentation.DriveRestoreEvent
+import com.mandrecode.tempo.features.settings.presentation.SettingsContract.UiEffect
 
 @Composable
 fun SettingsScreen(
@@ -96,24 +97,13 @@ fun SettingsScreen(
     LaunchedEffect(viewModel) {
         viewModel.uiEffect.collect { effect ->
             when (effect) {
-                is SettingsContract.UiEffect.LaunchDriveConsent -> driveConsent.forBackup(effect.intent)
-
-                is SettingsContract.UiEffect.LaunchDriveRestoreConsent -> driveConsent.forRestore(effect.intent)
-
-                SettingsContract.UiEffect.RequestNotificationPermission -> requestNotificationPermission()
-
-                is SettingsContract.UiEffect.OpenGoogleStorage ->
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, GOOGLE_STORAGE_URL.toUri()))
-                    }
-
-                is SettingsContract.UiEffect.LaunchExportPicker ->
-                    exportLauncher.launch(effect.suggestedFileName)
-
-                is SettingsContract.UiEffect.LaunchImportPicker ->
-                    importLauncher.launch(arrayOf("application/json"))
-
-                is SettingsContract.UiEffect.ShowMessage -> showMessage(context, effect)
+                is UiEffect.LaunchDriveConsent -> driveConsent.forBackup(effect.intent)
+                is UiEffect.LaunchDriveRestoreConsent -> driveConsent.forRestore(effect.intent)
+                UiEffect.RequestNotificationPermission -> requestNotificationPermission()
+                is UiEffect.OpenGoogleStorage -> openGoogleStorage(context)
+                is UiEffect.LaunchExportPicker -> exportLauncher.launch(effect.suggestedFileName)
+                is UiEffect.LaunchImportPicker -> importLauncher.launch(arrayOf("application/json"))
+                is UiEffect.ShowMessage -> showMessage(context, effect)
             }
         }
     }
@@ -180,7 +170,7 @@ internal fun SettingsScaffold(
     ) { shown ->
         pageStates.SaveableStateProvider(shown) {
             when (shown) {
-                SettingsPage.MAIN ->
+                SettingsPage.MAIN -> {
                     SettingsPageScaffold(
                         title = stringResource(R.string.settings),
                         showBackButton = showBackButton,
@@ -195,7 +185,9 @@ internal fun SettingsScaffold(
                             modifier = Modifier.padding(padding),
                         )
                     }
-                SettingsPage.DRIVE_BACKUP ->
+                }
+
+                SettingsPage.DRIVE_BACKUP -> {
                     SettingsPageScaffold(
                         title = stringResource(R.string.drive_backup_title),
                         // An inner page always needs a way back, whatever the main page shows.
@@ -209,6 +201,7 @@ internal fun SettingsScaffold(
                             modifier = Modifier.padding(padding),
                         )
                     }
+                }
             }
         }
     }
@@ -350,6 +343,12 @@ private fun rememberDriveConsentLaunchers(onEvent: (SettingsContract.UiEvent) ->
         forBackup = { backup.launch(IntentSenderRequest.Builder(it).build()) },
         forRestore = { restore.launch(IntentSenderRequest.Builder(it).build()) },
     )
+}
+
+private fun openGoogleStorage(context: Context) {
+    runCatching {
+        context.startActivity(Intent(Intent.ACTION_VIEW, GOOGLE_STORAGE_URL.toUri()))
+    }
 }
 
 private fun showMessage(

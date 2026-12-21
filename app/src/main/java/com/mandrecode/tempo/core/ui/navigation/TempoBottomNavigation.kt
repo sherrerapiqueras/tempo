@@ -129,29 +129,32 @@ fun TempoBottomNavigation(
         shadowElevation = 0.dp,
     ) {
         when {
-            isExpandedRail ->
+            isExpandedRail -> {
                 ExpandedRailPill(
                     items = visibleNavigationItems,
                     currentRoute = currentRoute,
                     onItemClick = onItemClick,
                     sessionSlot = sessionSlot,
                 )
+            }
 
-            isRailLayout ->
+            isRailLayout -> {
                 CompactRailPill(
                     items = visibleNavigationItems,
                     currentRoute = currentRoute,
                     onItemClick = onItemClick,
                     sessionSlot = sessionSlot,
                 )
+            }
 
-            else ->
+            else -> {
                 BottomBarPill(
                     items = visibleNavigationItems,
                     currentRoute = currentRoute,
                     onItemClick = onItemClick,
                     sessionSlot = sessionSlot,
                 )
+            }
         }
     }
 }

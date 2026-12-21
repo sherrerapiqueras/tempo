@@ -106,7 +106,7 @@ class FocusViewModel
 
         fun onEvent(event: FocusContract.UiEvent) {
             when (event) {
-                is FocusContract.UiEvent.ToggleTaskCompletion ->
+                is FocusContract.UiEvent.ToggleTaskCompletion -> {
                     viewModelScope.launch {
                         refreshDayIfStale()
                         toggleTaskCompletion(event.task)
@@ -117,38 +117,46 @@ class FocusViewModel
                             finishSession()
                         }
                     }
+                }
 
-                is FocusContract.UiEvent.ToggleSubtasksExpanded ->
+                is FocusContract.UiEvent.ToggleSubtasksExpanded -> {
                     mutableUiState.update {
                         it.copy(expandedTaskIds = it.expandedTaskIds.toggling(event.taskId))
                     }
+                }
 
-                else -> onPlanSheetEvent(event)
+                else -> {
+                    onPlanSheetEvent(event)
+                }
             }
         }
 
         /** Which sheet or dialog is open — state changes only, no work behind them. */
         internal fun onEditorEvent(event: FocusContract.UiEvent) {
             when (event) {
-                is FocusContract.UiEvent.EditTask ->
+                is FocusContract.UiEvent.EditTask -> {
                     mutableUiState.update {
                         it.copy(
                             taskEditor = FocusContract.TaskEditorTarget.Existing(event.task),
                         )
                     }
+                }
 
-                is FocusContract.UiEvent.AddSubtask ->
+                is FocusContract.UiEvent.AddSubtask -> {
                     mutableUiState.update {
                         it.copy(
                             taskEditor = FocusContract.TaskEditorTarget.NewSubtask(event.parentTaskId),
                         )
                     }
+                }
 
-                FocusContract.UiEvent.DismissEditor ->
+                FocusContract.UiEvent.DismissEditor -> {
                     mutableUiState.update { it.copy(taskEditor = null) }
+                }
 
-                FocusContract.UiEvent.DismissPendingStart ->
+                FocusContract.UiEvent.DismissPendingStart -> {
                     mutableUiState.update { it.copy(pendingStart = null) }
+                }
 
                 FocusContract.UiEvent.ConfirmPendingStart -> {
                     val pending = mutableUiState.value.pendingStart ?: return
@@ -161,7 +169,9 @@ class FocusViewModel
                     }
                 }
 
-                else -> onSessionEditorEvent(event)
+                else -> {
+                    onSessionEditorEvent(event)
+                }
             }
         }
 
@@ -171,16 +181,29 @@ class FocusViewModel
          */
         internal fun onSessionEvent(event: FocusContract.UiEvent) {
             when (event) {
-                is FocusContract.UiEvent.StartSession -> startSessionOn(event)
+                is FocusContract.UiEvent.StartSession -> {
+                    startSessionOn(event)
+                }
 
-                FocusContract.UiEvent.BackToWork -> backToWork()
+                FocusContract.UiEvent.BackToWork -> {
+                    backToWork()
+                }
 
-                FocusContract.UiEvent.PauseSession -> focusSessionUseCases.pause()
-                FocusContract.UiEvent.ResumeSession -> focusSessionUseCases.resume()
-                FocusContract.UiEvent.StopSession -> viewModelScope.launch { finishSession() }
+                FocusContract.UiEvent.PauseSession -> {
+                    focusSessionUseCases.pause()
+                }
 
-                FocusContract.UiEvent.CompleteSessionTask ->
+                FocusContract.UiEvent.ResumeSession -> {
+                    focusSessionUseCases.resume()
+                }
+
+                FocusContract.UiEvent.StopSession -> {
+                    viewModelScope.launch { finishSession() }
+                }
+
+                FocusContract.UiEvent.CompleteSessionTask -> {
                     viewModelScope.launch { completeSessionTask() }
+                }
 
                 FocusContract.UiEvent.OpenSessionScreen -> {
                     // Reaching for the running session is asking for it by name, so a preview left
@@ -196,10 +219,13 @@ class FocusViewModel
                     sendEffect(FocusContract.UiEffect.OpenSessionScreen)
                 }
 
-                FocusContract.UiEvent.ClearSessionPreview ->
+                FocusContract.UiEvent.ClearSessionPreview -> {
                     focusSessionRepository.setPreviewTaskId(null)
+                }
 
-                else -> onCompletionSheetEvent(event)
+                else -> {
+                    onCompletionSheetEvent(event)
+                }
             }
         }
 
@@ -208,7 +234,7 @@ class FocusViewModel
             val finished = mutableUiState.value.finishedSession
             val last = mutableUiState.value.lastSession
             when (event) {
-                FocusContract.UiEvent.StartAnotherSession ->
+                FocusContract.UiEvent.StartAnotherSession -> {
                     viewModelScope.launch {
                         mutableUiState.update { it.copy(finishedSession = null) }
                         if (finished != null && last != null) {
@@ -216,8 +242,9 @@ class FocusViewModel
                             sendEffect(FocusContract.UiEffect.OpenSessionScreen)
                         }
                     }
+                }
 
-                FocusContract.UiEvent.TakeBreak ->
+                FocusContract.UiEvent.TakeBreak -> {
                     viewModelScope.launch {
                         mutableUiState.update { it.copy(finishedSession = null) }
                         if (finished != null && last != null) {
@@ -240,10 +267,13 @@ class FocusViewModel
                             )
                         }
                     }
+                }
 
-                FocusContract.UiEvent.DismissFinishedSession ->
+                FocusContract.UiEvent.DismissFinishedSession -> {
                     mutableUiState.update { it.copy(finishedSession = null) }
-                else -> Unit
+                }
+
+                else -> {}
             }
         }
 

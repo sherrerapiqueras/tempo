@@ -12,6 +12,7 @@ internal fun OnboardingContract.UiState.toSettingsUiState(): SettingsContract.Ui
 internal fun SettingsContract.UiEvent.toOnboardingEvent(): OnboardingContract.UiEvent? =
     when (this) {
         is SettingsContract.UiEvent.ThemeModeSelected -> OnboardingContract.UiEvent.ThemeModeSelected(mode)
+
         is SettingsContract.UiEvent.TempoColorsToggled -> OnboardingContract.UiEvent.UseTempoColorsToggled(enabled)
 
         is SettingsContract.UiEvent.FocusSessionLengthChanged,

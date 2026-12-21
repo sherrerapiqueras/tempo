@@ -50,15 +50,26 @@ internal fun listKeySection(
     list: SectionedTaskList,
 ): SectionKey =
     when {
-        key is Long && list.unsectioned.any { it.id == key } -> SectionKey.Of(null)
-        key is Long ->
+        key is Long && list.unsectioned.any { it.id == key } -> {
+            SectionKey.Of(null)
+        }
+
+        key is Long -> {
             list.sections.firstOrNull { ui -> ui.tasks.any { it.id == key } }?.let { SectionKey.Of(it.section.id) }
                 ?: SectionKey.Unknown
-        key is String && key.startsWith(SECTION_HEADER_KEY_PREFIX) ->
+        }
+
+        key is String && key.startsWith(SECTION_HEADER_KEY_PREFIX) -> {
             SectionKey.Of(key.removePrefix(SECTION_HEADER_KEY_PREFIX).toLongOrNull())
-        key is String && key.startsWith(SECTION_EMPTY_KEY_PREFIX) ->
+        }
+
+        key is String && key.startsWith(SECTION_EMPTY_KEY_PREFIX) -> {
             SectionKey.Of(key.removePrefix(SECTION_EMPTY_KEY_PREFIX).toLongOrNull())
-        else -> SectionKey.Unknown
+        }
+
+        else -> {
+            SectionKey.Unknown
+        }
     }
 
 /**
@@ -89,7 +100,11 @@ internal fun sectionDropEvent(
     sectionTasks: List<Task>,
 ): TasksContract.UiEvent =
     when (action) {
-        is SectionDropAction.Reorder ->
+        is SectionDropAction.Reorder -> {
             TasksContract.UiEvent.ReorderTasks(action.fromIndex, action.toIndex, sectionTasks)
-        is SectionDropAction.Move -> TasksContract.UiEvent.MoveTaskToSection(task.id, action.sectionId, action.index)
+        }
+
+        is SectionDropAction.Move -> {
+            TasksContract.UiEvent.MoveTaskToSection(task.id, action.sectionId, action.index)
+        }
     }

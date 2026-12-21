@@ -91,7 +91,7 @@ fun TasksScreen(
                 currentOnConsumePendingNotificationAction()
             }
 
-            else -> Unit
+            else -> {}
         }
     }
 

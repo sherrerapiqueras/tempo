@@ -352,7 +352,7 @@ private fun AgendaRow(
     modifier: Modifier = Modifier,
 ) {
     when (entry) {
-        is FocusAgendaItem.TaskEntry ->
+        is FocusAgendaItem.TaskEntry -> {
             TaskItem(
                 modifier = modifier,
                 task = entry.task,
@@ -368,6 +368,7 @@ private fun AgendaRow(
                 },
                 onAddSubtask = { onEvent(FocusContract.UiEvent.AddSubtask(it)) },
             )
+        }
     }
 }
 

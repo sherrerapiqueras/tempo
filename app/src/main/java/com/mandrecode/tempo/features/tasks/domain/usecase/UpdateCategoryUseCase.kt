@@ -26,9 +26,16 @@ class UpdateCategoryUseCase
         suspend operator fun invoke(category: Category): Result {
             val trimmedName = category.name.trim()
             when (ValidationUtils.validateCategoryName(trimmedName)) {
-                ValidationResult.Empty -> return Result.EmptyName
-                ValidationResult.TooLong -> return Result.TooLong
+                ValidationResult.Empty -> {
+                    return Result.EmptyName
+                }
+
+                ValidationResult.TooLong -> {
+                    return Result.TooLong
+                }
+
                 ValidationResult.Valid -> {}
+
                 else -> {}
             }
             categoryRepository.getCategoryByName(trimmedName)?.let { existing ->

@@ -94,24 +94,56 @@ class SettingsDriveBackupDelegate
             host: SettingsBackupDelegate.Host,
         ) {
             when (event) {
-                Event.TurnOnClicked -> requestConsent(ConsentPurpose.TURN_ON, host)
-                Event.ReconnectClicked -> requestConsent(ConsentPurpose.RECONNECT, host)
-                is Event.ConsentFinished -> onConsentFinished(event, host)
-                is Event.PassphraseConfirmed -> confirmPassphrase(event, host)
-                is Event.FrequencySelected, is Event.WifiOnlyToggled ->
+                Event.TurnOnClicked -> {
+                    requestConsent(ConsentPurpose.TURN_ON, host)
+                }
+
+                Event.ReconnectClicked -> {
+                    requestConsent(ConsentPurpose.RECONNECT, host)
+                }
+
+                is Event.ConsentFinished -> {
+                    onConsentFinished(event, host)
+                }
+
+                is Event.PassphraseConfirmed -> {
+                    confirmPassphrase(event, host)
+                }
+
+                is Event.FrequencySelected, is Event.WifiOnlyToggled -> {
                     onScheduleEvent(event)
+                }
+
                 // The page's own progress says it started; no message on top.
-                Event.BackUpNowClicked -> backUpNow()
-                Event.ChangePassphraseClicked -> showDialog(Dialog.SetPassphrase(isChange = true), host)
-                Event.TurnOffClicked -> showDialog(Dialog.ConfirmTurnOff, host)
+                Event.BackUpNowClicked -> {
+                    backUpNow()
+                }
+
+                Event.ChangePassphraseClicked -> {
+                    showDialog(Dialog.SetPassphrase(isChange = true), host)
+                }
+
+                Event.TurnOffClicked -> {
+                    showDialog(Dialog.ConfirmTurnOff, host)
+                }
+
                 Event.TurnOffConfirmed -> {
                     showDialog(null, host)
                     // Off the main thread: forgetting the passphrase deletes a Keystore key and commits to disk.
                     host.scope.launch { passphraseWork.withLock { withContext(ioDispatcher) { disable() } } }
                 }
-                Event.DialogDismissed -> showDialog(null, host)
-                Event.RestoreClicked, is Event.Restore -> onRestoreEvent(event, host)
-                Event.ManageStorageClicked -> host.sendEffect(SettingsContract.UiEffect.OpenGoogleStorage)
+
+                Event.DialogDismissed -> {
+                    showDialog(null, host)
+                }
+
+                Event.RestoreClicked, is Event.Restore -> {
+                    onRestoreEvent(event, host)
+                }
+
+                Event.ManageStorageClicked -> {
+                    host.sendEffect(SettingsContract.UiEffect.OpenGoogleStorage)
+                }
             }
         }
 
@@ -169,8 +201,14 @@ class SettingsDriveBackupDelegate
             host: SettingsBackupDelegate.Host,
         ) {
             when (authorization.consentOutcome(event.data)) {
-                ConsentOutcome.GRANTED -> onConsentGranted(host)
-                ConsentOutcome.CANCELLED -> pendingConsent = null
+                ConsentOutcome.GRANTED -> {
+                    onConsentGranted(host)
+                }
+
+                ConsentOutcome.CANCELLED -> {
+                    pendingConsent = null
+                }
+
                 // An account was picked but Google refused (for instance, no OAuth client for this
                 // build): say so, rather than returning to Settings as if nothing had been asked.
                 ConsentOutcome.FAILED -> {
@@ -182,13 +220,17 @@ class SettingsDriveBackupDelegate
 
         private fun onConsentGranted(host: SettingsBackupDelegate.Host) {
             when (pendingConsent) {
-                ConsentPurpose.TURN_ON -> showDialog(Dialog.SetPassphrase(isChange = false), host)
+                ConsentPurpose.TURN_ON -> {
+                    showDialog(Dialog.SetPassphrase(isChange = false), host)
+                }
+
                 ConsentPurpose.RECONNECT -> {
                     // Access is back: the lost-access failure is fixed, whatever the next backup says.
                     preferences.clearFailure()
                     backUpNow()
                 }
-                null -> Unit
+
+                null -> {}
             }
             pendingConsent = null
         }
@@ -218,14 +260,18 @@ class SettingsDriveBackupDelegate
                         }
                     }
                 when (check) {
-                    PassphraseCheck.OK -> showDialog(null, host)
+                    PassphraseCheck.OK -> {
+                        showDialog(null, host)
+                    }
+
                     null -> {
                         showDialog(null, host)
                         host.sendEffect(
                             SettingsContract.UiEffect.ShowMessage(R.string.drive_backup_passphrase_store_failed),
                         )
                     }
-                    else -> Unit
+
+                    else -> {}
                 }
             }
         }

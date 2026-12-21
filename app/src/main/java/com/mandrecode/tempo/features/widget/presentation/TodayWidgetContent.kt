@@ -61,14 +61,21 @@ import com.mandrecode.tempo.infrastructure.reminders.receivers.TaskReminderRecei
 internal fun TodayWidgetContent(day: WidgetDay) {
     val size = LocalSize.current
     when {
-        size.width < TinyThreshold -> QuickAddTile()
-        size.height < TinyThreshold -> TodayStrip(day)
-        else ->
+        size.width < TinyThreshold -> {
+            QuickAddTile()
+        }
+
+        size.height < TinyThreshold -> {
+            TodayStrip(day)
+        }
+
+        else -> {
             Column(modifier = widgetContainer().padding(WidgetPadding)) {
                 if (size.height < CompactHeightThreshold) CompactHeader(day) else FullHeader(day)
                 Spacer(GlanceModifier.height(HeaderGap))
                 if (day.isEmpty) EmptyDay() else TaskGroup(day)
             }
+        }
     }
 }
 
