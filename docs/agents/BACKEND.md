@@ -373,21 +373,24 @@ Tempo uses a **three-track versioning model** so backend deployments never coupl
 releases:
 
 1. **Android app (`:app`)** — Automated SemVer managed by `release-please` (`version.txt`,
-   `CHANGELOG.md`). `release-please-config.json` sets `"exclude-paths"` (`backend`, `docker`,
-   `.dockerignore`, `.github/workflows/deploy-backend.yml`, `docker-compose.yml`, `docs`,
-   `gradle/libs.versions.toml`, `openspec`, `api`, `release-please-config.json`, `scripts/ci`) so
-   backend commits never bump `version.txt` or appear in `CHANGELOG.md`.
+   `CHANGELOG.md`). `release-please-config.json` scopes the release package to `packages["app"]`
+   (with `"changelog-path": "/CHANGELOG.md"`, `"version-file": "/version.txt"`, and
+   `"include-component-in-tag": false`, paired with `.release-please-manifest.json` `"app"`) so
+   **only** commits touching `app/` can bump `version.txt` or appear in `CHANGELOG.md`. (Note:
+   `release-please`'s `exclude-paths` under `packages["."]` only matches directory prefixes via
+   `file.indexOf(path + "/") === 0` and cannot exclude individual files or root-level files such as
+   `docker-compose.yml`, `.dockerignore`, `gradle/libs.versions.toml`, or
+   `.github/workflows/deploy-backend.yml`.)
 2. **Backend service (`:backend`)** — Unversioned continuously deployed service identified by git
    commit SHA and OCI container digest.
 3. **OpenAPI contract (`#31`)** — Manually maintained `info.version` in spec PRs alongside the
    `/v1` URL prefix.
 
-**Commit & shared-path convention:** `gradle/libs.versions.toml`, `docker`, `scripts/ci`, and
-`release-please-config.json` are excluded from `release-please` so backend infrastructure and
-dependency-catalog updates cannot trigger spurious Android app releases (while Android changes under
-`app/` continue to trigger releases normally). Backend infrastructure tasks should still prefer
-`chore(#ID):` commits (hidden from `CHANGELOG.md`), and keep Android-facing changes separate from
-backend PRs.
+**Commit & isolation convention:** Because `release-please` tracks only `app/`, backend commits
+touching `backend/`, `docker/`, `docker-compose.yml`, `.dockerignore`, `gradle/libs.versions.toml`,
+`.github/workflows/deploy-backend.yml`, `scripts/ci/`, `docs/`, `openspec/`, or `api/` can never
+trigger an Android app release. Backend infrastructure tasks should still prefer `chore(#ID):`
+commits, and keep Android-facing (`app/`) changes separate from backend PRs.
 
 ## Container Image, Pre-Deploy Migrations & Deployment (#288)
 

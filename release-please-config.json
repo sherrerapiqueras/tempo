@@ -1,28 +1,13 @@
 {
   "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
   "packages": {
-    ".": {
+    "app": {
       "release-type": "simple",
       "bump-minor-pre-major": true,
       "bump-patch-for-minor-pre-major": true,
-      "changelog-path": "CHANGELOG.md",
+      "changelog-path": "/CHANGELOG.md",
+      "version-file": "/version.txt",
       "include-component-in-tag": false,
-      "exclude-paths": [
-        "backend",
-        "docker",
-        ".dockerignore",
-        ".github/workflows/deploy-backend.yml",
-        "docker-compose.yml",
-        "docs",
-        "gradle/libs.versions.toml",
-        "openspec",
-        "api",
-        "release-please-config.json",
-        "scripts/ci"
-      ],
-      "extra-files": [
-        "version.txt"
-      ],
       "changelog-sections": [
         { "type": "feat", "section": "Features" },
         { "type": "fix", "section": "Bug Fixes" },
