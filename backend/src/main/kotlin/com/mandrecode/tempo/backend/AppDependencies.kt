@@ -1,9 +1,15 @@
 package com.mandrecode.tempo.backend
 
 import com.mandrecode.tempo.backend.core.config.AppConfig
+import com.mandrecode.tempo.backend.core.db.DatabaseClient
 import com.mandrecode.tempo.backend.core.db.DatabaseHealthCheck
+import com.mandrecode.tempo.backend.core.http.AccountRateLimiters
 import com.mandrecode.tempo.backend.core.observability.BackendMetrics
 import com.mandrecode.tempo.backend.core.observability.StructuredLogBackendMetrics
+import com.mandrecode.tempo.backend.features.accounts.auth.AccountAuthService
+import com.mandrecode.tempo.backend.features.accounts.auth.TokenService
+import com.mandrecode.tempo.backend.features.accounts.data.repository.PostgresAccountRepository
+import com.mandrecode.tempo.backend.features.accounts.data.repository.PostgresDeviceRepository
 import com.mandrecode.tempo.backend.features.health.ReadinessCheck
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
@@ -20,6 +26,9 @@ data class AppDependencies(
     val json: Json,
     val readinessCheck: ReadinessCheck,
     val metrics: BackendMetrics = StructuredLogBackendMetrics(),
+    val tokenService: TokenService = TokenService.fromConfig(config),
+    val rateLimiters: AccountRateLimiters = AccountRateLimiters.defaults(),
+    val accountAuthService: AccountAuthService? = null,
 ) {
     companion object {
         @OptIn(ExperimentalSerializationApi::class)
@@ -34,12 +43,18 @@ data class AppDependencies(
             config: AppConfig = AppConfig.localDefaults(),
             readinessCheck: ReadinessCheck = ReadinessCheck { true },
             metrics: BackendMetrics = StructuredLogBackendMetrics(),
+            tokenService: TokenService = TokenService.fromConfig(config),
+            rateLimiters: AccountRateLimiters = AccountRateLimiters.defaults(),
+            accountAuthService: AccountAuthService? = null,
         ): AppDependencies =
             AppDependencies(
                 config = config,
                 json = defaultJson(),
                 readinessCheck = readinessCheck,
                 metrics = metrics,
+                tokenService = tokenService,
+                rateLimiters = rateLimiters,
+                accountAuthService = accountAuthService,
             )
 
         fun withDatabase(
@@ -52,5 +67,29 @@ data class AppDependencies(
                 readinessCheck = ReadinessCheck(databaseHealthCheck::isReady),
                 metrics = metrics,
             )
+
+        fun withDatabase(
+            config: AppConfig,
+            databaseClient: DatabaseClient,
+            databaseHealthCheck: DatabaseHealthCheck,
+            metrics: BackendMetrics = StructuredLogBackendMetrics(),
+            rateLimiters: AccountRateLimiters = AccountRateLimiters.defaults(),
+        ): AppDependencies {
+            val tokenService = TokenService.fromConfig(config)
+            val accountAuthService =
+                AccountAuthService(
+                    accountRepository = PostgresAccountRepository(databaseClient),
+                    deviceRepository = PostgresDeviceRepository(databaseClient),
+                    tokenService = tokenService,
+                )
+            return default(
+                config = config,
+                readinessCheck = ReadinessCheck(databaseHealthCheck::isReady),
+                metrics = metrics,
+                tokenService = tokenService,
+                rateLimiters = rateLimiters,
+                accountAuthService = accountAuthService,
+            )
+        }
     }
 }

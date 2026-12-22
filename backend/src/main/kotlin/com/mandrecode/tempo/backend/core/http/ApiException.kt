@@ -36,6 +36,22 @@ class NotFoundException(
         detail = detail,
     )
 
+class UnauthorizedException(
+    detail: String = "Authentication is required.",
+) : ApiException(
+        errorCode = ErrorCode.UNAUTHORIZED,
+        detail = detail,
+    )
+
+class RateLimitedException(
+    val retryAfterSeconds: Long,
+    detail: String = "Too many requests. Please try again later.",
+) : ApiException(
+        errorCode = ErrorCode.RATE_LIMITED,
+        detail = detail,
+        retryable = true,
+    )
+
 class ServiceUnavailableException(
     detail: String = "The service is temporarily unavailable.",
     cause: Throwable? = null,

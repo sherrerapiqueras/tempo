@@ -6,6 +6,34 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 
 /**
+ * Parameters for an atomic, RLS-scoped refresh-token rotation check and update.
+ */
+data class RefreshRotationCommand(
+    val accountId: UUID,
+    val deviceId: UUID,
+    val newRefreshTokenHash: String,
+    val graceWindowExpiresAt: Instant,
+    val now: Instant = Clock.System.now(),
+    val matchesPresentedHash: (storedHash: String) -> Boolean,
+)
+
+/**
+ * Outcome of an atomic [DeviceRepository.rotateRefreshToken] attempt.
+ */
+sealed interface RefreshRotationResult {
+    data class Rotated(
+        val device: Device,
+    ) : RefreshRotationResult
+
+    /**
+     * Previous token hash was replayed after its grace window elapsed; the device row was deleted.
+     */
+    data object ReusedRevoked : RefreshRotationResult
+
+    data object NotFoundOrMismatch : RefreshRotationResult
+}
+
+/**
  * Persistence contract for tenant-scoped client devices.
  */
 interface DeviceRepository {
@@ -29,6 +57,8 @@ interface DeviceRepository {
         refreshTokenHash: String,
         lastSeenAt: Instant = Clock.System.now(),
     ): Device?
+
+    suspend fun rotateRefreshToken(command: RefreshRotationCommand): RefreshRotationResult
 
     suspend fun delete(
         accountId: UUID,
