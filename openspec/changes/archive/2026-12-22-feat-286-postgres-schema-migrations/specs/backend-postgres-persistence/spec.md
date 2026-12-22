@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the migration-managed PostgreSQL persistence layer, structural Row-Level Security (RLS) multi-tenancy, development-gated auto-migration and seeding, local PostgreSQL Compose stack, and real-PostgreSQL integration test harness for `:backend`.
+Defines the migration-managed PostgreSQL persistence layer, structural Row-Level Security (RLS) multi-tenancy, local-gated auto-migration and seeding, local PostgreSQL Compose stack, and real-PostgreSQL integration test harness for `:backend`.
 
 ## ADDED Requirements
 
@@ -43,16 +43,16 @@ The `:backend` persistence layer SHALL expose a typed `DatabaseClient` under `co
 - **WHEN** `DatabaseHealthCheck.isReady()` executes `SELECT 1`
 - **THEN** it returns `true` when PostgreSQL responds normally and returns `false` when the database is unreachable or throws `SQLException` (while propagating coroutine cancellation)
 
-### Requirement: Development-only startup auto-migration and fixture seeding
-Automatic Flyway migration on service startup and dev fixture seeding SHALL execute ONLY when `TEMPO_ENV=development`. In `staging`, `production`, or when `TEMPO_ENV` is unset, startup auto-migration SHALL be skipped and dev seeding SHALL be refused.
+### Requirement: Local-only startup auto-migration and fixture seeding
+Automatic Flyway migration on service startup and local fixture seeding SHALL execute ONLY when `TEMPO_ENV=local`. In `testing`, `production`, or when `TEMPO_ENV` is unset, startup auto-migration SHALL be skipped and local seeding SHALL be refused.
 
-#### Scenario: Startup auto-migration and seeding in development
-- **WHEN** startup bootstrap runs with `TEMPO_ENV=development`
-- **THEN** Flyway applies versioned migrations from `db/migration` and the idempotent dev seed loader inserts deterministic development fixture rows from `db/seed`
+#### Scenario: Startup auto-migration and seeding in local
+- **WHEN** startup bootstrap runs with `TEMPO_ENV=local`
+- **THEN** Flyway applies versioned migrations from `db/migration` and the idempotent seed loader inserts deterministic local fixture rows from `db/seed`
 
-#### Scenario: Startup auto-migration and seeding blocked outside development
-- **WHEN** `TEMPO_ENV` is `staging`, `production`, or unset
-- **THEN** startup auto-migration performs no migration, `seedOnStartupIfDevelopment` performs no seeding, and invoking `DevSeedLoader.seedForDevelopment` directly throws `IllegalStateException`
+#### Scenario: Startup auto-migration and seeding blocked outside local
+- **WHEN** `TEMPO_ENV` is `testing`, `production`, or unset
+- **THEN** startup auto-migration performs no migration, `seedOnStartupIfLocal` performs no seeding, and invoking `DevSeedLoader.seedForLocal` directly throws `IllegalStateException`
 
 ### Requirement: One-command local PostgreSQL stack and Testcontainers harness
 The repository SHALL provide a root `docker-compose.yml` running `postgres:17-alpine` with an initialization script that creates `tempo_app` (`NOBYPASSRLS`) alongside `tempo_migrator`, and `:backend` SHALL test migrations, repository CRUD, and RLS isolation against real PostgreSQL 17 via Testcontainers (never an in-memory database substitute).

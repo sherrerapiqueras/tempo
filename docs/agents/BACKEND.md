@@ -34,13 +34,13 @@ backend/
     │   │   ├── AppDependencies.kt      # Plain manual composition root (no runtime DI framework)
     │   │   ├── core/                   # Cross-cutting infrastructure (config/, db/, http/, observability/)
     │   │   │   ├── db/
-    │   │   │   │   ├── DatabaseBootstrap.kt      # Startup orchestration (dev-only migrate/seed + runtime pool)
+    │   │   │   │   ├── DatabaseBootstrap.kt      # Startup orchestration (local-only migrate/seed + runtime pool)
     │   │   │   │   ├── DatabaseClient.kt         # Typed inAccountTransaction / inSystemTransaction runner
     │   │   │   │   ├── DatabaseConfig.kt         # Env-backed DB config with secret redaction
     │   │   │   │   ├── DatabaseEnvironment.kt    # TEMPO_ENV gating (fail-safe PRODUCTION default)
     │   │   │   │   ├── DatabaseHealthCheck.kt    # SELECT 1 readiness check ready for /health/ready
-    │   │   │   │   ├── DatabaseMigrator.kt       # Flyway migration runner (dev-only on startup)
-    │   │   │   │   ├── DevSeedLoader.kt          # Dev-only idempotent seed loader (throws outside dev)
+    │   │   │   │   ├── DatabaseMigrator.kt       # Flyway migration runner (local-only on startup)
+    │   │   │   │   ├── DevSeedLoader.kt          # Local-only idempotent seed loader (throws outside local)
     │   │   │   │   ├── ExposedColumnTypes.kt     # TIMESTAMPTZ <-> kotlin.time.Instant bridge
     │   │   │   │   └── HikariDataSourceFactory.kt# PgBouncer-safe HikariCP pool configuration
     │   │   │   └── http/
@@ -174,7 +174,7 @@ cannot leak or mutate another tenant's rows:
 
 1. **Separate database roles:**
    - `tempo_migrator` — privileged schema owner used exclusively by Flyway migrations (over a direct,
-     unpooled connection in staging/production).
+     unpooled connection in testing/production).
    - `tempo_app` — restricted runtime role (`LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT
      NOREPLICATION NOBYPASSRLS`) with explicit table-level `SELECT, INSERT, UPDATE, DELETE` grants
      only. Never owns tables, cannot run DDL, and has zero access to `flyway_schema_history`.
@@ -200,19 +200,19 @@ cannot leak or mutate another tenant's rows:
   `DatabaseMigrator` enforces `validateOnMigrate = true`, `baselineOnMigrate = false`, and
   `cleanDisabled = true`.
 - **Environment gating (`TEMPO_ENV`):**
-  - Startup auto-migration (`DatabaseMigrator.migrateOnStartupIfDevelopment`) and idempotent dev
+  - Startup auto-migration (`DatabaseMigrator.migrateOnStartupIfLocal`) and idempotent local
     fixture seeding (`DevSeedLoader`, reading `backend/src/main/resources/db/seed/dev_seed.sql`)
-    run **only** when `TEMPO_ENV=development`.
-  - In `staging`, `production`, or when `TEMPO_ENV` is unset (fail-safe `PRODUCTION`), startup
+    run **only** when `TEMPO_ENV=local`.
+  - In `testing`, `production`, or when `TEMPO_ENV` is unset (fail-safe `PRODUCTION`), startup
     auto-migration is skipped (pre-deploy migrations run in #288) and `DevSeedLoader` refuses to
     run (`IllegalStateException`).
 - **Database environment variables (`DatabaseConfig.fromEnv`):**
-  - `TEMPO_ENV` (`development` | `staging` | `production`; unset defaults safely to `production`)
-  - `DATABASE_URL` (required in staging/prod; defaults to `jdbc:postgresql://localhost:5432/tempo` in dev)
-  - `DATABASE_APP_USER` / `DATABASE_APP_PASSWORD` (defaults to `tempo_app` / `tempo_app_dev` in dev)
-  - `DATABASE_MIGRATOR_URL` / `DATABASE_MIGRATOR_USER` / `DATABASE_MIGRATOR_PASSWORD` (direct connection for Flyway; defaults to `tempo_migrator` / `tempo_migrator_dev` in dev)
+  - `TEMPO_ENV` (`local` | `testing` | `production`; unset defaults safely to `production`)
+  - `DATABASE_URL` (required in testing/production; defaults to `jdbc:postgresql://localhost:5432/tempo` in `local`)
+  - `DATABASE_APP_USER` / `DATABASE_APP_PASSWORD` (defaults to `tempo_app` / `tempo_app_dev` in `local`)
+  - `DATABASE_MIGRATOR_URL` / `DATABASE_MIGRATOR_USER` / `DATABASE_MIGRATOR_PASSWORD` (direct connection for Flyway; defaults to `tempo_migrator` / `tempo_migrator_dev` in `local`)
   - `DATABASE_MAX_POOL_SIZE` (optional positive integer, default `10`)
-  - `DATABASE_SEED_DEV_DATA` (`true` | `false`; defaults to `true` in dev, rejected if `true` outside dev)
+  - `DATABASE_SEED_LOCAL_DATA` (`true` | `false`; defaults to `true` in `local`, rejected if `true` outside `local`)
 
 ### Local PostgreSQL Development Stack & Real-Postgres Tests
 

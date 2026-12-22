@@ -14,7 +14,7 @@ data class MigrationSummary(
 /**
  * Runs versioned PostgreSQL schema migrations via Flyway.
  *
- * Startup auto-migration is strictly gated to [DatabaseEnvironment.DEVELOPMENT]; staging and
+ * Startup auto-migration is strictly gated to [DatabaseEnvironment.LOCAL]; testing and
  * production apply migrations via a dedicated pre-deploy step (#288).
  */
 class DatabaseMigrator(
@@ -38,13 +38,13 @@ class DatabaseMigrator(
 
     /**
      * Applies Flyway migrations during service startup ONLY when [environment] is
-     * [DatabaseEnvironment.DEVELOPMENT]. Returns `null` without connecting in staging/production.
+     * [DatabaseEnvironment.LOCAL]. Returns `null` without connecting in testing/production.
      */
-    fun migrateOnStartupIfDevelopment(
+    fun migrateOnStartupIfLocal(
         environment: DatabaseEnvironment,
         config: MigrationConfig?,
     ): MigrationSummary? {
-        if (!environment.isDevelopment) {
+        if (!environment.isLocal) {
             logger.info(
                 "Skipping startup Flyway auto-migration in environment={} (pre-deploy migrations only)",
                 environment,
@@ -53,7 +53,7 @@ class DatabaseMigrator(
         }
         val migrationConfig =
             requireNotNull(config) {
-                "MigrationConfig is required to auto-migrate on startup in DEVELOPMENT"
+                "MigrationConfig is required to auto-migrate on startup in LOCAL"
             }
         return migrate(migrationConfig)
     }

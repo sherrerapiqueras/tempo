@@ -6,10 +6,10 @@ import org.junit.jupiter.api.assertThrows
 
 class DatabaseConfigTest {
     @Test
-    fun `fromEnv uses local compose defaults in development`() {
-        val config = DatabaseConfig.fromEnv(mapOf("TEMPO_ENV" to "development"))
+    fun `fromEnv uses local compose defaults in local`() {
+        val config = DatabaseConfig.fromEnv(mapOf("TEMPO_ENV" to "local"))
 
-        assertThat(config.environment).isEqualTo(DatabaseEnvironment.DEVELOPMENT)
+        assertThat(config.environment).isEqualTo(DatabaseEnvironment.LOCAL)
         assertThat(config.appJdbcUrl).isEqualTo("jdbc:postgresql://localhost:5432/tempo")
         assertThat(config.appUsername).isEqualTo("tempo_app")
         assertThat(config.appPassword).isEqualTo("tempo_app_dev")
@@ -20,11 +20,11 @@ class DatabaseConfigTest {
     }
 
     @Test
-    fun `fromEnv respects explicit overrides in development`() {
+    fun `fromEnv respects explicit overrides in local`() {
         val config =
             DatabaseConfig.fromEnv(
                 mapOf(
-                    "TEMPO_ENV" to "development",
+                    "TEMPO_ENV" to "local",
                     "DATABASE_URL" to "jdbc:postgresql://db.local:5433/custom",
                     "DATABASE_APP_USER" to "custom_app",
                     "DATABASE_APP_PASSWORD" to "custom_app_secret",
@@ -32,7 +32,7 @@ class DatabaseConfigTest {
                     "DATABASE_MIGRATOR_USER" to "custom_migrator",
                     "DATABASE_MIGRATOR_PASSWORD" to "custom_migrator_secret",
                     "DATABASE_MAX_POOL_SIZE" to "4",
-                    "DATABASE_SEED_DEV_DATA" to "false",
+                    "DATABASE_SEED_LOCAL_DATA" to "false",
                 ),
             )
 
@@ -46,9 +46,9 @@ class DatabaseConfigTest {
     }
 
     @Test
-    fun `fromEnv requires explicit DATABASE_URL in staging and production and disables dev flags`() {
+    fun `fromEnv requires explicit DATABASE_URL in testing and production and disables local flags`() {
         assertThrows<IllegalArgumentException> {
-            DatabaseConfig.fromEnv(mapOf("TEMPO_ENV" to "staging"))
+            DatabaseConfig.fromEnv(mapOf("TEMPO_ENV" to "testing"))
         }
         assertThrows<IllegalArgumentException> {
             DatabaseConfig.fromEnv(mapOf("TEMPO_ENV" to "production"))
@@ -74,13 +74,13 @@ class DatabaseConfigTest {
     }
 
     @Test
-    fun `fromEnv rejects dev seeding outside development`() {
+    fun `fromEnv rejects local seeding outside local`() {
         assertThrows<IllegalArgumentException> {
             DatabaseConfig.fromEnv(
                 mapOf(
-                    "TEMPO_ENV" to "staging",
-                    "DATABASE_URL" to "jdbc:postgresql://staging.internal/tempo",
-                    "DATABASE_SEED_DEV_DATA" to "true",
+                    "TEMPO_ENV" to "testing",
+                    "DATABASE_URL" to "jdbc:postgresql://testing.internal/tempo",
+                    "DATABASE_SEED_LOCAL_DATA" to "true",
                 ),
             )
         }
@@ -88,7 +88,7 @@ class DatabaseConfigTest {
             DatabaseConfig(
                 environment = DatabaseEnvironment.PRODUCTION,
                 appJdbcUrl = "jdbc:postgresql://prod.internal/tempo",
-                seedDevData = true,
+                seedLocalData = true,
             )
         }
     }
@@ -97,20 +97,20 @@ class DatabaseConfigTest {
     fun `config validation rejects invalid JDBC URLs, pool settings, and booleans`() {
         assertThrows<IllegalArgumentException> {
             DatabaseConfig(
-                environment = DatabaseEnvironment.DEVELOPMENT,
+                environment = DatabaseEnvironment.LOCAL,
                 appJdbcUrl = "jdbc:h2:mem:test",
             )
         }
         assertThrows<IllegalArgumentException> {
             DatabaseConfig(
-                environment = DatabaseEnvironment.DEVELOPMENT,
+                environment = DatabaseEnvironment.LOCAL,
                 appJdbcUrl = "jdbc:postgresql://localhost:5432/tempo",
                 maximumPoolSize = 0,
             )
         }
         assertThrows<IllegalArgumentException> {
             DatabaseConfig(
-                environment = DatabaseEnvironment.DEVELOPMENT,
+                environment = DatabaseEnvironment.LOCAL,
                 appJdbcUrl = "jdbc:postgresql://localhost:5432/tempo",
                 maximumPoolSize = 2,
                 minimumIdle = 5,
@@ -119,7 +119,7 @@ class DatabaseConfigTest {
         assertThrows<IllegalArgumentException> {
             DatabaseConfig.fromEnv(
                 mapOf(
-                    "TEMPO_ENV" to "development",
+                    "TEMPO_ENV" to "local",
                     "DATABASE_MAX_POOL_SIZE" to "not-a-number",
                 ),
             )
@@ -127,8 +127,8 @@ class DatabaseConfigTest {
         assertThrows<IllegalArgumentException> {
             DatabaseConfig.fromEnv(
                 mapOf(
-                    "TEMPO_ENV" to "development",
-                    "DATABASE_SEED_DEV_DATA" to "yes",
+                    "TEMPO_ENV" to "local",
+                    "DATABASE_SEED_LOCAL_DATA" to "yes",
                 ),
             )
         }
@@ -139,28 +139,28 @@ class DatabaseConfigTest {
         assertThrows<IllegalArgumentException> {
             DatabaseConfig.fromEnv(
                 mapOf(
-                    "TEMPO_ENV" to "development",
+                    "TEMPO_ENV" to "local",
                     "DATABASE_MAX_POOL_SIZE" to "0",
                 ),
             )
         }
         assertThrows<IllegalArgumentException> {
             DatabaseConfig(
-                environment = DatabaseEnvironment.DEVELOPMENT,
+                environment = DatabaseEnvironment.LOCAL,
                 appJdbcUrl = "jdbc:postgresql://localhost:5432/tempo",
                 connectionTimeoutMs = 0L,
             )
         }
         assertThrows<IllegalArgumentException> {
             DatabaseConfig(
-                environment = DatabaseEnvironment.DEVELOPMENT,
+                environment = DatabaseEnvironment.LOCAL,
                 appJdbcUrl = "jdbc:postgresql://localhost:5432/tempo",
                 idleTimeoutMs = 0L,
             )
         }
         assertThrows<IllegalArgumentException> {
             DatabaseConfig(
-                environment = DatabaseEnvironment.DEVELOPMENT,
+                environment = DatabaseEnvironment.LOCAL,
                 appJdbcUrl = "jdbc:postgresql://localhost:5432/tempo",
                 maxLifetimeMs = 0L,
             )
@@ -186,7 +186,7 @@ class DatabaseConfigTest {
                     "DATABASE_MIGRATOR_URL" to "jdbc:postgresql://direct.example/tempo",
                     "DATABASE_MIGRATOR_USER" to "tempo_migrator",
                     "DATABASE_MIGRATOR_PASSWORD" to "mig-secret",
-                    "DATABASE_SEED_DEV_DATA" to "false",
+                    "DATABASE_SEED_LOCAL_DATA" to "false",
                 ),
             )
 
@@ -200,7 +200,7 @@ class DatabaseConfigTest {
     fun `toString redacts passwords and embedded JDBC credentials`() {
         val config =
             DatabaseConfig(
-                environment = DatabaseEnvironment.STAGING,
+                environment = DatabaseEnvironment.TESTING,
                 appJdbcUrl =
                     "jdbc:postgresql://tempo_app:super-secret-url@db.example/tempo" +
                         "?password=query-secret&sslmode=require",
@@ -214,7 +214,7 @@ class DatabaseConfigTest {
                         username = "tempo_migrator",
                         password = "explicit-migrator-password",
                     ),
-                seedDevData = false,
+                seedLocalData = false,
             )
 
         val rendered = config.toString()
@@ -231,7 +231,7 @@ class DatabaseConfigTest {
 
     @Test
     fun `HikariDataSourceFactory configures PgBouncer-safe runtime settings`() {
-        val config = DatabaseConfig.fromEnv(mapOf("TEMPO_ENV" to "development"))
+        val config = DatabaseConfig.fromEnv(mapOf("TEMPO_ENV" to "local"))
         val runtimeHikari = HikariDataSourceFactory.buildRuntimeHikariConfig(config)
         val migratorHikari = HikariDataSourceFactory.buildMigratorHikariConfig(requireNotNull(config.migratorConfig))
 

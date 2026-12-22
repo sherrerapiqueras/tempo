@@ -1,10 +1,10 @@
 package com.mandrecode.tempo.backend.core.db
 
-private const val DEFAULT_DEV_JDBC_URL = "jdbc:postgresql://localhost:5432/tempo"
-private const val DEFAULT_DEV_APP_USER = "tempo_app"
-private const val DEFAULT_DEV_APP_PASSWORD = "tempo_app_dev"
-private const val DEFAULT_DEV_MIGRATOR_USER = "tempo_migrator"
-private const val DEFAULT_DEV_MIGRATOR_PASSWORD = "tempo_migrator_dev"
+private const val DEFAULT_LOCAL_JDBC_URL = "jdbc:postgresql://localhost:5432/tempo"
+private const val DEFAULT_LOCAL_APP_USER = "tempo_app"
+private const val DEFAULT_LOCAL_APP_PASSWORD = "tempo_app_dev"
+private const val DEFAULT_LOCAL_MIGRATOR_USER = "tempo_migrator"
+private const val DEFAULT_LOCAL_MIGRATOR_PASSWORD = "tempo_migrator_dev"
 private const val DEFAULT_MAX_POOL_SIZE = 10
 private const val DEFAULT_MINIMUM_IDLE = 1
 private const val DEFAULT_CONNECTION_TIMEOUT_MS = 10_000L
@@ -58,7 +58,7 @@ data class DatabaseConfig(
     val appUsername: String? = null,
     val appPassword: String? = null,
     val migratorConfig: MigrationConfig? = null,
-    val seedDevData: Boolean = environment.isDevelopment,
+    val seedLocalData: Boolean = environment.isLocal,
     val maximumPoolSize: Int = DEFAULT_MAX_POOL_SIZE,
     val minimumIdle: Int = DEFAULT_MINIMUM_IDLE,
     val connectionTimeoutMs: Long = DEFAULT_CONNECTION_TIMEOUT_MS,
@@ -85,21 +85,21 @@ data class DatabaseConfig(
         require(maxLifetimeMs > 0) {
             "maxLifetimeMs must be positive, was $maxLifetimeMs"
         }
-        require(!seedDevData || environment.isDevelopment) {
-            "Development seed data cannot be enabled when TEMPO_ENV=$environment"
+        require(!seedLocalData || environment.isLocal) {
+            "Local seed data cannot be enabled when TEMPO_ENV=$environment"
         }
     }
 
     val shouldAutoMigrateOnStartup: Boolean
-        get() = environment.isDevelopment
+        get() = environment.isLocal
 
     val shouldSeedOnStartup: Boolean
-        get() = environment.isDevelopment && seedDevData
+        get() = environment.isLocal && seedLocalData
 
     override fun toString(): String =
         "DatabaseConfig(environment=$environment, appJdbcUrl='${redactJdbcUrl(appJdbcUrl)}', " +
             "appUsername=${appUsername ?: "<embedded>"}, appPassword=***, " +
-            "migratorConfig=$migratorConfig, seedDevData=$seedDevData, " +
+            "migratorConfig=$migratorConfig, seedLocalData=$seedLocalData, " +
             "maximumPoolSize=$maximumPoolSize, minimumIdle=$minimumIdle, poolName='$poolName')"
 
     companion object {
@@ -110,19 +110,19 @@ data class DatabaseConfig(
         const val DATABASE_MIGRATOR_USER_ENV: String = "DATABASE_MIGRATOR_USER"
         const val DATABASE_MIGRATOR_PASSWORD_ENV: String = "DATABASE_MIGRATOR_PASSWORD"
         const val DATABASE_MAX_POOL_SIZE_ENV: String = "DATABASE_MAX_POOL_SIZE"
-        const val DATABASE_SEED_DEV_DATA_ENV: String = "DATABASE_SEED_DEV_DATA"
+        const val DATABASE_SEED_LOCAL_DATA_ENV: String = "DATABASE_SEED_LOCAL_DATA"
 
         fun fromEnv(env: Map<String, String>): DatabaseConfig {
             val environment = DatabaseEnvironment.parse(env[DatabaseEnvironment.ENV_KEY])
             val appJdbcUrl = resolveAppJdbcUrl(environment, env)
             val appUsername =
                 env[DATABASE_APP_USER_ENV]?.takeIf { it.isNotBlank() }
-                    ?: if (environment.isDevelopment) DEFAULT_DEV_APP_USER else null
+                    ?: if (environment.isLocal) DEFAULT_LOCAL_APP_USER else null
             val appPassword =
                 env[DATABASE_APP_PASSWORD_ENV]?.takeIf { it.isNotBlank() }
-                    ?: if (environment.isDevelopment) DEFAULT_DEV_APP_PASSWORD else null
+                    ?: if (environment.isLocal) DEFAULT_LOCAL_APP_PASSWORD else null
             val maxPoolSize = parseMaxPoolSize(env[DATABASE_MAX_POOL_SIZE_ENV])
-            val seedDevData = parseSeedDevData(environment, env[DATABASE_SEED_DEV_DATA_ENV])
+            val seedLocalData = parseSeedLocalData(environment, env[DATABASE_SEED_LOCAL_DATA_ENV])
             val migratorConfig = resolveMigratorConfig(environment, env, appJdbcUrl)
 
             return DatabaseConfig(
@@ -131,7 +131,7 @@ data class DatabaseConfig(
                 appUsername = appUsername,
                 appPassword = appPassword,
                 migratorConfig = migratorConfig,
-                seedDevData = seedDevData,
+                seedLocalData = seedLocalData,
                 maximumPoolSize = maxPoolSize,
                 minimumIdle = minOf(DEFAULT_MINIMUM_IDLE, maxPoolSize),
             )
@@ -145,10 +145,10 @@ data class DatabaseConfig(
             if (rawUrl != null) {
                 return rawUrl
             }
-            require(environment.isDevelopment) {
+            require(environment.isLocal) {
                 "Missing required $DATABASE_URL_ENV for environment $environment"
             }
-            return DEFAULT_DEV_JDBC_URL
+            return DEFAULT_LOCAL_JDBC_URL
         }
 
         private fun resolveMigratorConfig(
@@ -161,11 +161,11 @@ data class DatabaseConfig(
             val migratorPassword = env[DATABASE_MIGRATOR_PASSWORD_ENV]?.takeIf { it.isNotBlank() }
 
             return when {
-                environment.isDevelopment -> {
+                environment.isLocal -> {
                     MigrationConfig(
                         jdbcUrl = migratorUrl ?: appJdbcUrl,
-                        username = migratorUser ?: DEFAULT_DEV_MIGRATOR_USER,
-                        password = migratorPassword ?: DEFAULT_DEV_MIGRATOR_PASSWORD,
+                        username = migratorUser ?: DEFAULT_LOCAL_MIGRATOR_USER,
+                        password = migratorPassword ?: DEFAULT_LOCAL_MIGRATOR_PASSWORD,
                     )
                 }
 
@@ -197,12 +197,12 @@ data class DatabaseConfig(
             return parsed
         }
 
-        private fun parseSeedDevData(
+        private fun parseSeedLocalData(
             environment: DatabaseEnvironment,
             raw: String?,
         ): Boolean {
             if (raw.isNullOrBlank()) {
-                return environment.isDevelopment
+                return environment.isLocal
             }
             val parsed =
                 when (raw.trim().lowercase()) {
@@ -216,12 +216,12 @@ data class DatabaseConfig(
 
                     else -> {
                         throw IllegalArgumentException(
-                            "Invalid $DATABASE_SEED_DEV_DATA_ENV value '$raw': expected 'true' or 'false'",
+                            "Invalid $DATABASE_SEED_LOCAL_DATA_ENV value '$raw': expected 'true' or 'false'",
                         )
                     }
                 }
-            require(!parsed || environment.isDevelopment) {
-                "$DATABASE_SEED_DEV_DATA_ENV=true is forbidden when TEMPO_ENV=$environment"
+            require(!parsed || environment.isLocal) {
+                "$DATABASE_SEED_LOCAL_DATA_ENV=true is forbidden when TEMPO_ENV=$environment"
             }
             return parsed
         }

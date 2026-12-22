@@ -1,5 +1,5 @@
--- Development-only deterministic fixture data.
--- Strictly gated by DevSeedLoader to TEMPO_ENV=development; NEVER executed in staging/production.
+-- Local-only deterministic fixture data.
+-- Strictly gated by DevSeedLoader to TEMPO_ENV=local; NEVER executed in testing/production.
 -- Idempotent: safe to run repeatedly on local startup.
 
 DO $$

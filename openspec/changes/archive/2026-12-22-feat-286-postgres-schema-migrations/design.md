@@ -4,7 +4,7 @@
 
 See `proposal.md` for motivation and scope (#286, Epic #273).
 
-`:backend` is a plain-JVM JDK 25 LTS Ktor 3.6.3 modular monolith using Kotlin 2.5.0, `kotlinx-datetime` (`0.8.0-0.6.x-compat`), zero-baseline detekt, and ktlint (`android = false`). Production and staging will run on Google Cloud Run (`europe-west1`) backed by Neon Serverless Postgres (`eu-central-1`) via PgBouncer transaction pooling (`docs/design/backend-hosting.md`). Synced entity tables depend on the OpenAPI contract in #31, so this change establishes the foundational `accounts` and `devices` tables, schema conventions, Flyway workflow, RLS multi-tenancy harness, local Postgres Compose stack, and Testcontainers suite.
+`:backend` is a plain-JVM JDK 25 LTS Ktor 3.6.3 modular monolith using Kotlin 2.5.0, `kotlinx-datetime` (`0.8.0-0.6.x-compat`), zero-baseline detekt, and ktlint (`android = false`). Production and testing will run on Google Cloud Run (`europe-west1`) backed by Neon Serverless Postgres (`eu-central-1`) via PgBouncer transaction pooling (`docs/design/backend-hosting.md`). Synced entity tables depend on the OpenAPI contract in #31, so this change establishes the foundational `accounts` and `devices` tables, schema conventions, Flyway workflow, RLS multi-tenancy harness, local Postgres Compose stack, and Testcontainers suite.
 
 Parallel Wave 1 changes own `.github/workflows/ci.yml` / `release-please-config.json` (#285) and `core/config/` / RFC 9457 error handling / `CallId` (#287), so `#286` isolates its database configuration and bootstrap under `core/db/` and keeps `DatabaseHealthCheck.isReady(): Boolean` directly compatible with #287's `/health/ready` `ReadinessCheck` interface.
 
@@ -14,7 +14,7 @@ Parallel Wave 1 changes own `.github/workflows/ci.yml` / `release-please-config.
 - Enforce cross-account isolation structurally inside PostgreSQL via `ENABLE` + `FORCE ROW LEVEL SECURITY`, separate `tempo_migrator` vs `tempo_app` (`NOBYPASSRLS`) roles, and transaction-local `set_config('app.current_account_id', ?, true)` compatible with PgBouncer transaction pooling.
 - Provide compile-time typed transaction scopes (`AccountTransactionScope` vs `SystemTransactionScope`) via `DatabaseClient` so tenant-scoped repositories cannot execute outside an account transaction.
 - Keep `features/accounts/` completely free of `java.time` imports by mapping PostgreSQL `TIMESTAMPTZ` cleanly to `kotlin.time.Instant` in `core/db/`.
-- Ensure startup auto-migration and dev fixture seeding can never execute outside `TEMPO_ENV=development`.
+- Ensure startup auto-migration and local fixture seeding can never execute outside `TEMPO_ENV=local`.
 - Verify all persistence, migration, pooling, and RLS guarantees against real `postgres:17-alpine` via Testcontainers 2.x (zero in-memory substitutes).
 
 **Non-Goals:**
@@ -43,7 +43,7 @@ Parallel Wave 1 changes own `.github/workflows/ci.yml` / `release-please-config.
 
 ### 4. Separate `db/seed/` SQL loader outside Flyway schema history
 - **Decision:** Keep versioned schema migrations strictly in `backend/src/main/resources/db/migration/` (`V1__create_accounts_and_devices.sql`) and dev fixture data in `backend/src/main/resources/db/seed/dev_seed.sql` loaded by `DevSeedLoader`.
-- **Rationale:** Keeps `flyway_schema_history` clean across all environments (so `flyway.validate()` never fails due to environment-specific repeatable migrations), while enforcing a hard runtime guard (`DatabaseEnvironment.DEVELOPMENT` only; throws `IllegalStateException` otherwise). `DatabaseMigrator` configures `cleanDisabled = true` and `validateOnMigrate = true` so Flyway cannot accidentally wipe a database.
+- **Rationale:** Keeps `flyway_schema_history` clean across all environments (so `flyway.validate()` never fails due to environment-specific repeatable migrations), while enforcing a hard runtime guard (`DatabaseEnvironment.LOCAL` only; throws `IllegalStateException` otherwise). `DatabaseMigrator` configures `cleanDisabled = true` and `validateOnMigrate = true` so Flyway cannot accidentally wipe a database.
 
 ### 5. Testcontainers 2.x real-PostgreSQL harness
 - **Decision:** Use `org.testcontainers:testcontainers-bom:2.0.5` with `testcontainers-postgresql` and `testcontainers-junit-jupiter` targeting `postgres:17-alpine`. Integration tests are annotated `@Tag("integration")` for easy selective local filtering while remaining enabled by default in `:backend:test` so CI always runs them against real PostgreSQL with zero silent skipping.

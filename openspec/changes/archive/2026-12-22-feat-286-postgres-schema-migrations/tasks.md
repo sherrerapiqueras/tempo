@@ -5,10 +5,10 @@
 - [x] 1.1 Add Exposed v1 (`exposed-core`, `exposed-jdbc`, `exposed-json`, `exposed-kotlin-datetime`), HikariCP, PostgreSQL JDBC driver, Flyway (`flyway-core`, `flyway-database-postgresql`), and Testcontainers 2.x (`testcontainers-bom`, `testcontainers-postgresql`, `testcontainers-junit-jupiter`) to `gradle/libs.versions.toml` and `backend/build.gradle.kts`, and verify `:backend:compileKotlin` and `:backend:compileTestKotlin` resolve cleanly.
 - [x] 1.2 Add root `docker-compose.yml` (`postgres:17-alpine`) and `docker/postgres/init/01-init-roles.sql` creating the restricted `tempo_app` (`NOBYPASSRLS`) role alongside `tempo_migrator`, and verify compose configuration syntax and SQL validity.
 
-## 2. Flyway Schema Migrations & Dev-Only Seed Loader
+## 2. Flyway Schema Migrations & Local-Only Seed Loader
 
 - [x] 2.1 Add `backend/src/main/resources/db/migration/V1__create_accounts_and_devices.sql` creating `app_current_account_id()`, `accounts`, `devices`, `idx_devices_account_id`, `ENABLE` + `FORCE ROW LEVEL SECURITY` policies, and least-privilege grants for `tempo_app`.
-- [x] 2.2 Add `backend/src/main/resources/db/seed/dev_seed.sql`, `DatabaseEnvironment`, `DatabaseMigrator`, and `DevSeedLoader` under `core/db/`, with unit tests verifying development-only startup gating and strict refusal in `staging`/`production`/unset environments.
+- [x] 2.2 Add `backend/src/main/resources/db/seed/dev_seed.sql`, `DatabaseEnvironment`, `DatabaseMigrator`, and `DevSeedLoader` under `core/db/`, with unit tests verifying local-only startup gating (`TEMPO_ENV=local`) and strict refusal in `testing`/`production`/unset environments.
 
 ## 3. Core Database Infrastructure & Health Check
 
@@ -22,7 +22,7 @@
 
 - [x] 5.1 Implement `PostgresTestHarness` (Testcontainers `postgres:17-alpine` with `tempo_migrator` + `tempo_app` roles), `FlywayMigrationIntegrationTest`, `AccountsAndDevicesCrudIntegrationTest`, and `RowLevelSecurityIsolationIntegrationTest` (covering cross-account `SELECT`/`INSERT`/`UPDATE`/`DELETE`, unset context, and pooled connection cleanup), and verify `:backend:compileTestKotlin` succeeds with zero silent Docker skipping.
 - [x] 5.2 Execute live Testcontainers PostgreSQL 17 integration tests (`./gradlew :backend:build`) in a Docker-enabled environment (Ubuntu GitHub Actions CI run `50920734396`) and verify all 8 integration tests and `:backend:koverVerify` pass against real `postgres:17-alpine`.
-- [x] 5.3 Update `docs/agents/BACKEND.md` with the `#286` PostgreSQL access layer, RLS multi-tenancy rules, Flyway workflow, dev seeding rules, and `docker compose up` instructions, and verify all referenced paths and commands match the codebase.
+- [x] 5.3 Update `docs/agents/BACKEND.md` with the `#286` PostgreSQL access layer, RLS multi-tenancy rules, Flyway workflow, local seeding rules, and `docker compose up` instructions, and verify all referenced paths and commands match the codebase.
 
 ## 6. Quality Gates & Validation
 

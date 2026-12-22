@@ -10,7 +10,7 @@ data class DatabaseResources(
     val client: DatabaseClient,
     val healthCheck: DatabaseHealthCheck,
     val migrationSummary: MigrationSummary?,
-    val seededDevData: Boolean,
+    val seededLocalData: Boolean,
 ) : AutoCloseable {
     override fun close() {
         client.close()
@@ -19,8 +19,8 @@ data class DatabaseResources(
 
 /**
  * Coordinates startup database lifecycle:
- * 1. Auto-applies Flyway migrations ONLY when `TEMPO_ENV=development`.
- * 2. Applies idempotent dev fixture data ONLY when `TEMPO_ENV=development` and seeding is enabled.
+ * 1. Auto-applies Flyway migrations ONLY when `TEMPO_ENV=local`.
+ * 2. Applies idempotent local fixture data ONLY when `TEMPO_ENV=local` and seeding is enabled.
  * 3. Creates the restricted `tempo_app` HikariCP pool, [PostgresDatabaseClient], and
  *    [DatabaseHealthCheck].
  */
@@ -32,21 +32,21 @@ object DatabaseBootstrap {
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     ): DatabaseResources {
         val migrationSummary =
-            migrator.migrateOnStartupIfDevelopment(
+            migrator.migrateOnStartupIfLocal(
                 environment = config.environment,
                 config = config.migratorConfig,
             )
 
-        val seededDevData =
+        val seededLocalData =
             if (config.shouldSeedOnStartup) {
                 val migratorConfig =
                     requireNotNull(config.migratorConfig) {
-                        "MigrationConfig is required to apply development seed fixtures"
+                        "MigrationConfig is required to apply local seed fixtures"
                     }
                 HikariDataSourceFactory.createMigratorDataSource(migratorConfig).use { migratorDs ->
-                    seedLoader.seedOnStartupIfDevelopment(
+                    seedLoader.seedOnStartupIfLocal(
                         environment = config.environment,
-                        enabled = config.seedDevData,
+                        enabled = config.seedLocalData,
                         dataSource = migratorDs,
                     )
                 }
@@ -70,7 +70,7 @@ object DatabaseBootstrap {
             client = client,
             healthCheck = healthCheck,
             migrationSummary = migrationSummary,
-            seededDevData = seededDevData,
+            seededLocalData = seededLocalData,
         )
     }
 }

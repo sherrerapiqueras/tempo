@@ -2,19 +2,19 @@ package com.mandrecode.tempo.backend.core.db
 
 /**
  * Deployment environment parsed from `TEMPO_ENV` to gate local-only database behaviors
- * (automatic startup migrations and development fixture seeding).
+ * (automatic startup migrations and local fixture seeding).
  *
  * Defaults fail-safe to [PRODUCTION] when `TEMPO_ENV` is unset or blank so startup
- * auto-migration and dev seeding can never run accidentally.
+ * auto-migration and local seeding can never run accidentally.
  */
 enum class DatabaseEnvironment {
-    DEVELOPMENT,
-    STAGING,
+    LOCAL,
+    TESTING,
     PRODUCTION,
     ;
 
-    val isDevelopment: Boolean
-        get() = this == DEVELOPMENT
+    val isLocal: Boolean
+        get() = this == LOCAL
 
     companion object {
         const val ENV_KEY: String = "TEMPO_ENV"
@@ -24,12 +24,12 @@ enum class DatabaseEnvironment {
                 return PRODUCTION
             }
             return when (rawValue.trim().lowercase()) {
-                "development" -> {
-                    DEVELOPMENT
+                "local" -> {
+                    LOCAL
                 }
 
-                "staging" -> {
-                    STAGING
+                "testing" -> {
+                    TESTING
                 }
 
                 "production" -> {
@@ -38,7 +38,7 @@ enum class DatabaseEnvironment {
 
                 else -> {
                     throw IllegalArgumentException(
-                        "Invalid $ENV_KEY value '$rawValue': expected 'development', 'staging', or 'production'",
+                        "Invalid $ENV_KEY value '$rawValue': expected 'local', 'testing', or 'production'",
                     )
                 }
             }

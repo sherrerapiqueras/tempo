@@ -10,7 +10,7 @@ Synced entity tables (`categories`, `tasks`, `task_sections`, `tombstones`) depe
 
 - Add PostgreSQL persistence dependencies to `gradle/libs.versions.toml` and `backend/build.gradle.kts`: Exposed v1 SQL DSL (`exposed-core`, `exposed-jdbc`, `exposed-json`, `exposed-kotlin-datetime`), HikariCP, PostgreSQL JDBC driver, Flyway (`flyway-core`, `flyway-database-postgresql`), and Testcontainers 2.x (`testcontainers-bom`, `testcontainers-postgresql`, `testcontainers-junit-jupiter`).
 - Add Flyway SQL migration `V1__create_accounts_and_devices.sql` under `backend/src/main/resources/db/migration/` establishing `UUID` PKs, `TIMESTAMPTZ` columns, `NOT NULL` ownership foreign keys, `app_current_account_id()` helper, `ENABLE` + `FORCE ROW LEVEL SECURITY` policies on `accounts` and `devices`, and least-privilege DML grants for the `tempo_app` runtime role.
-- Add dev-only idempotent seed fixture SQL (`backend/src/main/resources/db/seed/dev_seed.sql`) and a strictly environment-gated `DevSeedLoader` + `DatabaseMigrator` that only auto-apply migrations and seed data when `TEMPO_ENV=development`.
+- Add local-only idempotent seed fixture SQL (`backend/src/main/resources/db/seed/dev_seed.sql`) and a strictly environment-gated `DevSeedLoader` + `DatabaseMigrator` that only auto-apply migrations and seed data when `TEMPO_ENV=local`.
 - Add `core/db/` infrastructure in `:backend`: secret-safe `DatabaseConfig`, `DatabaseEnvironment`, `HikariDataSourceFactory`, `DatabaseMigrator`, `DevSeedLoader`, `DatabaseBootstrap`, `DatabaseClient` / `PostgresDatabaseClient` with `inAccountTransaction(accountId)` (transaction-local `set_config(..., true)` compatible with Neon PgBouncer transaction pooling) and explicit `inSystemTransaction`, custom `TIMESTAMPTZ` ↔ `kotlin.time.Instant` Exposed column support, and `DatabaseHealthCheck` (`SELECT 1`) ready for #287's `/health/ready` probe.
 - Add `features/accounts/` domain models (`Account`, `Device`), Exposed tables (`AccountsTable`, `DevicesTable`), repository interfaces, and PostgreSQL implementations (`PostgresAccountRepository`, `PostgresDeviceRepository`).
 - Add a one-command local PostgreSQL 17 development stack at repo root (`docker-compose.yml` + `docker/postgres/init/01-init-roles.sql`) provisioning separate `tempo_migrator` and `tempo_app` (`NOBYPASSRLS`) roles.
@@ -27,7 +27,7 @@ Synced entity tables (`categories`, `tasks`, `task_sections`, `tombstones`) depe
 
 ### New Capabilities
 
-- `backend-postgres-persistence`: Migration-managed PostgreSQL persistence layer, structural Row-Level Security multi-tenancy, development-gated auto-migration/seeding, local Docker Compose Postgres stack, and real-Postgres Testcontainers verification harness for `:backend`.
+- `backend-postgres-persistence`: Migration-managed PostgreSQL persistence layer, structural Row-Level Security multi-tenancy, local-gated auto-migration/seeding, local Docker Compose Postgres stack, and real-Postgres Testcontainers verification harness for `:backend`.
 
 ### Modified Capabilities
 

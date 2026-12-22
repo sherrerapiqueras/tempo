@@ -88,19 +88,19 @@ class FlywayMigrationIntegrationTest {
         }
 
     @Test
-    fun `DatabaseBootstrap auto-migrates and seeds idempotently in DEVELOPMENT only`() =
+    fun `DatabaseBootstrap auto-migrates and seeds idempotently in LOCAL only`() =
         runTest {
             PostgresTestHarness.provisionRestrictedAppRole(postgres)
-            val devConfig =
+            val localConfig =
                 PostgresTestHarness.appDatabaseConfig(
                     container = postgres,
-                    environment = DatabaseEnvironment.DEVELOPMENT,
-                    seedDevData = true,
+                    environment = DatabaseEnvironment.LOCAL,
+                    seedLocalData = true,
                 )
 
-            DatabaseBootstrap.initialize(devConfig).use { resources ->
+            DatabaseBootstrap.initialize(localConfig).use { resources ->
                 assertThat(resources.migrationSummary?.migrationsExecuted).isEqualTo(1)
-                assertThat(resources.seededDevData).isTrue()
+                assertThat(resources.seededLocalData).isTrue()
                 assertThat(resources.healthCheck.isReady()).isTrue()
 
                 val aliceId = UUID.fromString("00000000-0000-4000-8000-000000000001")
@@ -114,10 +114,10 @@ class FlywayMigrationIntegrationTest {
                 assertThat(deviceRepo.listForAccount(bobId)).hasSize(1)
             }
 
-            // Re-running bootstrap in DEVELOPMENT is completely idempotent.
-            DatabaseBootstrap.initialize(devConfig).use { resources ->
+            // Re-running bootstrap in LOCAL is completely idempotent.
+            DatabaseBootstrap.initialize(localConfig).use { resources ->
                 assertThat(resources.migrationSummary?.migrationsExecuted).isEqualTo(0)
-                assertThat(resources.seededDevData).isTrue()
+                assertThat(resources.seededLocalData).isTrue()
 
                 val aliceId = UUID.fromString("00000000-0000-4000-8000-000000000001")
                 val deviceRepo = PostgresDeviceRepository(resources.client)

@@ -34,7 +34,7 @@ internal object PostgresTestHarness {
         container: PostgreSQLContainer,
         environment: DatabaseEnvironment = DatabaseEnvironment.PRODUCTION,
         maximumPoolSize: Int = 4,
-        seedDevData: Boolean = false,
+        seedLocalData: Boolean = false,
     ): DatabaseConfig =
         DatabaseConfig(
             environment = environment,
@@ -42,7 +42,7 @@ internal object PostgresTestHarness {
             appUsername = TEST_APP_USER,
             appPassword = TEST_APP_PASSWORD,
             migratorConfig = migratorConfig(container),
-            seedDevData = seedDevData,
+            seedLocalData = seedLocalData,
             maximumPoolSize = maximumPoolSize,
             minimumIdle = 1,
             poolName = "tempo-test-app-pool",
@@ -98,7 +98,7 @@ internal object PostgresTestHarness {
                 container = container,
                 environment = DatabaseEnvironment.PRODUCTION,
                 maximumPoolSize = maximumPoolSize,
-                seedDevData = false,
+                seedLocalData = false,
             )
         val dataSource: HikariDataSource = HikariDataSourceFactory.createRuntimeDataSource(config)
         return PostgresDatabaseClient(dataSource = dataSource)

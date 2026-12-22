@@ -40,7 +40,7 @@ The `:backend` module SHALL pass Kotlin formatting checks under plain-JVM `ktlin
 - **THEN** detekt validates all backend Kotlin sources against `backend/detekt.yml` with no baseline file and reports zero findings
 
 ### Requirement: Backend conventions documentation
-The repository SHALL document the `:backend` modular-monolith package layout, cross-feature boundary rule, dependency wiring convention, testing stack, build/verification commands, PostgreSQL persistence layer (Exposed + HikariCP + RLS multi-tenancy rules), Flyway migration and dev-seeding workflow, and `docker compose` local development database instructions in `docs/agents/BACKEND.md`.
+The repository SHALL document the `:backend` modular-monolith package layout, cross-feature boundary rule, dependency wiring convention, testing stack, build/verification commands, PostgreSQL persistence layer (Exposed + HikariCP + RLS multi-tenancy rules), Flyway migration and local-seeding workflow, and `docker compose` local PostgreSQL database instructions in `docs/agents/BACKEND.md`.
 
 #### Scenario: Maintainer looks up backend architecture and commands
 - **WHEN** a contributor or agent reads `docs/agents/BACKEND.md`

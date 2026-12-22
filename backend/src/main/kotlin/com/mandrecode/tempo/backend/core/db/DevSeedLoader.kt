@@ -5,10 +5,10 @@ import java.sql.SQLException
 import javax.sql.DataSource
 
 /**
- * Loads idempotent local-development fixture data from `db/seed/dev_seed.sql`.
+ * Loads idempotent local fixture data from `db/seed/dev_seed.sql`.
  *
- * Strictly gated to [DatabaseEnvironment.DEVELOPMENT]: calling [seedForDevelopment] in any
- * non-development environment throws [IllegalStateException] before touching the database.
+ * Strictly gated to [DatabaseEnvironment.LOCAL]: calling [seedForLocal] in any
+ * non-local environment throws [IllegalStateException] before touching the database.
  */
 class DevSeedLoader(
     private val resourcePath: String = DEFAULT_SEED_RESOURCE_PATH,
@@ -16,16 +16,16 @@ class DevSeedLoader(
     private val logger = LoggerFactory.getLogger(DevSeedLoader::class.java)
 
     /**
-     * Applies development seed fixtures when [environment] is [DatabaseEnvironment.DEVELOPMENT].
+     * Applies local seed fixtures when [environment] is [DatabaseEnvironment.LOCAL].
      *
-     * @throws IllegalStateException if invoked in any non-development environment.
+     * @throws IllegalStateException if invoked in any non-local environment.
      */
-    fun seedForDevelopment(
+    fun seedForLocal(
         environment: DatabaseEnvironment,
         dataSource: DataSource,
     ) {
-        check(environment.isDevelopment) {
-            "Refusing to apply development seed fixtures in environment $environment"
+        check(environment.isLocal) {
+            "Refusing to apply local seed fixtures in environment $environment"
         }
 
         val sql = loadSeedSql()
@@ -37,7 +37,7 @@ class DevSeedLoader(
                     statement.execute(sql)
                 }
                 connection.commit()
-                logger.info("Applied development seed fixtures from {}", resourcePath)
+                logger.info("Applied local seed fixtures from {}", resourcePath)
             } catch (ex: SQLException) {
                 try {
                     connection.rollback()
@@ -53,29 +53,29 @@ class DevSeedLoader(
 
     /**
      * Startup convenience helper that seeds ONLY when [environment] is
-     * [DatabaseEnvironment.DEVELOPMENT] and [enabled] is `true`. Returns `true` if seeding ran.
+     * [DatabaseEnvironment.LOCAL] and [enabled] is `true`. Returns `true` if seeding ran.
      */
-    fun seedOnStartupIfDevelopment(
+    fun seedOnStartupIfLocal(
         environment: DatabaseEnvironment,
         enabled: Boolean,
         dataSource: DataSource,
     ): Boolean {
-        if (!environment.isDevelopment || !enabled) {
+        if (!environment.isLocal || !enabled) {
             logger.info(
-                "Skipping development seed fixtures (environment={}, enabled={})",
+                "Skipping local seed fixtures (environment={}, enabled={})",
                 environment,
                 enabled,
             )
             return false
         }
-        seedForDevelopment(environment = environment, dataSource = dataSource)
+        seedForLocal(environment = environment, dataSource = dataSource)
         return true
     }
 
     internal fun loadSeedSql(): String {
         val stream =
             requireNotNull(DevSeedLoader::class.java.classLoader.getResourceAsStream(resourcePath)) {
-                "Development seed SQL resource not found on classpath: $resourcePath"
+                "Local seed SQL resource not found on classpath: $resourcePath"
             }
         return stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
     }
