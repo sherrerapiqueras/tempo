@@ -56,9 +56,16 @@ class RollingWindowRateLimiter(
 
         if (buckets.size >= maxTrackedKeys && !buckets.containsKey(key)) {
             pruneExpiredBuckets(cutoff)
+            if (buckets.size >= maxTrackedKeys && !buckets.containsKey(key)) {
+                return RateLimitResult.Denied(retryAfterSeconds = FAIL_CLOSED_RETRY_AFTER_SECONDS)
+            }
         }
 
         buckets.compute(key) { _, existing ->
+            if (existing == null && buckets.size >= maxTrackedKeys) {
+                result = RateLimitResult.Denied(retryAfterSeconds = FAIL_CLOSED_RETRY_AFTER_SECONDS)
+                return@compute null
+            }
             val deque = existing ?: ArrayDeque()
             while (deque.isNotEmpty() && deque.first() <= cutoff) {
                 deque.removeFirst()
@@ -91,6 +98,7 @@ class RollingWindowRateLimiter(
     companion object {
         const val DEFAULT_MAX_TRACKED_KEYS = 10_000
         private const val MILLIS_PER_SECOND = 1000L
+        private const val FAIL_CLOSED_RETRY_AFTER_SECONDS = 1L
     }
 }
 
@@ -100,7 +108,12 @@ class RollingWindowRateLimiter(
  */
 class ClientIpHasher(
     salt: ByteArray = generateRandomSalt(),
+    private val trustedProxyHops: Int = DEFAULT_TRUSTED_PROXY_HOPS,
 ) {
+    init {
+        require(trustedProxyHops > 0) { "trustedProxyHops must be positive" }
+    }
+
     private val processSalt = salt.copyOf()
 
     fun hashClientIp(
@@ -118,18 +131,28 @@ class ClientIpHasher(
         forwardedForHeader: String?,
         remoteHost: String?,
     ): String {
-        val forwardedIp =
+        // Reverse proxies (e.g. Cloud Run) append the real client IP to the right of X-Forwarded-For;
+        // taking the rightmost trusted hop prevents attackers from spoofing leftmost entries.
+        val hops =
             forwardedForHeader
                 ?.split(',')
-                ?.firstOrNull()
-                ?.trim()
-                ?.takeIf { it.isNotEmpty() }
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty()
+        val forwardedIp =
+            if (hops.isNotEmpty()) {
+                val targetIndex = (hops.size - trustedProxyHops).coerceAtLeast(0)
+                hops[targetIndex]
+            } else {
+                null
+            }
         return forwardedIp
             ?: remoteHost?.trim()?.takeIf { it.isNotEmpty() }
             ?: UNKNOWN_CLIENT_IP
     }
 
     companion object {
+        const val DEFAULT_TRUSTED_PROXY_HOPS = 1
         private const val SALT_BYTES = 32
         private const val UNKNOWN_CLIENT_IP = "unknown"
 
