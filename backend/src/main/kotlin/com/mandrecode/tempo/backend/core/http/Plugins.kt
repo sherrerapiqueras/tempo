@@ -2,10 +2,15 @@ package com.mandrecode.tempo.backend.core.http
 
 import com.mandrecode.tempo.backend.AppDependencies
 import com.mandrecode.tempo.backend.core.observability.CorrelationId
+import com.mandrecode.tempo.backend.features.accounts.auth.DevicePrincipal
+import com.mandrecode.tempo.backend.features.accounts.routes.AUTH_SCHEME_BEARER
+import com.mandrecode.tempo.backend.features.accounts.routes.accountRoutes
 import com.mandrecode.tempo.backend.features.health.routes.healthRoutes
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
+import io.ktor.server.auth.Authentication
+import io.ktor.server.auth.bearer
 import io.ktor.server.plugins.callid.CallId
 import io.ktor.server.plugins.callid.callId
 import io.ktor.server.plugins.callid.callIdMdc
@@ -51,6 +56,21 @@ fun Application.installCorePlugins(dependencies: AppDependencies) {
         json(dependencies.json)
     }
 
+    install(Authentication) {
+        bearer(AUTH_SCHEME_BEARER) {
+            authenticate { credential ->
+                dependencies.tokenService
+                    .verifyAccessToken(credential.token)
+                    ?.let { claims ->
+                        DevicePrincipal(
+                            accountId = claims.accountId,
+                            deviceId = claims.deviceId,
+                        )
+                    }
+            }
+        }
+    }
+
     installErrorHandling(dependencies.json)
 }
 
@@ -67,6 +87,10 @@ fun Application.configureRouting(dependencies: AppDependencies) {
         healthRoutes(
             readinessCheck = dependencies.readinessCheck,
             readinessTimeout = dependencies.config.readinessTimeout,
+        )
+        accountRoutes(
+            accountAuthService = dependencies.accountAuthService,
+            rateLimiters = dependencies.rateLimiters,
         )
     }
 }

@@ -28,16 +28,23 @@ class FlywayMigrationIntegrationTest {
             val config = PostgresTestHarness.migratorConfig(postgres)
 
             val firstRun = migrator.migrate(config)
-            assertThat(firstRun.migrationsExecuted).isEqualTo(1)
-            assertThat(firstRun.targetSchemaVersion).isEqualTo("1")
+            assertThat(firstRun.migrationsExecuted).isEqualTo(2)
+            assertThat(firstRun.targetSchemaVersion).isEqualTo("2")
 
             val secondRun = migrator.migrate(config)
             assertThat(secondRun.migrationsExecuted).isEqualTo(0)
-            assertThat(secondRun.targetSchemaVersion).isEqualTo("1")
+            assertThat(secondRun.targetSchemaVersion).isEqualTo("2")
 
             val rlsFlags = queryRlsFlags(config)
             assertThat(rlsFlags).containsEntry("accounts", true to true)
             assertThat(rlsFlags).containsEntry("devices", true to true)
+
+            val deviceRotationColumns = queryDeviceRotationColumns(config)
+            assertThat(deviceRotationColumns).containsEntry("previous_refresh_token_hash", "text" to "YES")
+            assertThat(deviceRotationColumns).containsEntry(
+                "previous_refresh_token_expires_at",
+                "timestamp with time zone" to "YES",
+            )
         }
 
     @Test
@@ -99,7 +106,7 @@ class FlywayMigrationIntegrationTest {
                 )
 
             DatabaseBootstrap.initialize(localConfig).use { resources ->
-                assertThat(resources.migrationSummary?.migrationsExecuted).isEqualTo(1)
+                assertThat(resources.migrationSummary?.migrationsExecuted).isEqualTo(2)
                 assertThat(resources.seededLocalData).isTrue()
                 assertThat(resources.healthCheck.isReady()).isTrue()
 
@@ -131,6 +138,31 @@ class FlywayMigrationIntegrationTest {
                 readRlsFlags(connection)
             }
         }
+
+    private fun queryDeviceRotationColumns(config: MigrationConfig): Map<String, Pair<String, String>> =
+        HikariDataSourceFactory.createMigratorDataSource(config).use { ds ->
+            ds.connection.use(::readDeviceRotationColumns)
+        }
+
+    private fun readDeviceRotationColumns(connection: Connection): Map<String, Pair<String, String>> {
+        val columns = mutableMapOf<String, Pair<String, String>>()
+        val sql =
+            """
+            SELECT column_name, data_type, is_nullable
+            FROM information_schema.columns
+            WHERE table_name = 'devices'
+              AND column_name IN ('previous_refresh_token_hash', 'previous_refresh_token_expires_at')
+            """.trimIndent()
+        connection.createStatement().use { stmt ->
+            stmt.executeQuery(sql).use { rs ->
+                while (rs.next()) {
+                    columns[rs.getString("column_name")] =
+                        rs.getString("data_type") to rs.getString("is_nullable")
+                }
+            }
+        }
+        return columns
+    }
 
     private fun readRlsFlags(connection: Connection): Map<String, Pair<Boolean, Boolean>> {
         val flags = mutableMapOf<String, Pair<Boolean, Boolean>>()

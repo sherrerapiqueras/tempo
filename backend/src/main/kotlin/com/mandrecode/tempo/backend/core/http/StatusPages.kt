@@ -1,6 +1,7 @@
 package com.mandrecode.tempo.backend.core.http
 
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
@@ -12,6 +13,7 @@ import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.plugins.statuspages.StatusPagesConfig
 import io.ktor.server.request.httpMethod
 import io.ktor.server.request.path
+import io.ktor.server.response.header
 import io.ktor.server.response.respondText
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
@@ -31,6 +33,18 @@ fun Application.installErrorHandling(json: Json) {
 }
 
 private fun StatusPagesConfig.registerExceptionHandlers(json: Json) {
+    exception<RateLimitedException> { call, cause ->
+        call.response.header(HttpHeaders.RetryAfter, cause.retryAfterSeconds.coerceAtLeast(1L).toString())
+        call.respondProblem(
+            json = json,
+            status = cause.errorCode.httpStatus,
+            errorCode = cause.errorCode,
+            detail = cause.detail,
+            retryable = cause.retryable,
+            errors = cause.errors,
+        )
+    }
+
     exception<ApiException> { call, cause ->
         call.respondProblem(
             json = json,
@@ -83,6 +97,15 @@ private fun StatusPagesConfig.registerExceptionHandlers(json: Json) {
 }
 
 private fun StatusPagesConfig.registerStatusHandlers(json: Json) {
+    status(HttpStatusCode.Unauthorized) { call, status ->
+        call.respondProblem(
+            json = json,
+            status = status,
+            errorCode = ErrorCode.UNAUTHORIZED,
+            detail = "Authentication is required.",
+        )
+    }
+
     status(HttpStatusCode.NotFound) { call, status ->
         call.respondProblem(
             json = json,
