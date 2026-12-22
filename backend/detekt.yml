@@ -1,0 +1,11 @@
+# Detekt configuration for :backend — builds on top of the default config.
+# Pure Kotlin/Ktor rules only (no Android/Compose/Preview overrides; standard LongParameterList: 6).
+
+naming:
+  TopLevelPropertyNaming:
+    constantPattern: '[A-Z][A-Za-z0-9_]*'
+
+style:
+  MagicNumber:
+    ignorePropertyDeclaration: true
+    ignoreCompanionObjectPropertyDeclaration: true

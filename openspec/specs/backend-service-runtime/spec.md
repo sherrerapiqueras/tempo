@@ -29,15 +29,15 @@ The backend service SHALL start an HTTP server locally, log incoming requests, n
 - **THEN** the HTTP server binds to the configured port and answers `GET /health/live` until shut down
 
 ### Requirement: Zero-baseline static analysis and formatting
-The `:backend` module SHALL pass Kotlin formatting checks under plain-JVM rules and static analysis checks using the repository configuration with zero baseline suppressions.
+The `:backend` module SHALL pass Kotlin formatting checks under plain-JVM `ktlint_official` rules and static analysis checks using the dedicated pure-Kotlin `backend/detekt.yml` configuration with zero baseline suppressions.
 
 #### Scenario: Backend formatting check passes with plain-JVM rules
 - **WHEN** `./gradlew :backend:ktlintCheck` is executed
-- **THEN** all backend Kotlin sources pass ktlint formatting without requiring Android-specific ktlint rules
+- **THEN** all backend Kotlin sources pass ktlint formatting under `ktlint_official` plain-JVM rules without requiring Android-specific ktlint rules
 
 #### Scenario: Backend static analysis passes with no baseline
 - **WHEN** `./gradlew :backend:detekt` is executed
-- **THEN** detekt validates all backend Kotlin sources against the repository ruleset with no baseline file and reports zero findings
+- **THEN** detekt validates all backend Kotlin sources against `backend/detekt.yml` with no baseline file and reports zero findings
 
 ### Requirement: Backend conventions documentation
 The repository SHALL document the `:backend` modular-monolith package layout, cross-feature boundary rule, dependency wiring convention, testing stack, and build/verification commands in `docs/agents/BACKEND.md`.

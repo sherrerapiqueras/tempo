@@ -34,7 +34,6 @@ while IFS= read -r raw_path || [[ -n "$raw_path" ]]; do
     gradle.properties | \
     gradlew | \
     gradlew.bat | \
-    detekt.yml | \
     .editorconfig)
       run_android="true"
       run_backend="true"
@@ -78,6 +77,7 @@ while IFS= read -r raw_path || [[ -n "$raw_path" ]]; do
     # Android-only paths and non-CI Android helper scripts -> run Android
     app/* | \
     benchmark/* | \
+    detekt.yml | \
     version.txt | \
     distribution/* | \
     scripts/*)

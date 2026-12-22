@@ -16,7 +16,7 @@ application {
 
 detekt {
     buildUponDefaultConfig = true
-    config.setFrom(rootProject.files("detekt.yml"))
+    config.setFrom(files("detekt.yml"))
     basePath.set(rootProject.projectDir)
     parallel = true
 }

@@ -25,6 +25,7 @@ database, organized into cross-cutting `core/` packages and cohesive `features/`
 ```text
 backend/
 ├── build.gradle.kts
+├── detekt.yml                          # Pure Kotlin/Ktor detekt config (no Android/Compose overrides)
 └── src/
     ├── main/
     │   ├── kotlin/com/mandrecode/tempo/backend/
@@ -80,8 +81,8 @@ backend/
 ./gradlew :backend:test             # Run backend JUnit Jupiter tests
 ./gradlew :backend:run              # Start the Ktor Netty server locally (default port 8080; override via PORT)
 ./gradlew :backend:ktlintFormat     # Auto-fix formatting for backend sources
-./gradlew :backend:ktlintCheck      # Verify formatting (plain-JVM rules, android = false)
-./gradlew :backend:detekt           # Static analysis against root detekt.yml (zero baseline)
+./gradlew :backend:ktlintCheck      # Verify formatting (plain-JVM `ktlint_official` rules, android = false)
+./gradlew :backend:detekt           # Static analysis against backend/detekt.yml (zero baseline)
 ./gradlew :backend:koverVerify      # Enforce coverage thresholds (80% line, 70% branch)
 ./gradlew :backend:koverHtmlReport  # Generate HTML coverage report in backend/build/reports/kover/
 ./gradlew :backend:koverXmlReport   # Generate XML coverage report in backend/build/reports/kover/
@@ -94,10 +95,12 @@ bash scripts/ci/test-classify-changed-paths.sh  # Verify CI path-filtering class
 
 - Trailing commas in multi-line declarations
 - `ktlint` formatting (`./gradlew ktlintFormat` before every commit; `:backend` runs with
-  `android = false` so plain-JVM Kotlin rules apply)
-- `detekt` static analysis — **zero baseline**. Unlike `:app` (which carries a frozen legacy
-  baseline), `:backend` is greenfield code and must never introduce a detekt baseline file or grow
-  suppressions
+  `android = false` and `ktlint_code_style = ktlint_official` under `[backend/**.{kt,kts}]` in
+  `.editorconfig` so plain-JVM Kotlin rules apply)
+- `detekt` static analysis against dedicated `backend/detekt.yml` (pure Kotlin/Ktor rules with
+  standard `LongParameterList: 6` and no Android/Compose overrides) — **zero baseline**. Unlike
+  `:app` (which carries a frozen legacy baseline), `:backend` is greenfield code and must never
+  introduce a detekt baseline file or grow suppressions
 - `kotlinx-datetime` and `kotlinx.serialization`
 - Conventional Commits, branch naming, PR review loop, and OpenSpec workflow per [`AGENTS.md`](../../AGENTS.md)
 
@@ -145,7 +148,7 @@ bash scripts/ci/test-classify-changed-paths.sh  # Verify CI path-filtering class
     (`backend-check` on JDK 25: zero-baseline detekt guard rejecting `backend/detekt-baseline.xml`,
     `:backend:ktlintCheck`, `:backend:detekt`, `:backend:build`, Kover HTML/XML reports, and
     `:backend:koverVerify`) and skip Android jobs.
-  - Android-only changes (`app/**`, `benchmark/**`, `version.txt`, `distribution/**`, Android
+  - Android-only changes (`app/**`, `benchmark/**`, `detekt.yml`, `version.txt`, `distribution/**`, Android
     scripts under `scripts/`) run only Android jobs (scoping Android ktlint to
     `:app:ktlintCheck :benchmark:ktlintCheck`) and skip `⚙️ Backend CI`.
   - Shared build/config/workflow/classifier files, any unclassified root file, `workflow_dispatch`,
