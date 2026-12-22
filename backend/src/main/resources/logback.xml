@@ -1,8 +1,6 @@
 <configuration>
     <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
-        <encoder>
-            <pattern>%d{ISO8601} %-5level [%thread] %logger{36} - %msg%n</pattern>
-        </encoder>
+        <encoder class="com.mandrecode.tempo.backend.core.observability.LogFormatEncoder" />
     </appender>
 
     <root level="INFO">

@@ -26,7 +26,7 @@ kover {
         filters {
             excludes {
                 classes(
-                    // Thin Netty server entrypoint; resolvePort and Application.module remain measured.
+                    // Thin Netty server entrypoint; AppConfig and Application.module remain measured.
                     "com.mandrecode.tempo.backend.MainKt",
                     "com.mandrecode.tempo.backend.MainKt$*",
                 )
@@ -59,10 +59,13 @@ dependencies {
     implementation(libs.ktor.server.netty)
     implementation(libs.ktor.server.content.negotiation)
     implementation(libs.ktor.serialization.kotlinx.json)
+    implementation(libs.ktor.server.call.id)
     implementation(libs.ktor.server.call.logging)
+    implementation(libs.ktor.server.status.pages)
     implementation(libs.kotlinx.datetime)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.logback.classic)
+    implementation(libs.logstash.logback.encoder)
     implementation(libs.exposed.core)
     implementation(libs.exposed.jdbc)
     implementation(libs.exposed.json)

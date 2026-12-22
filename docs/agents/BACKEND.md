@@ -30,9 +30,11 @@ backend/
     ├── main/
     │   ├── kotlin/com/mandrecode/tempo/backend/
     │   │   ├── Main.kt                 # Thin Netty embeddedServer entrypoint (excluded from Kover)
-    │   │   ├── Application.kt          # Port parsing (resolvePort) + Application.module(deps)
+    │   │   ├── Application.kt          # Application.module(deps) Ktor module wiring
     │   │   ├── AppDependencies.kt      # Plain manual composition root (no runtime DI framework)
     │   │   ├── core/                   # Cross-cutting infrastructure (config/, db/, http/, observability/)
+    │   │   │   ├── config/
+    │   │   │   │   └── AppConfig.kt    # Typed env parsing, multi-error fail-fast validation, SecretValue
     │   │   │   ├── db/
     │   │   │   │   ├── DatabaseBootstrap.kt      # Startup orchestration (local-only migrate/seed + runtime pool)
     │   │   │   │   ├── DatabaseClient.kt         # Typed inAccountTransaction / inSystemTransaction runner
@@ -43,8 +45,15 @@ backend/
     │   │   │   │   ├── DevSeedLoader.kt          # Local-only idempotent seed loader (throws outside local)
     │   │   │   │   ├── ExposedColumnTypes.kt     # TIMESTAMPTZ <-> kotlin.time.Instant bridge
     │   │   │   │   └── HikariDataSourceFactory.kt# PgBouncer-safe HikariCP pool configuration
-    │   │   │   └── http/
-    │   │   │       └── Plugins.kt      # ContentNegotiation, CallLogging, Routing installation
+    │   │   │   ├── http/
+    │   │   │   │   ├── ApiException.kt # Typed HTTP exception hierarchy
+    │   │   │   │   ├── ErrorCode.kt    # Stable UPPER_SNAKE_CASE error catalog
+    │   │   │   │   ├── Plugins.kt      # CallId, CallLogging, ContentNegotiation, StatusPages, Routing
+    │   │   │   │   ├── ProblemDetails.kt # RFC 9457 application/problem+json DTO + FieldError
+    │   │   │   │   └── StatusPages.kt  # Global HTTP exception/status-to-ProblemDetails mapping
+    │   │   │   └── observability/
+    │   │   │       ├── CorrelationId.kt    # X-Request-Id sanitization, UUID generation, MDC key
+    │   │   │       └── LogFormatEncoder.kt # Janino-free JSON (Cloud Logging) / PRETTY Logback encoder
     │   │   └── features/               # Cohesive feature slices (health/, accounts/, sync/, sharing/)
     │   │       ├── accounts/
     │   │       │   ├── data/
@@ -54,17 +63,21 @@ backend/
     │   │       │       ├── model/      # Account, Device (pure Kotlin, kotlin.time.Instant)
     │   │       │       └── repository/ # AccountRepository, DeviceRepository interfaces
     │   │       └── health/
+    │   │           ├── ReadinessCheck.kt # fun interface evaluated by GET /health/ready
     │   │           ├── dto/            # @Serializable HTTP DTOs (HealthResponse)
-    │   │           └── routes/         # Ktor Route extensions (GET /health/live)
+    │   │           └── routes/         # Ktor Route extensions (GET /health/live, GET /health/ready)
     │   └── resources/
     │       ├── db/
     │       │   ├── migration/          # Versioned Flyway SQL migrations (V1__*.sql)
     │       │   └── seed/               # Dev-only idempotent fixture SQL (dev_seed.sql)
-    │       └── logback.xml             # SLF4J / Logback logging configuration
+    │       └── logback.xml             # SLF4J / Logback logging configuration (LogFormatEncoder)
     └── test/
         └── kotlin/com/mandrecode/tempo/backend/
-            ├── ApplicationPortTest.kt
-            ├── core/db/                # Unit tests + Testcontainers Postgres 17 RLS/Flyway suites
+            ├── core/
+            │   ├── config/AppConfigTest.kt
+            │   ├── db/                 # Unit tests + Testcontainers Postgres 17 RLS/Flyway suites
+            │   ├── http/StatusPagesTest.kt
+            │   └── observability/ObservabilityTest.kt
             └── features/
                 ├── accounts/           # Model validation + Testcontainers CRUD suite
                 └── health/routes/
@@ -86,7 +99,8 @@ backend/
 - **Language & runtime:** Latest stable Kotlin (matching `libs.versions.toml`, currently `2.5.0`) on
   **JDK 25 LTS** via `kotlin { jvmToolchain(25) }`
 - **Server framework:** Latest stable **Ktor** (`3.6.3`) with **Netty** (`ktor-server-netty`),
-  `ContentNegotiation` (`kotlinx.serialization`), `Routing`, and `CallLogging` (`logback-classic`)
+  `ContentNegotiation` (`kotlinx.serialization`), `Routing`, `CallId`, `CallLogging`
+  (`logback-classic` + `logstash-logback-encoder`), and `StatusPages`
 - **Packaging:** Standard Gradle `application` plugin (`mainClass = "com.mandrecode.tempo.backend.MainKt"`),
   supporting `./gradlew :backend:run` locally and `./gradlew :backend:installDist` for container builds
 - **Datastore:** PostgreSQL 17 with migration-managed schema — Exposed v1 SQL DSL (`exposed-core`,
@@ -103,7 +117,7 @@ backend/
 ```bash
 ./gradlew :backend:build            # Compile, test, and package :backend
 ./gradlew :backend:test             # Run backend JUnit Jupiter tests
-./gradlew :backend:run              # Start the Ktor Netty server locally (default port 8080; override via PORT)
+TEMPO_ENV=local ./gradlew :backend:run # Start Ktor Netty locally (TEMPO_ENV=local required for local defaults; default port 8080, override via PORT)
 ./gradlew :backend:ktlintFormat     # Auto-fix formatting for backend sources
 ./gradlew :backend:ktlintCheck      # Verify formatting (plain-JVM `ktlint_official` rules, android = false)
 ./gradlew :backend:detekt           # Static analysis against backend/detekt.yml (zero baseline)
@@ -147,10 +161,85 @@ bash scripts/ci/test-classify-changed-paths.sh  # Verify CI path-filtering class
 - **Configuration & secrets:** Read configuration from environment variables, validate at startup,
   and fail fast on missing or invalid values. Never commit secrets to version control.
 - **Consistent error contract:** Endpoints share a single machine-readable error format (RFC 9457
-  `application/problem+json` planned in #287) so clients branch on stable error codes, never on human
-  message strings. Unhandled exceptions return the error contract shape — never stack traces.
-- **Health probes:** Liveness (`GET /health/live`) and readiness (`GET /health/ready`, reflecting
-  database reachability in #287) are unauthenticated.
+  `application/problem+json`, implemented in #287) so clients branch on stable error codes, never on
+  human message strings. Unhandled exceptions return the error contract shape — never stack traces.
+- **Health probes:** Liveness (`GET /health/live`) and readiness (`GET /health/ready`, bounded by
+  `READINESS_TIMEOUT_MS` and backed by `ReadinessCheck`) are unauthenticated.
+
+## Service Baseline Contracts (#287)
+
+### Environment Configuration (`core/config/AppConfig.kt`)
+
+All runtime configuration is parsed at startup via `AppConfig.fromEnv(env: Map<String, String>)`.
+Every key is validated up front; if one or more keys are missing or invalid, startup fails fast
+with a single `AppConfigException` listing **all** errors.
+
+| Key | Type / Allowed Values | Default (`local`) | Default (`testing` / `production`) | Notes |
+|:---|:---|:---|:---|:---|
+| `TEMPO_ENV` | `local`, `testing`, `production` (case-insensitive) | `local` (explicit) | `production` (fail-safe when unset/blank) | Fails fast on any unknown value |
+| `PORT` | Integer `1..65535` | `8080` | `8080` | Netty listen port |
+| `DATABASE_URL` | Non-blank string (**secret**) | `jdbc:postgresql://localhost:5432/tempo` | **Required** (startup fails if missing/blank) | Wrapped in `SecretValue`; redacted in `toString()` and `toSafeSummary()` |
+| `LOG_FORMAT` | `PRETTY`, `JSON` (case-insensitive) | `PRETTY` | `JSON` | Controls Logback console output format |
+| `READINESS_TIMEOUT_MS` | Positive integer (`>= 1`) | `2000` | `2000` | Timeout budget for `GET /health/ready` |
+
+- **Secret safety:** Sensitive keys (`DATABASE_URL`) are wrapped in `SecretValue`, whose `toString()`
+  always returns `[REDACTED]`. `AppConfig.toString()` delegates to `toSafeSummary()`, and validation
+  error messages never echo secret values.
+
+### Structured Logging, Correlation IDs & Privacy (`core/observability/`)
+
+- **Correlation IDs (`X-Request-Id` / MDC `correlationId`):**
+  - Incoming `X-Request-Id` headers are accepted only if non-empty, `<= 128` characters, and
+    matching `^[A-Za-z0-9._-]+$` (preventing header/log injection).
+  - Missing or unsafe values are replaced with a newly generated UUID.
+  - Every HTTP response echoes the effective correlation ID in `X-Request-Id`, and SLF4J MDC
+    carries `correlationId` for all route and error logs.
+- **Log formats (`LogFormatEncoder` in `logback.xml`):**
+  - `LOG_FORMAT=JSON`: Cloud Logging-friendly JSON lines with `timestamp`, `severity`, `message`,
+    `logger`, allowlisted MDC `correlationId`, and `stack_trace` (when an exception is logged).
+  - `LOG_FORMAT=PRETTY`: human-readable console pattern with `[correlationId]` for local dev.
+- **Privacy guardrails ([`docs/design/privacy-and-data-protection.md`](../design/privacy-and-data-protection.md)):**
+  - `CallLogging` logs only HTTP method, `call.request.path()` (never query strings), status code,
+    duration in ms, and `correlationId`.
+  - Never log query parameters, request/response bodies, tokens, credentials, user content (task
+    titles, descriptions, category names), or client IP addresses.
+
+### Health Probes (`features/health/`)
+
+| Route | Auth | Healthy Response | Unhealthy / Timed-Out Response |
+|:---|:---|:---|:---|
+| `GET /health/live` | None | `200 OK` `application/json` `{"status":"ok"}` | Never touches external dependencies |
+| `GET /health/ready` | None | `200 OK` `application/json` `{"status":"ready"}` | `503 Service Unavailable` `application/problem+json` (`code = "SERVICE_UNAVAILABLE"`, `retryable = true`) |
+
+- `GET /health/ready` evaluates the `ReadinessCheck` functional interface injected via
+  `AppDependencies`, bounded by `READINESS_TIMEOUT_MS` (`withTimeoutOrNull`). Exceptions thrown by
+  the check are logged server-side and mapped to a sanitized `503` without leaking internal errors.
+
+### RFC 9457 Error Contract & `ErrorCode` Catalog (`core/http/`)
+
+All error responses return `Content-Type: application/problem+json` with `ProblemDetails`:
+
+- Standard RFC 9457 fields: `type`, `title`, `status`, `detail`, `instance` (path only, no query string)
+- Tempo extension fields: `code` (`ErrorCode`), `retryable` (`Boolean`), `correlationId` (`String?`),
+  and optional `errors` (`List<FieldError>?`, omitted when absent)
+
+| `ErrorCode` | HTTP Status | `type` URI | Default `retryable` |
+|:---|:---|:---|:---|
+| `INVALID_REQUEST` | `400` (`405` on method not allowed) | `https://tempo.mandrecode.com/errors/invalid-request` | `false` |
+| `VALIDATION_FAILED` | `422` | `https://tempo.mandrecode.com/errors/validation-failed` | `false` |
+| `UNAUTHORIZED` | `401` | `https://tempo.mandrecode.com/errors/unauthorized` | `false` |
+| `FORBIDDEN` | `403` | `https://tempo.mandrecode.com/errors/forbidden` | `false` |
+| `NOT_FOUND` | `404` | `https://tempo.mandrecode.com/errors/not-found` | `false` |
+| `CONFLICT` | `409` | `https://tempo.mandrecode.com/errors/conflict` | `false` |
+| `SYNC_CURSOR_EXPIRED` | `410` | `https://tempo.mandrecode.com/errors/sync-cursor-expired` | `false` |
+| `INBOX_NOT_SHAREABLE` | `422` | `https://tempo.mandrecode.com/errors/inbox-not-shareable` | `false` |
+| `RATE_LIMITED` | `429` | `https://tempo.mandrecode.com/errors/rate-limited` | `true` |
+| `INTERNAL_ERROR` | `500` | `https://tempo.mandrecode.com/errors/internal-error` | `true` |
+| `SERVICE_UNAVAILABLE` | `503` | `https://tempo.mandrecode.com/errors/service-unavailable` | `true` |
+
+- `StatusPages` maps `ApiException`, `BadRequestException`/`ContentTransformationException` (`400`),
+  `404`/`405` responses, and any unhandled `Throwable` (`500` `INTERNAL_ERROR` with a generic safe
+  `detail`, zero stack-trace leakage, and full server-side exception logging with `correlationId`).
 
 ## PostgreSQL Persistence, Multi-Tenancy & Migrations (#286)
 
@@ -242,7 +331,7 @@ require a running Docker daemon and execute as part of `./gradlew :backend:test`
 - API endpoints must be verified against the OpenAPI contract so client and server DTOs cannot drift.
 - **Coverage thresholds (Kover):** `:backend` enforces **80% line** and **70% branch** coverage via
   `./gradlew :backend:koverVerify` (matching `:app`). Only the thin Netty entrypoint
-  `com.mandrecode.tempo.backend.MainKt` is excluded so `resolvePort` and `Application.module` stay
+  `com.mandrecode.tempo.backend.MainKt` is excluded so `AppConfig` and `Application.module` stay
   measured.
 - **Blocking CI pipeline & path filtering (#285):** `.github/workflows/ci.yml` uses a single
   workflow where `check-context` delegates changed-path classification to
@@ -276,9 +365,3 @@ releases:
 **Shared catalog convention:** Because `gradle/libs.versions.toml` is shared with `:app` and not in
 `release-please`'s `exclude-paths`, put backend dependency updates in `chore(#ID):` commits (hidden
 from `CHANGELOG.md`) or separate them from `feat:`/`fix:` commits when needed.
-
-## To Be Filled In During Phase 2 (#287)
-
-Update this document when the remaining Phase 2 issue lands:
-- Typed environment configuration keys, structured JSON logging, `/health/ready` probe, and RFC 9457
-  error code catalog (#287)
