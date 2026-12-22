@@ -24,6 +24,6 @@
 
 ## 5. Live Cloud Provisioning (Pending GCP Project Setup)
 
-- [ ] 5.1 Configure 14-day Cloud Logging retention (`gcloud logging buckets update _Default --location=global --retention-days=14` and EU regional bucket if configured) on staging and production GCP projects
+- [ ] 5.1 Configure 14-day Cloud Logging retention (`gcloud logging buckets update _Default --location=global --retention-days=14` and EU regional bucket if configured) on testing and production GCP projects
 - [ ] 5.2 Provision the 5 Cloud Monitoring log-based metrics (`tempo.sync.pushes_accepted`, `tempo.sync.conflicts_resolved`, `tempo.sync.batches_rejected`, `tempo.db.pool.waiting`, `tempo.db.query.duration_ms`) in GCP
-- [ ] 5.3 Provision the maintainer email notification channel, multi-region `GET /health/ready` uptime check & service-down alert, error-rate spike alert (with volume floor), and GCP/Neon `$5 / $15 / $30` billing budget alerts, then verify alert delivery on staging
+- [ ] 5.3 Provision the maintainer email notification channel, multi-region `GET /health/ready` uptime check & service-down alert, error-rate spike alert (with volume floor), and GCP/Neon `$5 / $15 / $30` billing budget alerts, then verify alert delivery on testing

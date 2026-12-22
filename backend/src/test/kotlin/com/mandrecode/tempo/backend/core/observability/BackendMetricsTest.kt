@@ -358,14 +358,14 @@ class BackendMetricsTest {
         val healthCheck = mockk<DatabaseHealthCheck>(relaxed = true)
         val dbDefaultDeps =
             AppDependencies.withDatabase(
-                config = AppConfig.devDefaults(),
+                config = AppConfig.localDefaults(),
                 databaseHealthCheck = healthCheck,
             )
         assertThat(dbDefaultDeps.metrics).isInstanceOf(StructuredLogBackendMetrics::class.java)
 
         val dbCustomDeps =
             AppDependencies.withDatabase(
-                config = AppConfig.devDefaults(),
+                config = AppConfig.localDefaults(),
                 databaseHealthCheck = healthCheck,
                 metrics = customMetrics,
             )

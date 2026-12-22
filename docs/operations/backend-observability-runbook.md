@@ -26,7 +26,7 @@ additional cost and with zero instrumentation code:
 | **Instance scaling** | `run.googleapis.com/container/instance_count` | Split by `state` (`active` vs `idle`) to confirm scale-to-zero behavior |
 | **CPU & memory pressure** | `run.googleapis.com/container/cpu/utilizations`, `memory/utilizations` | 95th/99th percentile utilization against 1 vCPU / 512 MiB container limits |
 
-Inspect these directly in **Cloud Console → Cloud Run → `tempo-backend-prod` → Metrics** or build a
+Inspect these directly in **Cloud Console → Cloud Run → `tempo-backend-prod` (or `tempo-backend-testing`) → Metrics** or build a
 single Cloud Monitoring dashboard combining them with the log-based metrics below.
 
 ---
@@ -35,7 +35,7 @@ single Cloud Monitoring dashboard combining them with the log-based metrics belo
 
 ### 2.1 Application Metric Schema (`StructuredLogBackendMetrics`)
 
-In `staging` and `production` (`LOG_FORMAT=JSON`), `StructuredLogBackendMetrics` logs structured JSON
+In `testing` and `production` (`LOG_FORMAT=JSON`), `StructuredLogBackendMetrics` logs structured JSON
 events to stdout via logger `com.mandrecode.tempo.backend.metrics`. `LogFormatEncoder` enforces a
 strict field allowlist (`MetricFields.ALLOWLISTED_KEYS`) so **zero** user content, account IDs, task
 titles, tokens, or unlisted MDC/structured keys can ever reach Cloud Logging.
@@ -56,8 +56,8 @@ allowlisted `correlationId`.
 Set your project once before running any commands below:
 
 ```bash
-export PROJECT_ID="tempo-backend-prod"        # or tempo-backend-staging
-export SERVICE_NAME="tempo-backend-prod"      # Cloud Run service name
+export PROJECT_ID="tempo-backend-prod"        # or tempo-backend-testing
+export SERVICE_NAME="tempo-backend-prod"      # Cloud Run service name (or tempo-backend-testing)
 export REGION="europe-west1"
 export MAINTAINER_EMAIL="ops@tempo.mandrecode.com"
 export API_HOST="api.tempo.mandrecode.com"

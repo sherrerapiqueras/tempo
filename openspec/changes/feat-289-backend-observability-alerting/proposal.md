@@ -2,7 +2,7 @@
 
 ## Why
 
-GitHub issue [#289](https://github.com/sherrerapiqueras/Tempo-and-Habits/issues/289) (`infra: backend observability and alerting`, part of Epic #273) closes the operational visibility gap for `:backend` before staging and production deployments go live. Without a privacy-safe metrics abstraction, database pool telemetry, log retention enforcement, alerting policies, and an incident runbook, a solo maintainer cannot detect service outages, error-rate spikes, database pool exhaustion, or sync regressions without introducing a heavy Prometheus/Grafana stack that conflicts with Cloud Run's scale-to-zero cost model.
+GitHub issue [#289](https://github.com/sherrerapiqueras/Tempo-and-Habits/issues/289) (`infra: backend observability and alerting`, part of Epic #273) closes the operational visibility gap for `:backend` before testing and production deployments go live. Without a privacy-safe metrics abstraction, database pool telemetry, log retention enforcement, alerting policies, and an incident runbook, a solo maintainer cannot detect service outages, error-rate spikes, database pool exhaustion, or sync regressions without introducing a heavy Prometheus/Grafana stack that conflicts with Cloud Run's scale-to-zero cost model.
 
 ## What Changes
 
