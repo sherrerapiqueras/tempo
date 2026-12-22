@@ -1,0 +1,51 @@
+# android-cloud-account Specification
+
+## Purpose
+
+Defines the opt-in Android anonymous cloud account feature, including feature-flag gating, hardware-bound Keystore credential storage excluded from backups, Ktor API client refresh serialization, and local-first account management without automatic sign-in.
+
+## Requirements
+
+### Requirement: Feature-flagged cloud account entry point
+Android SHALL gate cloud account initialization and Settings UI behind `FeatureFlag.CLOUD_ACCOUNT` (`activationIssue = 274`, `debug = true`, `release = false`). When disabled, the Settings screen SHALL omit the Cloud Account section and make zero network calls.
+
+#### Scenario: Flag disabled hides UI and prevents network access
+- **WHEN** `FeatureFlag.CLOUD_ACCOUNT` is disabled (default in release builds)
+- **THEN** the Cloud Account section is not rendered in Settings and no cloud account API request is performed
+
+#### Scenario: Flag enabled exposes Settings Cloud Account section
+- **WHEN** `FeatureFlag.CLOUD_ACCOUNT` is enabled (default in debug builds)
+- **THEN** Settings renders the Cloud Account section allowing opt-in account creation, viewing registered devices, and revoking a device, with all strings localized across every `values-*/strings.xml` locale
+
+### Requirement: Hardware-bound credential storage excluded from backups
+Android SHALL store cloud account credentials (`accountId`, `deviceId`, `accessToken`, `refreshToken`, `expiresAt`) in `tempo_cloud_secret_prefs`, encrypted with AES-256-GCM under alternating Android Keystore aliases, and excluded from Auto Backup and device-to-device transfer in both `backup_rules.xml` and `data_extraction_rules.xml`.
+
+#### Scenario: Round-trip credential save, read, and clear
+- **WHEN** credentials are saved via `KeystoreCloudCredentialStore` and later read back
+- **THEN** the decrypted credentials match what was stored, rotation replaces the blob atomically under the alternate Keystore alias, and `clear()` deletes both the preferences entries and Keystore aliases
+
+#### Scenario: Corrupted or invalidated Keystore key fails closed
+- **WHEN** the stored ciphertext is corrupted or its Android Keystore key has been invalidated
+- **THEN** reading credentials returns `null` without crashing the app
+
+#### Scenario: Cloud secret prefs excluded from backup and transfer
+- **WHEN** Android Auto Backup or device-to-device transfer rules are evaluated
+- **THEN** `tempo_cloud_secret_prefs.xml` is excluded from legacy Auto Backup, cloud backup, and device transfer
+
+### Requirement: Opt-in API client with configurable base URL and Mutex-serialized refresh
+Android SHALL communicate with the backend via Ktor Client configured with `TEMPO_API_BASE_URL` (`http://10.0.2.2:8080` debug default, `-Ptempo.apiBaseUrl` override, empty release default). On `401 Unauthorized` from an authenticated endpoint, `CloudAccountRepository` SHALL serialize token refresh with a `Mutex` so concurrent requests perform at most one refresh call.
+
+#### Scenario: Concurrent 401 responses trigger a single refresh
+- **WHEN** multiple authenticated requests fail with `401 Unauthorized` concurrently while holding the same stale access token
+- **THEN** the repository acquires its refresh `Mutex`, calls `POST /v1/auth/refresh` once, persists the rotated tokens, and retries subsequent callers with the fresh access token
+
+#### Scenario: Rejected refresh clears local cloud credentials
+- **WHEN** `POST /v1/auth/refresh` responds with `401 Unauthorized`
+- **THEN** the repository clears stored cloud credentials and surfaces an unauthenticated/session-revoked state instead of retrying indefinitely
+
+### Requirement: Local-first account management without automatic sign-in
+Android SHALL remain strictly local-first: it SHALL NOT automatically create a cloud account on startup, and SHALL only call `POST /v1/accounts` when the user explicitly opts in from Settings → Cloud Account.
+
+#### Scenario: Cold start performs zero cloud requests
+- **WHEN** the app launches with `FeatureFlag.CLOUD_ACCOUNT` enabled and no stored cloud credentials
+- **THEN** zero HTTP requests are sent to the backend until the user triggers account creation
