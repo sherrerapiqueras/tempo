@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.23.0](https://github.com/sherrerapiqueras/tempo/compare/v1.22.0...v1.23.0) (2026-12-22)
+
+
+### Features
+
+* **#286:** add PostgreSQL schema, Flyway migrations, RLS multi-tenancy, and local dev stack ([#613](https://github.com/sherrerapiqueras/tempo/issues/613)) ([09a25d1](https://github.com/sherrerapiqueras/tempo/commit/09a25d125cffca4bf70824cb8d443a36fc032b77)), refs [#286](https://github.com/sherrerapiqueras/tempo/issues/286)
+* **#287:** add backend service baseline for config, logging, probes, and error contract ([#614](https://github.com/sherrerapiqueras/tempo/issues/614)) ([bf3dd87](https://github.com/sherrerapiqueras/tempo/commit/bf3dd87c4cf1d4c86ae88a96cb6116389184831d)), refs [#287](https://github.com/sherrerapiqueras/tempo/issues/287)
+
 ## [1.22.0](https://github.com/sherrerapiqueras/tempo/compare/v1.21.0...v1.22.0) (2026-12-20)
 
 
