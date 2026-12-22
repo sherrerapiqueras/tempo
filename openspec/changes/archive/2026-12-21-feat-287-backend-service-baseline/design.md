@@ -23,9 +23,9 @@ See `proposal.md` for motivation and scope. `:backend` is currently a plain-JVM 
 - **Choice:** `AppConfig`, `AppEnvironment`, `LogFormat`, `SecretValue`, and `AppConfigException` in `com.mandrecode.tempo.backend.core.config`.
   - `SecretValue(val value: String)` overrides `toString()` to return `"[REDACTED]"` while implementing value equality (`equals`/`hashCode`) for clean testing. It is intentionally NOT a `data class` so the compiler cannot synthesize a `toString()` that prints `value`.
   - `AppConfig.fromEnv(env: Map<String, String>)` parses all keys independently into an accumulated `List<String>` of validation errors, throwing `AppConfigException(errors)` if non-empty.
-  - `TEMPO_ENV` defaults to `DEVELOPMENT` when absent or blank (preserving zero-config `./gradlew :backend:run`), parses `development`/`staging`/`production` case-insensitively, and fails fast on any unknown value.
-  - `DATABASE_URL` defaults to `jdbc:postgresql://localhost:5432/tempo` only in `DEVELOPMENT`; in `STAGING`/`PRODUCTION` it is strictly required and non-blank. Validation messages never echo raw `DATABASE_URL` values.
-  - `LOG_FORMAT` defaults to `PRETTY` in `DEVELOPMENT` and `JSON` in `STAGING`/`PRODUCTION`, and accepts explicit `PRETTY` or `JSON` (case-insensitive).
+  - `TEMPO_ENV` defaults fail-safe to `PRODUCTION` when absent or blank (never silently defaults to `LOCAL`), parses `local`/`testing`/`production` case-insensitively, and fails fast on any unknown value.
+  - `DATABASE_URL` defaults to `jdbc:postgresql://localhost:5432/tempo` only in `LOCAL`; in `TESTING`/`PRODUCTION` (and when `TEMPO_ENV` is unset) it is strictly required and non-blank. Validation messages never echo raw `DATABASE_URL` values.
+  - `LOG_FORMAT` defaults to `PRETTY` in `LOCAL` and `JSON` in `TESTING`/`PRODUCTION` (and when `TEMPO_ENV` is unset), and accepts explicit `PRETTY` or `JSON` (case-insensitive).
   - `PORT` defaults to `8080`, range `1..65535`.
   - `READINESS_TIMEOUT_MS` defaults to `2000`, positive `Int` (`>= 1`).
   - `AppConfig.toString()` delegates to `toSafeSummary()` so accidental logging of `AppConfig` never exposes secrets.

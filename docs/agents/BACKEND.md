@@ -117,7 +117,7 @@ backend/
 ```bash
 ./gradlew :backend:build            # Compile, test, and package :backend
 ./gradlew :backend:test             # Run backend JUnit Jupiter tests
-./gradlew :backend:run              # Start the Ktor Netty server locally (default port 8080; override via PORT)
+TEMPO_ENV=local ./gradlew :backend:run # Start Ktor Netty locally (TEMPO_ENV=local required for local defaults; default port 8080, override via PORT)
 ./gradlew :backend:ktlintFormat     # Auto-fix formatting for backend sources
 ./gradlew :backend:ktlintCheck      # Verify formatting (plain-JVM `ktlint_official` rules, android = false)
 ./gradlew :backend:detekt           # Static analysis against backend/detekt.yml (zero baseline)
@@ -174,9 +174,9 @@ All runtime configuration is parsed at startup via `AppConfig.fromEnv(env: Map<S
 Every key is validated up front; if one or more keys are missing or invalid, startup fails fast
 with a single `AppConfigException` listing **all** errors.
 
-| Key | Type / Allowed Values | Default (`development`) | Default (`staging` / `production`) | Notes |
+| Key | Type / Allowed Values | Default (`local`) | Default (`testing` / `production`) | Notes |
 |:---|:---|:---|:---|:---|
-| `TEMPO_ENV` | `development`, `staging`, `production` (case-insensitive) | `development` (when unset/blank) | — | Fails fast on any unknown value |
+| `TEMPO_ENV` | `local`, `testing`, `production` (case-insensitive) | `local` (explicit) | `production` (fail-safe when unset/blank) | Fails fast on any unknown value |
 | `PORT` | Integer `1..65535` | `8080` | `8080` | Netty listen port |
 | `DATABASE_URL` | Non-blank string (**secret**) | `jdbc:postgresql://localhost:5432/tempo` | **Required** (startup fails if missing/blank) | Wrapped in `SecretValue`; redacted in `toString()` and `toSafeSummary()` |
 | `LOG_FORMAT` | `PRETTY`, `JSON` (case-insensitive) | `PRETTY` | `JSON` | Controls Logback console output format |

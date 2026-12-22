@@ -25,7 +25,7 @@ The backend service SHALL validate typed environment configuration (`AppConfig.f
 - **THEN** the service responds with status `200 OK`, `Content-Type` matching `application/json`, an `X-Request-Id` header, and a JSON object containing `"status": "ok"`
 
 #### Scenario: Local process startup on configured port
-- **WHEN** the service is started via `./gradlew :backend:run` with default development configuration or overridden `PORT`
+- **WHEN** the service is started via `./gradlew :backend:run` with `TEMPO_ENV=local` and default or overridden `PORT`
 - **THEN** `AppConfig.fromEnv` validates the environment, binds the HTTP server to the configured port, and answers `GET /health/live` and `GET /health/ready` until shut down
 
 ### Requirement: Zero-baseline static analysis and formatting

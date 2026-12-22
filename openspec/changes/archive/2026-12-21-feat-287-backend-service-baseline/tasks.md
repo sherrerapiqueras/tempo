@@ -6,7 +6,7 @@
 
 ## 2. Typed Configuration & Secret Protection
 
-- [x] 2.1 Implement `core/config/` (`AppEnvironment`, `LogFormat`, `SecretValue`, `AppConfigException`, `AppConfig.fromEnv`, `toSafeSummary`, redacted `toString()`) and verify with unit tests covering defaults, dev vs staging/prod, multi-error collection, unknown `TEMPO_ENV`, invalid numeric/enum values, and secret redaction.
+- [x] 2.1 Implement `core/config/` (`AppEnvironment`, `LogFormat`, `SecretValue`, `AppConfigException`, `AppConfig.fromEnv`, `toSafeSummary`, redacted `toString()`) and verify with unit tests covering defaults, `local` vs `testing`/`production` (with fail-safe `PRODUCTION` default when `TEMPO_ENV` is unset), multi-error collection, unknown `TEMPO_ENV`, invalid numeric/enum values, and secret redaction.
 
 ## 3. Structured Logging & Request Correlation
 

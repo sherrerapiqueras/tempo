@@ -112,11 +112,12 @@ class LogFormatEncoder : EncoderBase<ILoggingEvent>() {
                 explicitFormat?.takeIf { it.isNotBlank() }
                     ?: systemProperty?.takeIf { it.isNotBlank() }
                     ?: env[AppConfig.ENV_LOG_FORMAT]?.takeIf { it.isNotBlank() }
-            if (candidate != null) {
-                return LogFormat.parse(candidate) ?: LogFormat.PRETTY
+            val parsedCandidate = candidate?.let(LogFormat::parse)
+            if (parsedCandidate != null) {
+                return parsedCandidate
             }
-            val parsedEnv = env[AppConfig.ENV_TEMPO_ENV]?.let(AppEnvironment::parse) ?: AppEnvironment.DEVELOPMENT
-            return if (parsedEnv.isDevelopment) LogFormat.PRETTY else LogFormat.JSON
+            val parsedEnv = env[AppConfig.ENV_TEMPO_ENV]?.let(AppEnvironment::parse) ?: AppEnvironment.PRODUCTION
+            return if (parsedEnv.isLocal) LogFormat.PRETTY else LogFormat.JSON
         }
     }
 }

@@ -17,19 +17,19 @@ The `:backend` service SHALL load its runtime configuration through a pure-Kotli
 - **WHEN** `AppConfig.fromEnv` is called with `TEMPO_ENV=qa`
 - **THEN** `AppConfig.fromEnv` fails fast with an `AppConfigException` reporting `TEMPO_ENV` as invalid while still reporting any other invalid explicit keys
 
-### Requirement: Environment-aware defaults and strict non-development requirements
-The configuration parser SHALL support `AppEnvironment` values `DEVELOPMENT`, `STAGING`, and `PRODUCTION` parsed case-insensitively from `TEMPO_ENV` (defaulting to `DEVELOPMENT` only when `TEMPO_ENV` is unset or blank), apply local defaults only in `DEVELOPMENT`, and require an explicit non-blank `DATABASE_URL` in `STAGING` and `PRODUCTION`.
+### Requirement: Environment-aware defaults and strict non-local requirements
+The configuration parser SHALL support `AppEnvironment` values `LOCAL`, `TESTING`, and `PRODUCTION` parsed case-insensitively from `TEMPO_ENV` (defaulting fail-safe to `PRODUCTION` when `TEMPO_ENV` is unset or blank), apply local defaults only in `LOCAL`, and require an explicit non-blank `DATABASE_URL` in `TESTING` and `PRODUCTION` (including when `TEMPO_ENV` is unset).
 
-#### Scenario: Development defaults when optional keys are omitted
-- **WHEN** `AppConfig.fromEnv` is called with an empty map or `TEMPO_ENV=development`
-- **THEN** it succeeds with `environment = DEVELOPMENT`, `port = 8080`, `logFormat = PRETTY`, `readinessTimeoutMs = 2000`, and a non-blank local development `databaseUrl` default
+#### Scenario: Local defaults when optional keys are omitted
+- **WHEN** `AppConfig.fromEnv` is called with `TEMPO_ENV=local`
+- **THEN** it succeeds with `environment = LOCAL`, `port = 8080`, `logFormat = PRETTY`, `readinessTimeoutMs = 2000`, and a non-blank local `databaseUrl` default
 
-#### Scenario: Staging and production defaults and mandatory DATABASE_URL
-- **WHEN** `AppConfig.fromEnv` is called with `TEMPO_ENV=staging` or `TEMPO_ENV=production` and a valid non-blank `DATABASE_URL`
+#### Scenario: Testing and production defaults and mandatory DATABASE_URL
+- **WHEN** `AppConfig.fromEnv` is called with `TEMPO_ENV=testing`, `TEMPO_ENV=production`, or unset `TEMPO_ENV` and a valid non-blank `DATABASE_URL`
 - **THEN** it succeeds with `logFormat = JSON` by default, `port = 8080`, `readinessTimeoutMs = 2000`, and the configured `databaseUrl`
 
-#### Scenario: Staging or production fails without DATABASE_URL
-- **WHEN** `AppConfig.fromEnv` is called with `TEMPO_ENV=staging` or `TEMPO_ENV=production` and `DATABASE_URL` is missing or blank
+#### Scenario: Testing, production, or unset TEMPO_ENV fails without DATABASE_URL
+- **WHEN** `AppConfig.fromEnv` is called with `TEMPO_ENV=testing`, `TEMPO_ENV=production`, or unset `TEMPO_ENV` and `DATABASE_URL` is missing or blank
 - **THEN** `AppConfig.fromEnv` fails with an `AppConfigException` reporting `DATABASE_URL` as required
 
 ### Requirement: Secret redaction in string representations and summaries

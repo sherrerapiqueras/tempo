@@ -248,6 +248,14 @@ class ObservabilityTest {
             LogFormatEncoder.resolveFormat(
                 explicitFormat = null,
                 systemProperty = null,
+                env = mapOf(AppConfig.ENV_TEMPO_ENV to "testing"),
+            ),
+        ).isEqualTo(LogFormat.JSON)
+
+        assertThat(
+            LogFormatEncoder.resolveFormat(
+                explicitFormat = null,
+                systemProperty = null,
                 env = mapOf(AppConfig.ENV_TEMPO_ENV to "production"),
             ),
         ).isEqualTo(LogFormat.JSON)
@@ -256,7 +264,7 @@ class ObservabilityTest {
             LogFormatEncoder.resolveFormat(
                 explicitFormat = null,
                 systemProperty = null,
-                env = mapOf(AppConfig.ENV_TEMPO_ENV to "development"),
+                env = mapOf(AppConfig.ENV_TEMPO_ENV to "local"),
             ),
         ).isEqualTo(LogFormat.PRETTY)
 
@@ -266,7 +274,7 @@ class ObservabilityTest {
                 systemProperty = null,
                 env = emptyMap(),
             ),
-        ).isEqualTo(LogFormat.PRETTY)
+        ).isEqualTo(LogFormat.JSON)
 
         assertThat(
             formatHttpCallLog(

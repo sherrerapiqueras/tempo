@@ -140,7 +140,7 @@ class HealthRoutesTest {
             val shortTimeoutConfig =
                 AppConfig.fromEnv(
                     mapOf(
-                        AppConfig.ENV_TEMPO_ENV to "development",
+                        AppConfig.ENV_TEMPO_ENV to "local",
                         AppConfig.ENV_READINESS_TIMEOUT_MS to "50",
                     ),
                 )
@@ -189,7 +189,7 @@ class HealthRoutesTest {
             coEvery { databaseClient.isHealthy() } returnsMany listOf(true, false)
             val dependencies =
                 AppDependencies.withDatabase(
-                    config = AppConfig.devDefaults(),
+                    config = AppConfig.localDefaults(),
                     databaseHealthCheck = DatabaseHealthCheck(databaseClient),
                 )
             application {

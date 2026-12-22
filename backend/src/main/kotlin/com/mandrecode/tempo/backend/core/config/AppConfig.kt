@@ -9,13 +9,13 @@ import kotlin.time.Duration.Companion.milliseconds
 enum class AppEnvironment(
     val envValue: String,
 ) {
-    DEVELOPMENT("development"),
-    STAGING("staging"),
+    LOCAL("local"),
+    TESTING("testing"),
     PRODUCTION("production"),
     ;
 
-    val isDevelopment: Boolean
-        get() = this == DEVELOPMENT
+    val isLocal: Boolean
+        get() = this == LOCAL
 
     companion object {
         fun parse(raw: String): AppEnvironment? {
@@ -110,7 +110,7 @@ data class AppConfig(
         const val MIN_PORT = 1
         const val MAX_PORT = 65535
         const val DEFAULT_READINESS_TIMEOUT_MS = 2000
-        const val DEV_DEFAULT_DATABASE_URL = "jdbc:postgresql://localhost:5432/tempo"
+        const val LOCAL_DEFAULT_DATABASE_URL = "jdbc:postgresql://localhost:5432/tempo"
 
         fun fromEnv(env: Map<String, String>): AppConfig {
             val errors = mutableListOf<String>()
@@ -134,14 +134,14 @@ data class AppConfig(
             )
         }
 
-        fun devDefaults(): AppConfig = fromEnv(mapOf(ENV_TEMPO_ENV to AppEnvironment.DEVELOPMENT.envValue))
+        fun localDefaults(): AppConfig = fromEnv(mapOf(ENV_TEMPO_ENV to AppEnvironment.LOCAL.envValue))
 
         private fun parseEnvironment(
             raw: String?,
             errors: MutableList<String>,
         ): AppEnvironment? {
             if (raw.isNullOrBlank()) {
-                return AppEnvironment.DEVELOPMENT
+                return AppEnvironment.PRODUCTION
             }
             val parsed = AppEnvironment.parse(raw)
             if (parsed == null) {
@@ -177,11 +177,11 @@ data class AppConfig(
                 return SecretValue(trimmed)
             }
             return when (environment) {
-                AppEnvironment.DEVELOPMENT -> {
-                    SecretValue(DEV_DEFAULT_DATABASE_URL)
+                AppEnvironment.LOCAL -> {
+                    SecretValue(LOCAL_DEFAULT_DATABASE_URL)
                 }
 
-                AppEnvironment.STAGING, AppEnvironment.PRODUCTION -> {
+                AppEnvironment.TESTING, AppEnvironment.PRODUCTION -> {
                     errors += "$ENV_DATABASE_URL: required non-blank value when $ENV_TEMPO_ENV=${environment.envValue}"
                     null
                 }
@@ -199,8 +199,8 @@ data class AppConfig(
         ): LogFormat? {
             if (raw.isNullOrBlank()) {
                 return when (environment) {
-                    AppEnvironment.DEVELOPMENT -> LogFormat.PRETTY
-                    AppEnvironment.STAGING, AppEnvironment.PRODUCTION -> LogFormat.JSON
+                    AppEnvironment.LOCAL -> LogFormat.PRETTY
+                    AppEnvironment.TESTING, AppEnvironment.PRODUCTION -> LogFormat.JSON
                     null -> null
                 }
             }

@@ -28,7 +28,7 @@ data class AppDependencies(
             }
 
         fun default(
-            config: AppConfig = AppConfig.devDefaults(),
+            config: AppConfig = AppConfig.localDefaults(),
             readinessCheck: ReadinessCheck = ReadinessCheck { true },
         ): AppDependencies =
             AppDependencies(

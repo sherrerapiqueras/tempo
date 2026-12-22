@@ -7,33 +7,56 @@ import kotlin.time.Duration.Companion.milliseconds
 
 class AppConfigTest {
     @Test
-    fun `fromEnv uses development defaults when env is empty`() {
-        val config = AppConfig.fromEnv(emptyMap())
+    fun `fromEnv uses local defaults when TEMPO_ENV is local`() {
+        val config = AppConfig.fromEnv(mapOf(AppConfig.ENV_TEMPO_ENV to "local"))
 
-        assertThat(config.environment).isEqualTo(AppEnvironment.DEVELOPMENT)
+        assertThat(config.environment).isEqualTo(AppEnvironment.LOCAL)
+        assertThat(config.environment.isLocal).isTrue()
         assertThat(config.port).isEqualTo(AppConfig.DEFAULT_PORT)
-        assertThat(config.databaseUrl).isEqualTo(SecretValue(AppConfig.DEV_DEFAULT_DATABASE_URL))
+        assertThat(config.databaseUrl).isEqualTo(SecretValue(AppConfig.LOCAL_DEFAULT_DATABASE_URL))
         assertThat(config.logFormat).isEqualTo(LogFormat.PRETTY)
         assertThat(config.readinessTimeoutMs).isEqualTo(AppConfig.DEFAULT_READINESS_TIMEOUT_MS)
         assertThat(config.readinessTimeout).isEqualTo(2000.milliseconds)
     }
 
     @Test
-    fun `fromEnv parses case-insensitive development, staging, and production environments`() {
-        val dev = AppConfig.fromEnv(mapOf(AppConfig.ENV_TEMPO_ENV to "  DeVeLoPmEnT  "))
-        assertThat(dev.environment).isEqualTo(AppEnvironment.DEVELOPMENT)
-        assertThat(dev.logFormat).isEqualTo(LogFormat.PRETTY)
+    fun `fromEnv defaults fail-safe to PRODUCTION when TEMPO_ENV is unset or blank`() {
+        val missingDb =
+            assertThrows<AppConfigException> {
+                AppConfig.fromEnv(emptyMap())
+            }
+        assertThat(missingDb.errors).hasSize(1)
+        assertThat(missingDb.errors.single()).contains(AppConfig.ENV_DATABASE_URL)
 
-        val staging =
+        val prodFallback =
             AppConfig.fromEnv(
                 mapOf(
-                    AppConfig.ENV_TEMPO_ENV to "STAGING",
-                    AppConfig.ENV_DATABASE_URL to "jdbc:postgresql://staging-db:5432/tempo",
+                    AppConfig.ENV_TEMPO_ENV to "   ",
+                    AppConfig.ENV_DATABASE_URL to "jdbc:postgresql://prod-db:5432/tempo",
                 ),
             )
-        assertThat(staging.environment).isEqualTo(AppEnvironment.STAGING)
-        assertThat(staging.logFormat).isEqualTo(LogFormat.JSON)
-        assertThat(staging.databaseUrl.value).isEqualTo("jdbc:postgresql://staging-db:5432/tempo")
+        assertThat(prodFallback.environment).isEqualTo(AppEnvironment.PRODUCTION)
+        assertThat(prodFallback.environment.isLocal).isFalse()
+        assertThat(prodFallback.logFormat).isEqualTo(LogFormat.JSON)
+    }
+
+    @Test
+    fun `fromEnv parses case-insensitive local, testing, and production environments`() {
+        val local = AppConfig.fromEnv(mapOf(AppConfig.ENV_TEMPO_ENV to "  LoCaL  "))
+        assertThat(local.environment).isEqualTo(AppEnvironment.LOCAL)
+        assertThat(local.logFormat).isEqualTo(LogFormat.PRETTY)
+
+        val testing =
+            AppConfig.fromEnv(
+                mapOf(
+                    AppConfig.ENV_TEMPO_ENV to "TESTING",
+                    AppConfig.ENV_DATABASE_URL to "jdbc:postgresql://testing-db:5432/tempo",
+                ),
+            )
+        assertThat(testing.environment).isEqualTo(AppEnvironment.TESTING)
+        assertThat(testing.environment.isLocal).isFalse()
+        assertThat(testing.logFormat).isEqualTo(LogFormat.JSON)
+        assertThat(testing.databaseUrl.value).isEqualTo("jdbc:postgresql://testing-db:5432/tempo")
 
         val prod =
             AppConfig.fromEnv(
@@ -57,6 +80,7 @@ class AppConfigTest {
         val low =
             AppConfig.fromEnv(
                 mapOf(
+                    AppConfig.ENV_TEMPO_ENV to "local",
                     AppConfig.ENV_PORT to "1",
                     AppConfig.ENV_READINESS_TIMEOUT_MS to "1",
                 ),
@@ -64,13 +88,19 @@ class AppConfigTest {
         assertThat(low.port).isEqualTo(1)
         assertThat(low.readinessTimeoutMs).isEqualTo(1)
 
-        val high = AppConfig.fromEnv(mapOf(AppConfig.ENV_PORT to "65535"))
+        val high =
+            AppConfig.fromEnv(
+                mapOf(
+                    AppConfig.ENV_TEMPO_ENV to "local",
+                    AppConfig.ENV_PORT to "65535",
+                ),
+            )
         assertThat(high.port).isEqualTo(65535)
     }
 
     @Test
-    fun `fromEnv requires explicit non-blank DATABASE_URL in staging and production`() {
-        for (envName in listOf("staging", "production")) {
+    fun `fromEnv requires explicit non-blank DATABASE_URL in testing and production`() {
+        for (envName in listOf("testing", "production")) {
             val missing =
                 assertThrows<AppConfigException> {
                     AppConfig.fromEnv(mapOf(AppConfig.ENV_TEMPO_ENV to envName))
@@ -93,7 +123,16 @@ class AppConfigTest {
     }
 
     @Test
-    fun `fromEnv fails fast on unknown TEMPO_ENV while still validating other explicit keys`() {
+    fun `fromEnv fails fast on unknown TEMPO_ENV including legacy names while still validating other explicit keys`() {
+        for (legacyEnv in listOf("development", "staging")) {
+            val legacyException =
+                assertThrows<AppConfigException> {
+                    AppConfig.fromEnv(mapOf(AppConfig.ENV_TEMPO_ENV to legacyEnv))
+                }
+            assertThat(legacyException.errors).hasSize(1)
+            assertThat(legacyException.errors.single()).contains(AppConfig.ENV_TEMPO_ENV)
+        }
+
         val exception =
             assertThrows<AppConfigException> {
                 AppConfig.fromEnv(
@@ -140,7 +179,12 @@ class AppConfigTest {
         for (badPort in listOf("0", "-1", "65536", "abc")) {
             val exception =
                 assertThrows<AppConfigException> {
-                    AppConfig.fromEnv(mapOf(AppConfig.ENV_PORT to badPort))
+                    AppConfig.fromEnv(
+                        mapOf(
+                            AppConfig.ENV_TEMPO_ENV to "local",
+                            AppConfig.ENV_PORT to badPort,
+                        ),
+                    )
                 }
             assertThat(exception.errors).hasSize(1)
             assertThat(exception.errors.single()).contains(AppConfig.ENV_PORT)
@@ -149,7 +193,12 @@ class AppConfigTest {
         for (badTimeout in listOf("0", "-10", "not-a-number")) {
             val exception =
                 assertThrows<AppConfigException> {
-                    AppConfig.fromEnv(mapOf(AppConfig.ENV_READINESS_TIMEOUT_MS to badTimeout))
+                    AppConfig.fromEnv(
+                        mapOf(
+                            AppConfig.ENV_TEMPO_ENV to "local",
+                            AppConfig.ENV_READINESS_TIMEOUT_MS to badTimeout,
+                        ),
+                    )
                 }
             assertThat(exception.errors).hasSize(1)
             assertThat(exception.errors.single()).contains(AppConfig.ENV_READINESS_TIMEOUT_MS)
