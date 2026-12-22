@@ -106,8 +106,10 @@ backend/
 - **Language & runtime:** Latest stable Kotlin (matching `libs.versions.toml`, currently `2.5.0`) on
   **JDK 25 LTS** via `kotlin { jvmToolchain(25) }`
 - **Server framework:** Latest stable **Ktor** (`3.6.3`) with **Netty** (`ktor-server-netty`),
-  `ContentNegotiation` (`kotlinx.serialization`), `Routing`, `CallId`, `CallLogging`
-  (`logback-classic` + `logstash-logback-encoder`), and `StatusPages`
+  `Auth` (`ktor-server-auth`), `ContentNegotiation` (`kotlinx.serialization`), `Routing`, `CallId`,
+  `CallLogging` (`logback-classic` + `logstash-logback-encoder`), and `StatusPages`
+- **Authentication / JOSE:** `com.nimbusds:nimbus-jose-jwt` (`10.11.1`) for HS256 JWT access tokens
+  with `kid` rotation and HMAC-SHA256-hashed opaque refresh tokens (shared with #292)
 - **Packaging:** Standard Gradle `application` plugin (`mainClass = "com.mandrecode.tempo.backend.MainKt"`),
   supporting `./gradlew :backend:run` locally and `./gradlew :backend:installDist` for container builds
 - **Datastore:** PostgreSQL 17 with migration-managed schema — Exposed v1 SQL DSL (`exposed-core`,
