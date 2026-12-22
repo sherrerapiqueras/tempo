@@ -34,6 +34,43 @@ data class DevicesListResponseDto(
     val devices: List<CloudDeviceDto>,
 )
 
+/** Response body returned by `GET /v1/account` (#292). */
+@Serializable
+data class AccountSummaryResponseDto(
+    val accountId: String,
+    val createdAt: String,
+    val linkedProviders: List<String> = emptyList(),
+    val deviceCount: Int,
+)
+
+/** Request body for `POST /v1/account/link` (#292). */
+@Serializable
+data class LinkIdentityRequestDto(
+    val provider: String,
+    val idToken: String,
+    val confirmMerge: Boolean = false,
+)
+
+/** Response body returned by `POST /v1/account/link` on HTTP 200 (#292). */
+@Serializable
+data class LinkIdentityResponseDto(
+    val outcome: String,
+    val accountId: String,
+    val linkedProviders: List<String> = emptyList(),
+    val deviceId: String? = null,
+    val accessToken: String? = null,
+    val refreshToken: String? = null,
+    val tokenType: String? = null,
+    val expiresAt: String? = null,
+)
+
+/** Request body for `POST /v1/auth/sign-in` (#292). */
+@Serializable
+data class SignInRequestDto(
+    val provider: String,
+    val idToken: String,
+)
+
 /** Field-level validation error inside [ProblemDetailsDto]. */
 @Serializable
 data class FieldErrorDto(

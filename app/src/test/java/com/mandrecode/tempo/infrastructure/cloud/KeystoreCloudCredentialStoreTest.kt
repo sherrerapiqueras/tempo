@@ -238,4 +238,75 @@ class KeystoreCloudCredentialStoreTest {
         assertThat(formatted).doesNotContain(sampleCredential.refreshToken)
         assertThat(formatted).contains("[REDACTED]")
     }
+
+    @Test
+    fun givenLocalDisplayLabel_whenSavedAndRefreshed_thenPersistsOnlyForSameAccountAndClearsOnClear() {
+        val prefs = InMemorySharedPreferences()
+        val keyProvider = InMemoryKeyProvider()
+        val store = KeystoreCloudCredentialStore(prefsProvider = { prefs }, keyProvider = keyProvider)
+
+        store.save(sampleCredential, displayLabel = "  Sergio  ")
+        assertThat(store.read()).isEqualTo(sampleCredential)
+        assertThat(store.readDisplayLabel()).isEqualTo("Sergio")
+
+        // Same-account token rotation preserves local display label.
+        val refreshed = sampleCredential.copy(accessToken = "rotated-access", refreshToken = "rotated-refresh")
+        store.save(refreshed)
+        assertThat(store.read()).isEqualTo(refreshed)
+        assertThat(store.readDisplayLabel()).isEqualTo("Sergio")
+
+        // Explicit label update overwrites label.
+        store.saveDisplayLabel("Updated Label")
+        assertThat(store.readDisplayLabel()).isEqualTo("Updated Label")
+
+        // Switching to a different account without a new label drops the old account's label.
+        val otherAccount = sampleCredential.copy(accountId = "acc-other", deviceId = "dev-other")
+        store.save(otherAccount)
+        assertThat(store.readDisplayLabel()).isNull()
+
+        // Explicit clear wipes credential and display label.
+        store.save(otherAccount, displayLabel = "Other")
+        store.clear()
+        assertThat(store.read()).isNull()
+        assertThat(store.readDisplayLabel()).isNull()
+    }
+
+    @Test
+    fun givenLegacyEncryptedBlobWithoutDisplayLabel_whenReading_thenReturnsCredentialWithNullLabel() {
+        val prefs = InMemorySharedPreferences()
+        val keyProvider = InMemoryKeyProvider()
+        val store = KeystoreCloudCredentialStore(prefsProvider = { prefs }, keyProvider = keyProvider)
+
+        val key = keyProvider.createFreshKey(KeystoreCloudCredentialStore.KEY_ALIAS)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key) }
+        val legacyJson =
+            """
+            {
+              "accountId": "acc-legacy",
+              "deviceId": "dev-legacy",
+              "accessToken": "legacy-access",
+              "refreshToken": "legacy-refresh",
+              "tokenType": "Bearer",
+              "expiresAt": "2026-12-22T21:00:00Z"
+            }
+            """.trimIndent()
+        val blob =
+            Base64.Default.encode(cipher.iv) + "." +
+                Base64.Default.encode(cipher.doFinal(legacyJson.encodeToByteArray()))
+        prefs.values[KeystoreCloudCredentialStore.KEY_BLOB] = blob
+        prefs.values[KeystoreCloudCredentialStore.KEY_ALIAS_IN_USE] = KeystoreCloudCredentialStore.KEY_ALIAS
+
+        assertThat(store.read()?.accountId).isEqualTo("acc-legacy")
+        assertThat(store.readDisplayLabel()).isNull()
+
+        // Updating display label when empty is a safe no-op; blank clears existing label.
+        val emptyStore = KeystoreCloudCredentialStore(prefsProvider = { InMemorySharedPreferences() }, keyProvider)
+        emptyStore.saveDisplayLabel("ignored")
+        assertThat(emptyStore.readDisplayLabel()).isNull()
+
+        store.saveDisplayLabel("Sergio")
+        assertThat(store.readDisplayLabel()).isEqualTo("Sergio")
+        store.saveDisplayLabel("   ")
+        assertThat(store.readDisplayLabel()).isNull()
+    }
 }

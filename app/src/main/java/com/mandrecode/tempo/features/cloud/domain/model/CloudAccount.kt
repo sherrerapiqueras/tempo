@@ -8,6 +8,7 @@ import kotlin.time.Instant
 data class CloudAccount(
     val accountId: String,
     val deviceId: String,
+    val localDisplayLabel: String? = null,
 )
 
 /**
@@ -37,7 +38,12 @@ data class CloudCredential(
         "CloudCredential(accountId=$accountId, deviceId=$deviceId, tokenType=$tokenType, " +
             "expiresAt=$expiresAt, accessToken=[REDACTED], refreshToken=[REDACTED])"
 
-    fun toAccount(): CloudAccount = CloudAccount(accountId = accountId, deviceId = deviceId)
+    fun toAccount(localDisplayLabel: String? = null): CloudAccount =
+        CloudAccount(
+            accountId = accountId,
+            deviceId = deviceId,
+            localDisplayLabel = localDisplayLabel,
+        )
 
     companion object {
         const val BEARER_TOKEN_TYPE = "Bearer"

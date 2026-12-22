@@ -868,4 +868,28 @@
     <string name="drive_backup_transfer_passphrase_unavailable">Google Play Services Block Store is unavailable on this device. Your passphrase stays on this device only.</string>
     <string name="drive_backup_transfer_passphrase_failed">Couldn\'t update device transfer protection. Try again.</string>
     <string name="drive_backup_transfer_passphrase_missing">Set a backup passphrase first before enabling device transfer.</string>
+
+    <!-- Google account linking and recovery (#292) -->
+    <string name="cloud_account_sign_in_google_action">Sign in with Google</string>
+    <string name="cloud_account_sign_in_google_hint">Already linked a Google account on another phone? Recover your Tempo cloud account here.</string>
+    <string name="cloud_account_linking_section_title">Account recovery</string>
+    <string name="cloud_account_link_google_title">Link Google account</string>
+    <string name="cloud_account_link_google_description">Optional. Recover your cloud account on a new device without losing access. Tempo never stores your email address.</string>
+    <string name="cloud_account_link_google_action">Link Google account</string>
+    <string name="cloud_account_linked_google_title">Linked with Google</string>
+    <string name="cloud_account_linked_google_description">Your cloud account can be recovered with Google on another device. Tempo does not store your email address.</string>
+    <string name="cloud_account_linked_google_local_label">Cached on this device: %1$s</string>
+    <string name="cloud_account_link_success">Google account linked</string>
+    <string name="cloud_account_already_linked">This Google account is already linked</string>
+    <string name="cloud_account_switched_success">Switched to your existing Google-linked account</string>
+    <string name="cloud_account_merged_success">Accounts merged into your Google-linked account</string>
+    <string name="cloud_account_sign_in_success">Cloud account recovered</string>
+    <string name="cloud_account_merge_dialog_title">Merge cloud accounts?</string>
+    <string name="cloud_account_merge_dialog_message">This Google account is already linked to another Tempo cloud account. Merging moves this device and any shared lists into that existing account.</string>
+    <string name="cloud_account_merge_confirm">Merge accounts</string>
+    <string name="cloud_account_error_account_not_found">No Tempo cloud account is linked to that Google account yet. Create an anonymous account instead, then link Google from settings.</string>
+    <string name="cloud_account_error_provider_unavailable">Google account linking is not configured on the Tempo server right now.</string>
+    <string name="cloud_account_error_sign_in_no_credential">No Google account is available on this device.</string>
+    <string name="cloud_account_error_sign_in_not_configured">Google Sign-In is not configured in this build.</string>
+    <string name="cloud_account_error_sign_in_failed">Couldn\'t verify your Google sign-in. Try again.</string>
 </resources>

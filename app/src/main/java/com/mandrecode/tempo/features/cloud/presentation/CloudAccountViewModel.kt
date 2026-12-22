@@ -4,15 +4,23 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mandrecode.tempo.R
+import com.mandrecode.tempo.features.cloud.domain.model.AccountLinkResult
 import com.mandrecode.tempo.features.cloud.domain.model.CloudError
 import com.mandrecode.tempo.features.cloud.domain.model.CloudResult
+import com.mandrecode.tempo.features.cloud.domain.model.GoogleIdTokenCredential
+import com.mandrecode.tempo.features.cloud.domain.model.GoogleSignInPurpose
+import com.mandrecode.tempo.features.cloud.domain.model.GoogleSignInResult
+import com.mandrecode.tempo.features.cloud.domain.model.LinkOutcome
 import com.mandrecode.tempo.features.cloud.domain.usecase.CreateAnonymousAccountUseCase
+import com.mandrecode.tempo.features.cloud.domain.usecase.GetCloudAccountSummaryUseCase
+import com.mandrecode.tempo.features.cloud.domain.usecase.LinkGoogleAccountUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ListCloudDevicesUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveCloudAccountUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveCloudRestoreStateUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveTransferProtectionStatusUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.RefreshTransferProtectionStatusUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.RevokeCloudDeviceUseCase
+import com.mandrecode.tempo.features.cloud.domain.usecase.SignInWithGoogleUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -26,9 +34,11 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Thin MVI ViewModel for the Anonymous Cloud Account screen (#290, #291).
+ * Thin MVI ViewModel for the Anonymous Cloud Account screen (#290, #291, #292).
  *
  * Strictly local-first: when no account exists locally, initialization performs zero network calls.
+ * Any in-flight Google ID token awaiting merge confirmation is kept strictly in memory here (never
+ * inside [CloudAccountContract.UiState]) and cleared on confirm, dismiss, or [onCleared].
  */
 @HiltViewModel
 class CloudAccountViewModel
@@ -36,6 +46,9 @@ class CloudAccountViewModel
     constructor(
         observeCloudAccount: ObserveCloudAccountUseCase,
         private val createAnonymousAccount: CreateAnonymousAccountUseCase,
+        private val getCloudAccountSummary: GetCloudAccountSummaryUseCase,
+        private val linkGoogleAccount: LinkGoogleAccountUseCase,
+        private val signInWithGoogle: SignInWithGoogleUseCase,
         private val listCloudDevices: ListCloudDevicesUseCase,
         private val revokeCloudDevice: RevokeCloudDeviceUseCase,
         observeCloudRestoreState: ObserveCloudRestoreStateUseCase,
@@ -55,12 +68,21 @@ class CloudAccountViewModel
         private val _uiEffect = Channel<CloudAccountContract.UiEffect>(Channel.BUFFERED)
         val uiEffect = _uiEffect.receiveAsFlow()
 
+        private var pendingMergeCredential: GoogleIdTokenCredential? = null
+
         init {
             viewModelScope.launch {
                 observeCloudAccount().collect { account ->
                     _uiState.update { state ->
                         if (account == null) {
-                            state.copy(account = null, devices = persistentListOf(), pendingRevokeDeviceId = null)
+                            pendingMergeCredential = null
+                            state.copy(
+                                account = null,
+                                linkedProviders = persistentListOf(),
+                                devices = persistentListOf(),
+                                pendingRevokeDeviceId = null,
+                                showMergeConfirmDialog = false,
+                            )
                         } else {
                             state.copy(account = account)
                         }
@@ -77,12 +99,15 @@ class CloudAccountViewModel
                     _uiState.update { it.copy(restoreState = restoreState) }
                 }
             }
-            viewModelScope.launch {
-                refreshTransferProtectionStatus()
-            }
+            viewModelScope.launch { refreshTransferProtectionStatus() }
             if (observeCloudAccount().value != null) {
-                loadDevices()
+                refreshAccountState()
             }
+        }
+
+        override fun onCleared() {
+            pendingMergeCredential = null
+            super.onCleared()
         }
 
         fun onEvent(event: CloudAccountContract.UiEvent) {
@@ -91,12 +116,25 @@ class CloudAccountViewModel
                     createAccount()
                 }
 
+                CloudAccountContract.UiEvent.LinkGoogleClicked,
+                CloudAccountContract.UiEvent.SignInWithGoogleClicked,
+                is CloudAccountContract.UiEvent.GoogleCredentialReceived,
+                is CloudAccountContract.UiEvent.GoogleSignInFailed,
+                CloudAccountContract.UiEvent.MergeConfirmed,
+                CloudAccountContract.UiEvent.MergeDismissed,
+                -> {
+                    handleIdentityEvent(event)
+                }
+
                 CloudAccountContract.UiEvent.RefreshDevicesClicked -> {
-                    loadDevices()
+                    refreshAccountState()
                 }
 
                 is CloudAccountContract.UiEvent.RevokeDeviceClicked -> {
-                    requestRevoke(event.deviceId)
+                    val device = _uiState.value.devices.find { it.id == event.deviceId }
+                    if (device != null && !device.isCurrent) {
+                        _uiState.update { it.copy(pendingRevokeDeviceId = event.deviceId) }
+                    }
                 }
 
                 CloudAccountContract.UiEvent.RevokeDeviceConfirmed -> {
@@ -104,7 +142,7 @@ class CloudAccountViewModel
                 }
 
                 CloudAccountContract.UiEvent.RevokeDeviceDismissed -> {
-                    clearPendingRevoke()
+                    _uiState.update { it.copy(pendingRevokeDeviceId = null) }
                 }
 
                 CloudAccountContract.UiEvent.DismissError -> {
@@ -113,6 +151,129 @@ class CloudAccountViewModel
 
                 CloudAccountContract.UiEvent.OpenDriveRestoreClicked -> {
                     _uiEffect.trySend(CloudAccountContract.UiEffect.NavigateToDriveBackup)
+                }
+            }
+        }
+
+        private fun handleIdentityEvent(event: CloudAccountContract.UiEvent) {
+            when (event) {
+                CloudAccountContract.UiEvent.LinkGoogleClicked -> {
+                    requestGoogleCredential(GoogleSignInPurpose.LINK)
+                }
+
+                CloudAccountContract.UiEvent.SignInWithGoogleClicked -> {
+                    requestGoogleCredential(GoogleSignInPurpose.SIGN_IN)
+                }
+
+                is CloudAccountContract.UiEvent.GoogleCredentialReceived -> {
+                    if (event.purpose == GoogleSignInPurpose.LINK) {
+                        performLink(event.credential, confirmMerge = false)
+                    } else {
+                        performSignIn(event.credential)
+                    }
+                }
+
+                is CloudAccountContract.UiEvent.GoogleSignInFailed -> {
+                    if (event.result == GoogleSignInResult.Cancelled) {
+                        _uiState.update { it.copy(isBusy = false) }
+                    } else {
+                        applyError(event.result.toCloudError())
+                    }
+                }
+
+                CloudAccountContract.UiEvent.MergeConfirmed -> {
+                    val credential = pendingMergeCredential
+                    if (credential == null) {
+                        pendingMergeCredential = null
+                        _uiState.update { it.copy(showMergeConfirmDialog = false, isBusy = false) }
+                    } else {
+                        _uiState.update { it.copy(showMergeConfirmDialog = false) }
+                        performLink(credential = credential, confirmMerge = true)
+                    }
+                }
+
+                CloudAccountContract.UiEvent.MergeDismissed -> {
+                    pendingMergeCredential = null
+                    _uiState.update { it.copy(showMergeConfirmDialog = false, isBusy = false) }
+                }
+
+                else -> {
+                    Unit
+                }
+            }
+        }
+
+        private fun requestGoogleCredential(purpose: GoogleSignInPurpose) {
+            if (_uiState.value.isBusy) return
+            _uiState.update { it.copy(isBusy = true, errorMessageRes = null) }
+            _uiEffect.trySend(CloudAccountContract.UiEffect.RequestGoogleIdToken(purpose))
+        }
+
+        private fun performLink(
+            credential: GoogleIdTokenCredential,
+            confirmMerge: Boolean,
+        ) {
+            viewModelScope.launch {
+                _uiState.update { it.copy(isBusy = true, errorMessageRes = null, isSessionExpired = false) }
+                when (
+                    val result =
+                        linkGoogleAccount(
+                            idToken = credential.idToken,
+                            displayLabel = credential.displayLabel,
+                            confirmMerge = confirmMerge,
+                        )
+                ) {
+                    is CloudResult.Success -> {
+                        applyLinkOutcome(credential, result.data)
+                    }
+
+                    is CloudResult.Failure -> {
+                        pendingMergeCredential = null
+                        _uiState.update { it.copy(showMergeConfirmDialog = false) }
+                        applyError(result.error)
+                    }
+                }
+            }
+        }
+
+        private fun applyLinkOutcome(
+            credential: GoogleIdTokenCredential,
+            outcome: AccountLinkResult,
+        ) {
+            if (outcome.outcome == LinkOutcome.MERGE_REQUIRED) {
+                pendingMergeCredential = credential
+                _uiState.update { it.copy(isBusy = false, showMergeConfirmDialog = true) }
+            } else {
+                pendingMergeCredential = null
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        showMergeConfirmDialog = false,
+                        linkedProviders = outcome.linkedProviders.toImmutableList(),
+                    )
+                }
+                _uiEffect.trySend(CloudAccountContract.UiEffect.ShowMessage(outcome.outcome.toSuccessMessageRes()))
+                if (outcome.outcome == LinkOutcome.SWITCHED || outcome.outcome == LinkOutcome.MERGED) {
+                    refreshAccountState()
+                }
+            }
+        }
+
+        private fun performSignIn(credential: GoogleIdTokenCredential) {
+            viewModelScope.launch {
+                _uiState.update { it.copy(isBusy = true, errorMessageRes = null, isSessionExpired = false) }
+                when (val result = signInWithGoogle(credential.idToken, credential.displayLabel)) {
+                    is CloudResult.Success -> {
+                        _uiState.update { it.copy(account = result.data, isBusy = false) }
+                        _uiEffect.trySend(
+                            CloudAccountContract.UiEffect.ShowMessage(R.string.cloud_account_sign_in_success),
+                        )
+                        refreshAccountState()
+                    }
+
+                    is CloudResult.Failure -> {
+                        applyError(result.error)
+                    }
                 }
             }
         }
@@ -127,7 +288,7 @@ class CloudAccountViewModel
                         _uiEffect.trySend(
                             CloudAccountContract.UiEffect.ShowMessage(R.string.cloud_account_created_success),
                         )
-                        loadDevices()
+                        refreshAccountState()
                     }
 
                     is CloudResult.Failure -> {
@@ -137,8 +298,19 @@ class CloudAccountViewModel
             }
         }
 
-        private fun loadDevices() {
+        private fun refreshAccountState() {
             if (_uiState.value.account == null) return
+            viewModelScope.launch {
+                when (val result = getCloudAccountSummary()) {
+                    is CloudResult.Success -> {
+                        _uiState.update { it.copy(linkedProviders = result.data.linkedProviders.toImmutableList()) }
+                    }
+
+                    is CloudResult.Failure -> {
+                        if (result.error == CloudError.SessionRevoked) applyError(result.error)
+                    }
+                }
+            }
             viewModelScope.launch {
                 _uiState.update { it.copy(isLoading = true, errorMessageRes = null) }
                 when (val result = listCloudDevices()) {
@@ -159,17 +331,10 @@ class CloudAccountViewModel
             }
         }
 
-        private fun requestRevoke(deviceId: String) {
-            val device = _uiState.value.devices.find { it.id == deviceId } ?: return
-            if (device.isCurrent) return
-            _uiState.update { it.copy(pendingRevokeDeviceId = deviceId) }
-        }
-
         private fun confirmRevoke() {
             val deviceId = _uiState.value.pendingRevokeDeviceId ?: return
-            clearPendingRevoke()
+            _uiState.update { it.copy(pendingRevokeDeviceId = null, isBusy = true, errorMessageRes = null) }
             viewModelScope.launch {
-                _uiState.update { it.copy(isBusy = true, errorMessageRes = null) }
                 when (val result = revokeCloudDevice(deviceId)) {
                     is CloudResult.Success -> {
                         _uiState.update { state ->
@@ -190,10 +355,6 @@ class CloudAccountViewModel
             }
         }
 
-        private fun clearPendingRevoke() {
-            _uiState.update { it.copy(pendingRevokeDeviceId = null) }
-        }
-
         private fun applyError(error: CloudError) {
             val isExpired = error == CloudError.SessionRevoked
             _uiState.update {
@@ -206,16 +367,57 @@ class CloudAccountViewModel
                 )
             }
         }
+    }
 
-        @StringRes
-        private fun CloudError.toMessageRes(): Int =
-            when (this) {
-                CloudError.Disabled -> R.string.cloud_account_error_disabled
-                CloudError.NotSignedIn, CloudError.SessionRevoked -> R.string.cloud_account_session_expired
-                CloudError.DeviceNotFound -> R.string.cloud_account_error_not_found
-                CloudError.InvalidRequest -> R.string.cloud_account_error_unexpected
-                is CloudError.RateLimited -> R.string.cloud_account_error_rate_limited
-                is CloudError.ServerError -> R.string.cloud_account_error_unexpected
-                CloudError.NetworkError -> R.string.cloud_account_error_network
-            }
+private fun GoogleSignInResult.toCloudError(): CloudError =
+    when (this) {
+        GoogleSignInResult.Cancelled -> CloudError.SignInCancelled
+
+        GoogleSignInResult.NoCredential -> CloudError.SignInNoCredential
+
+        GoogleSignInResult.NotConfigured -> CloudError.SignInNotConfigured
+
+        GoogleSignInResult.Failed,
+        is GoogleSignInResult.Success,
+        -> CloudError.SignInFailed
+    }
+
+@StringRes
+private fun LinkOutcome.toSuccessMessageRes(): Int =
+    when (this) {
+        LinkOutcome.LINKED -> R.string.cloud_account_link_success
+        LinkOutcome.ALREADY_LINKED -> R.string.cloud_account_already_linked
+        LinkOutcome.SWITCHED -> R.string.cloud_account_switched_success
+        LinkOutcome.MERGED -> R.string.cloud_account_merged_success
+        LinkOutcome.MERGE_REQUIRED -> R.string.cloud_account_error_unexpected
+    }
+
+@StringRes
+private fun CloudError.toMessageRes(): Int =
+    when (this) {
+        CloudError.Disabled -> R.string.cloud_account_error_disabled
+
+        CloudError.NotSignedIn, CloudError.SessionRevoked -> R.string.cloud_account_session_expired
+
+        CloudError.DeviceNotFound -> R.string.cloud_account_error_not_found
+
+        CloudError.AccountNotFound -> R.string.cloud_account_error_account_not_found
+
+        CloudError.ProviderUnavailable -> R.string.cloud_account_error_provider_unavailable
+
+        CloudError.SignInNoCredential -> R.string.cloud_account_error_sign_in_no_credential
+
+        CloudError.SignInNotConfigured -> R.string.cloud_account_error_sign_in_not_configured
+
+        CloudError.SignInCancelled,
+        CloudError.SignInFailed,
+        -> R.string.cloud_account_error_sign_in_failed
+
+        CloudError.InvalidRequest -> R.string.cloud_account_error_unexpected
+
+        is CloudError.RateLimited -> R.string.cloud_account_error_rate_limited
+
+        is CloudError.ServerError -> R.string.cloud_account_error_unexpected
+
+        CloudError.NetworkError -> R.string.cloud_account_error_network
     }

@@ -14,6 +14,25 @@ interface CloudCredentialStore {
     /** Atomically persists [credential], replacing any previously stored credential. */
     fun save(credential: CloudCredential)
 
-    /** Deletes any stored credential and its wrapping keys. */
+    /**
+     * Atomically persists [credential] together with an optional device-local [displayLabel] (#292).
+     *
+     * The display label MUST stay strictly on this device (never uploaded or mirrored to Block Store).
+     */
+    fun save(
+        credential: CloudCredential,
+        displayLabel: String?,
+    ) {
+        save(credential)
+        saveDisplayLabel(displayLabel)
+    }
+
+    /** Returns the locally cached optional display label, or `null` when unavailable. */
+    fun readDisplayLabel(): String? = null
+
+    /** Updates the locally cached optional display label for the current credential (#292). */
+    fun saveDisplayLabel(displayLabel: String?) = Unit
+
+    /** Deletes any stored credential, local display label, and wrapping keys. */
     fun clear()
 }

@@ -10,6 +10,7 @@ import com.mandrecode.tempo.core.ui.theme.TempoTheme
 import com.mandrecode.tempo.features.cloud.domain.model.CloudAccount
 import com.mandrecode.tempo.features.cloud.domain.model.CloudDevice
 import com.mandrecode.tempo.features.cloud.domain.model.CloudRestoreState
+import com.mandrecode.tempo.features.cloud.domain.model.IdentityProvider
 import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
 import kotlinx.collections.immutable.persistentListOf
 import kotlin.time.Instant
@@ -52,6 +53,24 @@ private class CloudAccountUiStateProvider : PreviewParameterProvider<CloudAccoun
                         account = sampleAccount,
                         driveBackupAvailable = true,
                     ),
+            ),
+            CloudAccountContract.UiState(
+                account = sampleAccount.copy(localDisplayLabel = "Sergio"),
+                linkedProviders = persistentListOf(IdentityProvider.GOOGLE),
+                transferProtectionStatus = TransferProtectionStatus.E2EE_CLOUD_AVAILABLE,
+                devices =
+                    persistentListOf(
+                        CloudDevice(
+                            id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                            createdAt = sampleTime,
+                            lastSeenAt = sampleTime,
+                            isCurrent = true,
+                        ),
+                    ),
+            ),
+            CloudAccountContract.UiState(
+                account = sampleAccount,
+                showMergeConfirmDialog = true,
             ),
             CloudAccountContract.UiState(
                 errorMessageRes = R.string.cloud_account_error_network,

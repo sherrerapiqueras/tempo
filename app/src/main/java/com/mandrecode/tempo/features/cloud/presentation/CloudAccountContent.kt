@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,6 +53,7 @@ import kotlin.time.Instant
 
 internal const val CLOUD_ACCOUNT_ENTRY_TEST_TAG = "cloud_account_entry"
 internal const val CLOUD_ACCOUNT_CREATE_BUTTON_TEST_TAG = "cloud_account_create_button"
+internal const val CLOUD_ACCOUNT_SIGN_IN_GOOGLE_BUTTON_TEST_TAG = "cloud_account_sign_in_google_button"
 internal const val CLOUD_ACCOUNT_DEVICES_LIST_TEST_TAG = "cloud_account_devices_list"
 private const val SHORT_ID_LENGTH = 8
 
@@ -123,15 +125,29 @@ fun CloudAccountContent(
             CloudAccountOptInCard(
                 isBusy = uiState.isBusy,
                 onCreateClick = { onEvent(CloudAccountContract.UiEvent.CreateAccountClicked) },
+                onSignInWithGoogleClick = { onEvent(CloudAccountContract.UiEvent.SignInWithGoogleClicked) },
             )
         } else {
             CloudAccountDetailsSection(account = account)
+            CloudAccountLinkingSection(
+                isGoogleLinked = uiState.isGoogleLinked,
+                localDisplayLabel = uiState.localDisplayLabel,
+                isBusy = uiState.isBusy,
+                onLinkGoogleClick = { onEvent(CloudAccountContract.UiEvent.LinkGoogleClicked) },
+            )
             CloudTransferProtectionSection(status = uiState.transferProtectionStatus)
             CloudAccountDevicesSection(
                 uiState = uiState,
                 onEvent = onEvent,
             )
         }
+    }
+
+    if (uiState.showMergeConfirmDialog) {
+        MergeAccountsDialog(
+            onConfirm = { onEvent(CloudAccountContract.UiEvent.MergeConfirmed) },
+            onDismiss = { onEvent(CloudAccountContract.UiEvent.MergeDismissed) },
+        )
     }
 
     uiState.pendingRevokeDeviceId?.let { deviceId ->
@@ -147,6 +163,7 @@ fun CloudAccountContent(
 private fun CloudAccountOptInCard(
     isBusy: Boolean,
     onCreateClick: () -> Unit,
+    onSignInWithGoogleClick: () -> Unit,
 ) {
     SettingsSection(title = stringResource(R.string.cloud_account_title)) {
         item {
@@ -179,6 +196,22 @@ private fun CloudAccountOptInCard(
                     } else {
                         Text(stringResource(R.string.cloud_account_create_action))
                     }
+                }
+                Text(
+                    text = stringResource(R.string.cloud_account_sign_in_google_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(
+                    onClick = onSignInWithGoogleClick,
+                    enabled = !isBusy,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag(CLOUD_ACCOUNT_SIGN_IN_GOOGLE_BUTTON_TEST_TAG),
+                ) {
+                    Text(text = stringResource(R.string.cloud_account_sign_in_google_action))
                 }
             }
         }
