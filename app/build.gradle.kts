@@ -116,9 +116,11 @@ kover {
                     "com.mandrecode.tempo.infrastructure.backup.drive.DriveBackupNotifier*",
                     "com.mandrecode.tempo.infrastructure.backup.drive.DriveBackupSchedulerImpl*",
                     "com.mandrecode.tempo.infrastructure.backup.drive.DriveBackupWorker*",
-                    // Cloud account (#290): AndroidKeyStore KeyGenParameterSpec glue only; the
-                    // credential store's rotation, serialization, and fail-closed rules are unit-tested.
+                    // Cloud account (#290, #291): AndroidKeyStore KeyGenParameterSpec and Play Services
+                    // Block Store IPC glue only; store rotation, E2EE gating, serialization, and
+                    // fail-closed rules are unit-tested.
                     "com.mandrecode.tempo.infrastructure.cloud.AndroidCloudKeyProvider*",
+                    "com.mandrecode.tempo.infrastructure.cloud.PlayServicesBlockStoreGateway*",
                     "com.mandrecode.tempo.core.ui.util.AnimationUtils*",
                     "com.mandrecode.tempo.core.ui.util.FrozenState*",
                     "com.mandrecode.tempo.util.AppVersionProviderImpl",
@@ -383,6 +385,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.play.services.auth)
+    implementation(libs.play.services.auth.blockstore)
     implementation(libs.kotlinx.datetime)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.ktor.client.core)

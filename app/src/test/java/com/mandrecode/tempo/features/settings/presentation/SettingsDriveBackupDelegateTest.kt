@@ -3,6 +3,8 @@ package com.mandrecode.tempo.features.settings.presentation
 import android.app.PendingIntent
 import android.content.Intent
 import com.google.common.truth.Truth.assertThat
+import com.mandrecode.tempo.core.domain.model.FeatureFlag
+import com.mandrecode.tempo.core.domain.model.FeatureFlags
 import com.mandrecode.tempo.features.backup.domain.model.BackupFrequency
 import com.mandrecode.tempo.features.backup.domain.model.DriveBackupFailure
 import com.mandrecode.tempo.features.backup.domain.repository.BackupPassphraseStore
@@ -11,20 +13,26 @@ import com.mandrecode.tempo.features.backup.domain.usecase.ChangeBackupPassphras
 import com.mandrecode.tempo.features.backup.domain.usecase.DisableDriveBackupUseCase
 import com.mandrecode.tempo.features.backup.domain.usecase.EnableDriveBackupUseCase
 import com.mandrecode.tempo.features.backup.domain.usecase.FakeAuthorization
+import com.mandrecode.tempo.features.backup.domain.usecase.FakeCloudSecretTransferStore
 import com.mandrecode.tempo.features.backup.domain.usecase.FakeCloudStore
 import com.mandrecode.tempo.features.backup.domain.usecase.FakeDrivePreferences
 import com.mandrecode.tempo.features.backup.domain.usecase.FakePassphraseStore
 import com.mandrecode.tempo.features.backup.domain.usecase.FakeScheduler
 import com.mandrecode.tempo.features.backup.domain.usecase.RefreshDriveBackupStatusUseCase
 import com.mandrecode.tempo.features.backup.domain.usecase.RunDriveBackupNowUseCase
+import com.mandrecode.tempo.features.backup.domain.usecase.SetDrivePassphraseTransferUseCase
 import com.mandrecode.tempo.features.backup.domain.usecase.SteppingClock
 import com.mandrecode.tempo.features.backup.domain.usecase.UpdateDriveBackupScheduleUseCase
 import com.mandrecode.tempo.features.backup.presentation.driveRestoreFlow
+import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
+import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveTransferProtectionStatusUseCase
+import com.mandrecode.tempo.features.cloud.domain.usecase.RefreshTransferProtectionStatusUseCase
 import com.mandrecode.tempo.infrastructure.backup.drive.GoogleDriveAuthorization
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -241,18 +249,26 @@ class SettingsDriveBackupDelegateTest {
 
                     override fun clear() = Unit
                 }
+            val secretTransfer = FakeCloudSecretTransferStore()
+            val protectionFlow = MutableStateFlow(TransferProtectionStatus.E2EE_CLOUD_AVAILABLE)
             val failing =
                 SettingsDriveBackupDelegate(
                     authorization = authorization,
                     preferences = preferences,
-                    enable = EnableDriveBackupUseCase(failingStore, preferences, scheduler),
-                    changePassphrase = ChangeBackupPassphraseUseCase(failingStore, preferences, scheduler),
-                    disable = DisableDriveBackupUseCase(failingStore, preferences, scheduler),
+                    enable = EnableDriveBackupUseCase(failingStore, preferences, scheduler, secretTransfer),
+                    changePassphrase =
+                        ChangeBackupPassphraseUseCase(failingStore, preferences, scheduler, secretTransfer),
+                    disable = DisableDriveBackupUseCase(failingStore, preferences, scheduler, secretTransfer),
                     updateSchedule = UpdateDriveBackupScheduleUseCase(preferences, scheduler),
                     backUpNow = RunDriveBackupNowUseCase(preferences, scheduler),
                     restoreFlow = driveRestoreFlow(preferences = preferences, scheduler = scheduler),
                     refreshStatus = refreshStatus(preferences),
                     scheduler = scheduler,
+                    setPassphraseTransfer =
+                        SetDrivePassphraseTransferUseCase(failingStore, preferences, secretTransfer),
+                    observeTransferProtectionStatus = mockk { every { this@mockk.invoke() } returns protectionFlow },
+                    refreshTransferProtectionStatus = mockk(relaxed = true),
+                    featureFlags = FeatureFlags.of(FeatureFlag.CLOUD_ACCOUNT to true),
                     ioDispatcher = UnconfinedTestDispatcher(testScheduler),
                 )
             val host = host()
@@ -275,6 +291,66 @@ class SettingsDriveBackupDelegateTest {
         }
 
     @Test
+    fun `toggling passphrase transfer saves when E2EE available and deletes when turned off`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val secretTransfer = FakeCloudSecretTransferStore(status = TransferProtectionStatus.E2EE_CLOUD_AVAILABLE)
+            val protectionFlow = MutableStateFlow(TransferProtectionStatus.E2EE_CLOUD_AVAILABLE)
+            val customDelegate =
+                driveBackupDelegate(
+                    store = store,
+                    preferences = preferences,
+                    scheduler = scheduler,
+                    secretTransferStore = secretTransfer,
+                    protectionFlow = protectionFlow,
+                )
+            store.stored = "pw"
+            preferences.updateSettings(preferences.settings.value.copy(enabled = true))
+            val host = host()
+            customDelegate.start(host)
+
+            customDelegate.onEvent(Event.PassphraseTransferToggled(true), host)
+            assertThat(preferences.settings.value.transferPassphraseInBlockStore).isTrue()
+            assertThat(secretTransfer.storedPassphrase).isEqualTo("pw")
+            assertThat(state.driveBackup.transferPassphraseInBlockStore).isTrue()
+
+            customDelegate.onEvent(Event.PassphraseTransferToggled(false), host)
+            assertThat(preferences.settings.value.transferPassphraseInBlockStore).isFalse()
+            assertThat(secretTransfer.storedPassphrase).isNull()
+        }
+
+    @Test
+    fun `toggling passphrase transfer reports missing lock or missing passphrase`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val secretTransfer =
+                FakeCloudSecretTransferStore(status = TransferProtectionStatus.LOCAL_ONLY_NO_DEVICE_LOCK)
+            val customDelegate =
+                driveBackupDelegate(
+                    store = store,
+                    preferences = preferences,
+                    scheduler = scheduler,
+                    secretTransferStore = secretTransfer,
+                )
+            val host = host()
+            store.stored = "pw"
+
+            customDelegate.onEvent(Event.PassphraseTransferToggled(true), host)
+            assertThat((effects.last() as SettingsContract.UiEffect.ShowMessage).message)
+                .isEqualTo(com.mandrecode.tempo.R.string.drive_backup_transfer_passphrase_no_lock)
+
+            secretTransfer.status = TransferProtectionStatus.E2EE_CLOUD_AVAILABLE
+            store.stored = null
+            customDelegate.onEvent(Event.PassphraseTransferToggled(true), host)
+            assertThat((effects.last() as SettingsContract.UiEffect.ShowMessage).message)
+                .isEqualTo(com.mandrecode.tempo.R.string.drive_backup_transfer_passphrase_missing)
+
+            secretTransfer.status = TransferProtectionStatus.UNAVAILABLE
+            store.stored = "pw"
+            customDelegate.onEvent(Event.PassphraseTransferToggled(true), host)
+            assertThat((effects.last() as SettingsContract.UiEffect.ShowMessage).message)
+                .isEqualTo(com.mandrecode.tempo.R.string.drive_backup_transfer_passphrase_failed)
+        }
+
+    @Test
     fun `dismissing closes the dialog`() =
         runTest(UnconfinedTestDispatcher()) {
             val host = host()
@@ -292,17 +368,28 @@ internal fun driveBackupDelegate(
     store: FakePassphraseStore = FakePassphraseStore(),
     preferences: FakeDrivePreferences = FakeDrivePreferences(),
     scheduler: FakeScheduler = FakeScheduler(),
+    secretTransferStore: FakeCloudSecretTransferStore = FakeCloudSecretTransferStore(),
+    protectionFlow: MutableStateFlow<TransferProtectionStatus> =
+        MutableStateFlow(TransferProtectionStatus.E2EE_CLOUD_AVAILABLE),
+    cloudAccountEnabled: Boolean = true,
 ) = SettingsDriveBackupDelegate(
     authorization = authorization,
     preferences = preferences,
-    enable = EnableDriveBackupUseCase(store, preferences, scheduler),
-    changePassphrase = ChangeBackupPassphraseUseCase(store, preferences, scheduler),
-    disable = DisableDriveBackupUseCase(store, preferences, scheduler),
+    enable = EnableDriveBackupUseCase(store, preferences, scheduler, secretTransferStore),
+    changePassphrase = ChangeBackupPassphraseUseCase(store, preferences, scheduler, secretTransferStore),
+    disable = DisableDriveBackupUseCase(store, preferences, scheduler, secretTransferStore),
     updateSchedule = UpdateDriveBackupScheduleUseCase(preferences, scheduler),
     backUpNow = RunDriveBackupNowUseCase(preferences, scheduler),
     restoreFlow = driveRestoreFlow(store = store, preferences = preferences, scheduler = scheduler),
     refreshStatus = refreshStatus(preferences),
     scheduler = scheduler,
+    setPassphraseTransfer = SetDrivePassphraseTransferUseCase(store, preferences, secretTransferStore),
+    observeTransferProtectionStatus =
+        mockk<ObserveTransferProtectionStatusUseCase> {
+            every { this@mockk.invoke() } returns protectionFlow
+        },
+    refreshTransferProtectionStatus = mockk<RefreshTransferProtectionStatusUseCase>(relaxed = true),
+    featureFlags = FeatureFlags.of(FeatureFlag.CLOUD_ACCOUNT to cloudAccountEnabled),
     ioDispatcher = UnconfinedTestDispatcher(),
 )
 

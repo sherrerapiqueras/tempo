@@ -2,9 +2,12 @@ package com.mandrecode.tempo.features.backup.domain.usecase
 
 import com.mandrecode.tempo.features.backup.domain.model.BackupFrequency
 import com.mandrecode.tempo.features.backup.domain.model.DriveBackupSettings
+import com.mandrecode.tempo.features.backup.domain.model.TransferPassphraseResult
 import com.mandrecode.tempo.features.backup.domain.repository.BackupPassphraseStore
 import com.mandrecode.tempo.features.backup.domain.repository.DriveBackupPreferences
 import com.mandrecode.tempo.features.backup.domain.scheduler.DriveBackupScheduler
+import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
+import com.mandrecode.tempo.features.cloud.domain.repository.CloudSecretTransferStore
 import javax.inject.Inject
 
 /** Outcome of checking a passphrase typed twice. */
@@ -29,6 +32,9 @@ fun checkPassphrase(
  * Turns Drive backup on (#306): stores the backup passphrase (#305), schedules backups and takes
  * the first one now. Drive authorisation is granted beforehand, interactively, by the caller.
  * Both arrays are zeroed before returning.
+ *
+ * The passphrase is NOT written to Block Store unless the user has explicitly opted in via
+ * [DriveBackupSettings.transferPassphraseInBlockStore] (OFF by default, #291).
  */
 class EnableDriveBackupUseCase
     @Inject
@@ -36,8 +42,9 @@ class EnableDriveBackupUseCase
         private val passphraseStore: BackupPassphraseStore,
         private val preferences: DriveBackupPreferences,
         private val scheduler: DriveBackupScheduler,
+        private val secretTransferStore: CloudSecretTransferStore,
     ) {
-        operator fun invoke(
+        suspend operator fun invoke(
             passphrase: CharArray,
             confirmation: CharArray,
         ): PassphraseCheck =
@@ -54,11 +61,14 @@ class EnableDriveBackupUseCase
          * All or nothing: if storing the passphrase or scheduling fails part-way, backup is put back
          * the way it was, so a caller reporting "backup wasn't changed" is telling the truth.
          */
-        private fun turnOn(passphrase: CharArray) {
+        private suspend fun turnOn(passphrase: CharArray) {
             val before = preferences.settings.value
             var done = false
             try {
                 passphraseStore.save(passphrase)
+                if (before.transferPassphraseInBlockStore) {
+                    secretTransferStore.saveDriveBackupPassphrase(passphrase)
+                }
                 // Whatever failed before backup was turned off is not this setup's problem.
                 preferences.clearFailure()
                 val settings = before.copy(enabled = true)
@@ -89,6 +99,8 @@ private fun DriveBackupScheduler.tryRunNow(settings: DriveBackupSettings) {
 /**
  * Replaces the backup passphrase (#305): later backups use it, and one is taken now so the newest
  * backup already does. Also how a passphrase that can no longer be read is set again.
+ *
+ * Mirrors to E2EE Block Store only when [DriveBackupSettings.transferPassphraseInBlockStore] is ON (#291).
  */
 class ChangeBackupPassphraseUseCase
     @Inject
@@ -96,8 +108,9 @@ class ChangeBackupPassphraseUseCase
         private val passphraseStore: BackupPassphraseStore,
         private val preferences: DriveBackupPreferences,
         private val scheduler: DriveBackupScheduler,
+        private val secretTransferStore: CloudSecretTransferStore,
     ) {
-        operator fun invoke(
+        suspend operator fun invoke(
             passphrase: CharArray,
             confirmation: CharArray,
         ): PassphraseCheck =
@@ -105,6 +118,9 @@ class ChangeBackupPassphraseUseCase
                 checkPassphrase(passphrase, confirmation).also { check ->
                     if (check == PassphraseCheck.OK) {
                         passphraseStore.save(passphrase)
+                        if (preferences.settings.value.transferPassphraseInBlockStore) {
+                            secretTransferStore.saveDriveBackupPassphrase(passphrase)
+                        }
                         // Setting it again is the fix for an unreadable passphrase.
                         preferences.clearFailure()
                         scheduler.tryRunNow(preferences.settings.value)
@@ -117,8 +133,8 @@ class ChangeBackupPassphraseUseCase
     }
 
 /**
- * Turns Drive backup off (#306): no more backups, and the passphrase is forgotten on this device.
- * Backups already in Drive stay there.
+ * Turns Drive backup off (#306): no more backups, and the passphrase is forgotten on this device
+ * and deleted from Block Store (#291). Backups already in Drive stay there.
  */
 class DisableDriveBackupUseCase
     @Inject
@@ -126,13 +142,79 @@ class DisableDriveBackupUseCase
         private val passphraseStore: BackupPassphraseStore,
         private val preferences: DriveBackupPreferences,
         private val scheduler: DriveBackupScheduler,
+        private val secretTransferStore: CloudSecretTransferStore,
     ) {
-        operator fun invoke() {
-            val settings = preferences.settings.value.copy(enabled = false)
+        suspend operator fun invoke() {
+            val settings =
+                preferences.settings.value.copy(
+                    enabled = false,
+                    transferPassphraseInBlockStore = false,
+                )
             preferences.updateSettings(settings)
             scheduler.sync(settings)
             passphraseStore.clear()
+            secretTransferStore.deleteDriveBackupPassphrase()
         }
+    }
+
+/**
+ * Enables or disables opt-in E2EE Block Store mirroring of the Drive backup passphrase (#291).
+ *
+ * - Turning ON checks E2EE availability first; never writes non-E2EE passphrases to cloud Block Store.
+ * - Turning OFF resets the preference and deletes `tempo_drive_backup_passphrase_v1` from Block Store.
+ */
+class SetDrivePassphraseTransferUseCase
+    @Inject
+    constructor(
+        private val passphraseStore: BackupPassphraseStore,
+        private val preferences: DriveBackupPreferences,
+        private val secretTransferStore: CloudSecretTransferStore,
+    ) {
+        suspend operator fun invoke(enabled: Boolean): TransferPassphraseResult {
+            val current = preferences.settings.value
+            return if (!enabled) {
+                preferences.updateSettings(current.copy(transferPassphraseInBlockStore = false))
+                secretTransferStore.deleteDriveBackupPassphrase()
+                TransferPassphraseResult.Disabled
+            } else {
+                enableTransfer(current)
+            }
+        }
+
+        private suspend fun enableTransfer(current: DriveBackupSettings): TransferPassphraseResult {
+            val protection = secretTransferStore.checkProtectionStatus()
+            val passphrase =
+                if (protection == TransferProtectionStatus.E2EE_CLOUD_AVAILABLE) passphraseStore.read() else null
+            return when {
+                protection != TransferProtectionStatus.E2EE_CLOUD_AVAILABLE -> {
+                    TransferPassphraseResult.Unavailable(protection)
+                }
+
+                passphrase == null -> {
+                    TransferPassphraseResult.PassphraseMissing
+                }
+
+                else -> {
+                    saveAndEnable(current, passphrase)
+                }
+            }
+        }
+
+        private suspend fun saveAndEnable(
+            current: DriveBackupSettings,
+            passphrase: CharArray,
+        ): TransferPassphraseResult =
+            try {
+                val saveStatus = secretTransferStore.saveDriveBackupPassphrase(passphrase)
+                if (saveStatus == TransferProtectionStatus.E2EE_CLOUD_AVAILABLE) {
+                    preferences.updateSettings(current.copy(transferPassphraseInBlockStore = true))
+                    TransferPassphraseResult.Enabled
+                } else {
+                    TransferPassphraseResult.Unavailable(saveStatus)
+                }
+            } finally {
+                passphrase.fill('\u0000')
+            }
     }
 
 /** Changes how often and on which networks Drive backups run (#306). */

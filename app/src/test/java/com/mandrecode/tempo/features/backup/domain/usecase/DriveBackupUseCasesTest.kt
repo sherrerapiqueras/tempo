@@ -4,10 +4,12 @@ import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.features.backup.domain.model.BackupFrequency
 import com.mandrecode.tempo.features.backup.domain.model.DriveBackupFailure
 import com.mandrecode.tempo.features.backup.domain.model.DriveBackupSettings
+import com.mandrecode.tempo.features.backup.domain.model.TransferPassphraseResult
 import com.mandrecode.tempo.features.backup.domain.model.backupFileName
 import com.mandrecode.tempo.features.backup.domain.repository.BackupRepository
 import com.mandrecode.tempo.features.backup.domain.repository.CloudAuthorizationResult
 import com.mandrecode.tempo.features.backup.domain.repository.CloudBackupException
+import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
 import io.mockk.coEvery
 import io.mockk.mockk
 import io.mockk.slot
@@ -24,6 +26,7 @@ class DriveBackupUseCasesTest {
     private val store = FakePassphraseStore()
     private val preferences = FakeDrivePreferences()
     private val scheduler = FakeScheduler()
+    private val secretTransfer = FakeCloudSecretTransferStore()
     private val cloud = FakeCloudStore()
     private val auth = FakeAuthorization()
     private val clock = SteppingClock()
@@ -37,124 +40,218 @@ class DriveBackupUseCasesTest {
     private fun enabled() = preferences.updateSettings(DriveBackupSettings(enabled = true))
 
     @Test
-    fun `enabling stores the passphrase, schedules and backs up now, and wipes the input`() {
-        val passphrase = "secret".toCharArray()
-        val confirmation = "secret".toCharArray()
+    fun `enabling stores the passphrase, schedules and backs up now, and wipes the input`() =
+        runTest {
+            val passphrase = "secret".toCharArray()
+            val confirmation = "secret".toCharArray()
 
-        val check = EnableDriveBackupUseCase(store, preferences, scheduler)(passphrase, confirmation)
+            val check =
+                EnableDriveBackupUseCase(store, preferences, scheduler, secretTransfer)(passphrase, confirmation)
 
-        assertThat(check).isEqualTo(PassphraseCheck.OK)
-        assertThat(store.stored).isEqualTo("secret")
-        assertThat(preferences.settings.value.enabled).isTrue()
-        assertThat(scheduler.synced.last().enabled).isTrue()
-        assertThat(scheduler.runNowCalls).isEqualTo(1)
-        assertThat(passphrase.all { it == '\u0000' }).isTrue()
-        assertThat(confirmation.all { it == '\u0000' }).isTrue()
-    }
-
-    @Test
-    fun `when scheduling fails, enabling puts everything back and reports the failure`() {
-        scheduler.failEnablingWith = IllegalStateException("work manager")
-
-        val thrown =
-            runCatching {
-                EnableDriveBackupUseCase(store, preferences, scheduler)("secret".toCharArray(), "secret".toCharArray())
-            }.exceptionOrNull()
-
-        assertThat(thrown).isInstanceOf(IllegalStateException::class.java)
-        assertThat(store.stored).isNull()
-        assertThat(preferences.settings.value.enabled).isFalse()
-    }
+            assertThat(check).isEqualTo(PassphraseCheck.OK)
+            assertThat(store.stored).isEqualTo("secret")
+            assertThat(secretTransfer.storedPassphrase).isNull()
+            assertThat(secretTransfer.savePassphraseCalls).isEqualTo(0)
+            assertThat(preferences.settings.value.enabled).isTrue()
+            assertThat(preferences.settings.value.transferPassphraseInBlockStore).isFalse()
+            assertThat(scheduler.synced.last().enabled).isTrue()
+            assertThat(scheduler.runNowCalls).isEqualTo(1)
+            assertThat(passphrase.all { it == '\u0000' }).isTrue()
+            assertThat(confirmation.all { it == '\u0000' }).isTrue()
+        }
 
     @Test
-    fun `failing to queue the first backup still leaves backup on`() {
-        scheduler.failRunNowWith = IllegalStateException("work manager")
+    fun `when scheduling fails, enabling puts everything back and reports the failure`() =
+        runTest {
+            scheduler.failEnablingWith = IllegalStateException("work manager")
 
-        val enable = EnableDriveBackupUseCase(store, preferences, scheduler)
+            val thrown =
+                runCatching {
+                    EnableDriveBackupUseCase(store, preferences, scheduler, secretTransfer)(
+                        "secret".toCharArray(),
+                        "secret".toCharArray(),
+                    )
+                }.exceptionOrNull()
 
-        val check = enable("secret".toCharArray(), "secret".toCharArray())
-
-        assertThat(check).isEqualTo(PassphraseCheck.OK)
-        assertThat(store.stored).isEqualTo("secret")
-        assertThat(preferences.settings.value.enabled).isTrue()
-    }
-
-    @Test
-    fun `a passphrase change stands even if the backup after it can't be queued`() {
-        store.stored = "old"
-        enabled()
-        scheduler.failRunNowWith = IllegalStateException("work manager")
-
-        val change = ChangeBackupPassphraseUseCase(store, preferences, scheduler)
-
-        val check = change("new".toCharArray(), "new".toCharArray())
-
-        assertThat(check).isEqualTo(PassphraseCheck.OK)
-        assertThat(store.stored).isEqualTo("new")
-    }
+            assertThat(thrown).isInstanceOf(IllegalStateException::class.java)
+            assertThat(store.stored).isNull()
+            assertThat(preferences.settings.value.enabled).isFalse()
+        }
 
     @Test
-    fun `enabling refuses an empty or mismatched passphrase and changes nothing`() {
-        val enable = EnableDriveBackupUseCase(store, preferences, scheduler)
+    fun `failing to queue the first backup still leaves backup on`() =
+        runTest {
+            scheduler.failRunNowWith = IllegalStateException("work manager")
 
-        assertThat(enable(CharArray(0), CharArray(0))).isEqualTo(PassphraseCheck.EMPTY)
-        assertThat(enable("a".toCharArray(), "b".toCharArray())).isEqualTo(PassphraseCheck.MISMATCH)
-        assertThat(store.stored).isNull()
-        assertThat(preferences.settings.value.enabled).isFalse()
-        assertThat(scheduler.runNowCalls).isEqualTo(0)
-    }
+            val enable = EnableDriveBackupUseCase(store, preferences, scheduler, secretTransfer)
 
-    @Test
-    fun `disabling stops backups and forgets the passphrase`() {
-        store.stored = "secret"
-        enabled()
+            val check = enable("secret".toCharArray(), "secret".toCharArray())
 
-        DisableDriveBackupUseCase(store, preferences, scheduler)()
-
-        assertThat(preferences.settings.value.enabled).isFalse()
-        assertThat(scheduler.synced.last().enabled).isFalse()
-        assertThat(store.stored).isNull()
-    }
+            assertThat(check).isEqualTo(PassphraseCheck.OK)
+            assertThat(store.stored).isEqualTo("secret")
+            assertThat(preferences.settings.value.enabled).isTrue()
+        }
 
     @Test
-    fun `changing the passphrase stores it and backs up now`() {
-        store.stored = "old"
-        enabled()
+    fun `a passphrase change stands even if the backup after it can't be queued`() =
+        runTest {
+            store.stored = "old"
+            enabled()
+            scheduler.failRunNowWith = IllegalStateException("work manager")
 
-        ChangeBackupPassphraseUseCase(store, preferences, scheduler)("new".toCharArray(), "new".toCharArray())
+            val change = ChangeBackupPassphraseUseCase(store, preferences, scheduler, secretTransfer)
 
-        assertThat(store.stored).isEqualTo("new")
-        assertThat(scheduler.runNowCalls).isEqualTo(1)
-    }
+            val check = change("new".toCharArray(), "new".toCharArray())
 
-    @Test
-    fun `turning backup on again forgets a failure from before it was off`() {
-        preferences.recordFailure(DriveBackupFailure.AUTHORIZATION_NEEDED, atMillis = 5)
-
-        EnableDriveBackupUseCase(store, preferences, scheduler)("secret".toCharArray(), "secret".toCharArray())
-
-        assertThat(preferences.status.value.currentFailure).isNull()
-    }
+            assertThat(check).isEqualTo(PassphraseCheck.OK)
+            assertThat(store.stored).isEqualTo("new")
+            assertThat(secretTransfer.savePassphraseCalls).isEqualTo(0)
+        }
 
     @Test
-    fun `setting the passphrase again clears the unreadable-passphrase failure`() {
-        enabled()
-        preferences.recordFailure(DriveBackupFailure.PASSPHRASE_UNAVAILABLE, atMillis = 5)
+    fun `enabling refuses an empty or mismatched passphrase and changes nothing`() =
+        runTest {
+            val enable = EnableDriveBackupUseCase(store, preferences, scheduler, secretTransfer)
 
-        ChangeBackupPassphraseUseCase(store, preferences, scheduler)("new".toCharArray(), "new".toCharArray())
-
-        assertThat(preferences.status.value.currentFailure).isNull()
-    }
+            assertThat(enable(CharArray(0), CharArray(0))).isEqualTo(PassphraseCheck.EMPTY)
+            assertThat(enable("a".toCharArray(), "b".toCharArray())).isEqualTo(PassphraseCheck.MISMATCH)
+            assertThat(store.stored).isNull()
+            assertThat(preferences.settings.value.enabled).isFalse()
+            assertThat(scheduler.runNowCalls).isEqualTo(0)
+        }
 
     @Test
-    fun `a mismatched passphrase leaves the failure showing`() {
-        enabled()
-        preferences.recordFailure(DriveBackupFailure.PASSPHRASE_UNAVAILABLE, atMillis = 5)
+    fun `disabling stops backups and forgets the passphrase locally and in Block Store`() =
+        runTest {
+            store.stored = "secret"
+            secretTransfer.storedPassphrase = "secret"
+            preferences.updateSettings(
+                DriveBackupSettings(enabled = true, transferPassphraseInBlockStore = true),
+            )
 
-        ChangeBackupPassphraseUseCase(store, preferences, scheduler)("a".toCharArray(), "b".toCharArray())
+            DisableDriveBackupUseCase(store, preferences, scheduler, secretTransfer)()
 
-        assertThat(preferences.status.value.currentFailure).isEqualTo(DriveBackupFailure.PASSPHRASE_UNAVAILABLE)
-    }
+            assertThat(preferences.settings.value.enabled).isFalse()
+            assertThat(preferences.settings.value.transferPassphraseInBlockStore).isFalse()
+            assertThat(scheduler.synced.last().enabled).isFalse()
+            assertThat(store.stored).isNull()
+            assertThat(secretTransfer.storedPassphrase).isNull()
+            assertThat(secretTransfer.deletePassphraseCalls).isEqualTo(1)
+        }
+
+    @Test
+    fun `changing the passphrase stores it and backs up now`() =
+        runTest {
+            store.stored = "old"
+            enabled()
+
+            ChangeBackupPassphraseUseCase(store, preferences, scheduler, secretTransfer)(
+                "new".toCharArray(),
+                "new".toCharArray(),
+            )
+
+            assertThat(store.stored).isEqualTo("new")
+            assertThat(secretTransfer.storedPassphrase).isNull()
+            assertThat(scheduler.runNowCalls).isEqualTo(1)
+        }
+
+    @Test
+    fun `changing the passphrase mirrors to Block Store when opted in`() =
+        runTest {
+            store.stored = "old"
+            preferences.updateSettings(
+                DriveBackupSettings(enabled = true, transferPassphraseInBlockStore = true),
+            )
+
+            ChangeBackupPassphraseUseCase(store, preferences, scheduler, secretTransfer)(
+                "new".toCharArray(),
+                "new".toCharArray(),
+            )
+
+            assertThat(store.stored).isEqualTo("new")
+            assertThat(secretTransfer.storedPassphrase).isEqualTo("new")
+        }
+
+    @Test
+    fun `enabling passphrase transfer saves when E2EE available and deletes when toggled off`() =
+        runTest {
+            store.stored = "secret"
+            enabled()
+            val toggle = SetDrivePassphraseTransferUseCase(store, preferences, secretTransfer)
+
+            val enabledResult = toggle(true)
+
+            assertThat(enabledResult).isEqualTo(TransferPassphraseResult.Enabled)
+            assertThat(preferences.settings.value.transferPassphraseInBlockStore).isTrue()
+            assertThat(secretTransfer.storedPassphrase).isEqualTo("secret")
+
+            val disabledResult = toggle(false)
+
+            assertThat(disabledResult).isEqualTo(TransferPassphraseResult.Disabled)
+            assertThat(preferences.settings.value.transferPassphraseInBlockStore).isFalse()
+            assertThat(secretTransfer.storedPassphrase).isNull()
+            assertThat(secretTransfer.deletePassphraseCalls).isEqualTo(1)
+        }
+
+    @Test
+    fun `enabling passphrase transfer refuses when E2EE is unavailable or passphrase is missing`() =
+        runTest {
+            enabled()
+            val toggle = SetDrivePassphraseTransferUseCase(store, preferences, secretTransfer)
+
+            secretTransfer.status = TransferProtectionStatus.LOCAL_ONLY_NO_DEVICE_LOCK
+            store.stored = "secret"
+            assertThat(toggle(true))
+                .isEqualTo(TransferPassphraseResult.Unavailable(TransferProtectionStatus.LOCAL_ONLY_NO_DEVICE_LOCK))
+            assertThat(preferences.settings.value.transferPassphraseInBlockStore).isFalse()
+            assertThat(secretTransfer.savePassphraseCalls).isEqualTo(0)
+
+            secretTransfer.status = TransferProtectionStatus.E2EE_CLOUD_AVAILABLE
+            store.stored = null
+            assertThat(toggle(true)).isEqualTo(TransferPassphraseResult.PassphraseMissing)
+            assertThat(preferences.settings.value.transferPassphraseInBlockStore).isFalse()
+        }
+
+    @Test
+    fun `turning backup on again forgets a failure from before it was off`() =
+        runTest {
+            preferences.recordFailure(DriveBackupFailure.AUTHORIZATION_NEEDED, atMillis = 5)
+
+            EnableDriveBackupUseCase(store, preferences, scheduler, secretTransfer)(
+                "secret".toCharArray(),
+                "secret".toCharArray(),
+            )
+
+            assertThat(preferences.status.value.currentFailure).isNull()
+        }
+
+    @Test
+    fun `setting the passphrase again clears the unreadable-passphrase failure`() =
+        runTest {
+            enabled()
+            preferences.recordFailure(DriveBackupFailure.PASSPHRASE_UNAVAILABLE, atMillis = 5)
+
+            ChangeBackupPassphraseUseCase(store, preferences, scheduler, secretTransfer)(
+                "new".toCharArray(),
+                "new".toCharArray(),
+            )
+
+            assertThat(preferences.status.value.currentFailure).isNull()
+        }
+
+    @Test
+    fun `a mismatched passphrase leaves the failure showing`() =
+        runTest {
+            enabled()
+            preferences.recordFailure(DriveBackupFailure.PASSPHRASE_UNAVAILABLE, atMillis = 5)
+
+            ChangeBackupPassphraseUseCase(store, preferences, scheduler, secretTransfer)(
+                "a".toCharArray(),
+                "b".toCharArray(),
+            )
+
+            assertThat(preferences.status.value.currentFailure).isEqualTo(DriveBackupFailure.PASSPHRASE_UNAVAILABLE)
+        }
 
     @Test
     fun `choosing the frequency already set reschedules nothing`() {

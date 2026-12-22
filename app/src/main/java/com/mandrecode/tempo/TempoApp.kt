@@ -7,6 +7,9 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.mandrecode.tempo.core.data.local.TempoDatabase
 import com.mandrecode.tempo.core.data.local.security.DatabaseWarmupSignal
+import com.mandrecode.tempo.core.domain.model.FeatureFlag
+import com.mandrecode.tempo.core.domain.model.FeatureFlags
+import com.mandrecode.tempo.features.cloud.domain.repository.CloudAccountRepository
 import com.mandrecode.tempo.features.tasks.domain.usecase.PruneOrphanedTaskAttachmentsUseCase
 import com.mandrecode.tempo.features.widget.presentation.TodayWidgetUpdater
 import dagger.Lazy
@@ -37,6 +40,12 @@ class TempoApp :
 
     @Inject
     lateinit var todayWidgetUpdater: Lazy<TodayWidgetUpdater>
+
+    @Inject
+    lateinit var featureFlags: Lazy<FeatureFlags>
+
+    @Inject
+    lateinit var cloudAccountRepository: Lazy<CloudAccountRepository>
 
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -86,6 +95,21 @@ class TempoApp :
             }
             // Also after the warm-up: it reads the day from the database the moment it starts.
             todayWidgetUpdater.get().start(applicationScope)
+            // Local-only Block Store restore check (#291): gated behind CLOUD_ACCOUNT, zero server requests.
+            checkCloudSecretRestoreIfEnabled()
+        }
+    }
+
+    private suspend fun checkCloudSecretRestoreIfEnabled() {
+        if (!featureFlags.get().isEnabled(FeatureFlag.CLOUD_ACCOUNT)) return
+        try {
+            cloudAccountRepository.get().checkSecretRestore()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (
+            @Suppress("TooGenericExceptionCaught") _: Exception,
+        ) {
+            // Best-effort local probe; never crash app startup.
         }
     }
 

@@ -874,4 +874,22 @@
     <string name="cloud_account_error_unexpected">Algo salió mal con el servicio en la nube. Vuelve a intentarlo.</string>
     <string name="cloud_account_dismiss">Cerrar</string>
     <string name="cloud_account_cancel">Cancelar</string>
+
+    <!-- Block Store cloud secret transfer (#291) -->
+    <string name="cloud_transfer_section_title">Recuperación al cambiar de dispositivo</string>
+    <string name="cloud_transfer_status_e2ee_title">Cifrado de extremo a extremo</string>
+    <string name="cloud_transfer_status_e2ee_description">Tu cuenta anónima en la nube se transfiere de forma segura a un dispositivo nuevo mediante Google Play Services Block Store.</string>
+    <string name="cloud_transfer_status_no_lock_title">Solo en este dispositivo</string>
+    <string name="cloud_transfer_status_no_lock_description">Configura un bloqueo de pantalla para activar la transferencia cifrada de extremo a extremo en la nube, o vincula una cuenta de Google cuando esté disponible. Tus credenciales siguen protegidas solo en este dispositivo.</string>
+    <string name="cloud_transfer_status_unavailable_title">Protección de transferencia no disponible</string>
+    <string name="cloud_transfer_status_unavailable_description">Google Play Services Block Store no está disponible en este dispositivo. Tempo funciona con normalidad y guarda tus credenciales solo en este dispositivo.</string>
+    <string name="cloud_restore_banner_title">Cuenta restaurada</string>
+    <string name="cloud_restore_banner_message">Tu cuenta anónima en la nube se transfirió a este dispositivo, pero aún no hay datos locales.</string>
+    <string name="cloud_restore_banner_drive_action">Restaurar desde Google Drive</string>
+    <string name="drive_backup_transfer_passphrase_title">Guardar frase de copia para cambio de dispositivo</string>
+    <string name="drive_backup_transfer_passphrase_description">Opcional: guarda también tu frase en Block Store con cifrado de extremo a extremo para restaurar en un teléfono nuevo sin escribirla. Desactivado por defecto.</string>
+    <string name="drive_backup_transfer_passphrase_no_lock">Requiere bloqueo de pantalla para la transferencia cifrada de extremo a extremo. Tu frase permanece solo en este dispositivo.</string>
+    <string name="drive_backup_transfer_passphrase_unavailable">Google Play Services Block Store no está disponible en este dispositivo. Tu frase permanece solo en este dispositivo.</string>
+    <string name="drive_backup_transfer_passphrase_failed">No se pudo actualizar la protección de transferencia. Inténtalo de nuevo.</string>
+    <string name="drive_backup_transfer_passphrase_missing">Configura primero una frase de copia antes de activar la transferencia entre dispositivos.</string>
 </resources>

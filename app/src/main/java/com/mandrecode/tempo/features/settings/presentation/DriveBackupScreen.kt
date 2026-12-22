@@ -9,6 +9,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,12 +39,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.ui.components.ExpressiveChip
 import com.mandrecode.tempo.core.ui.glass.glassCardColor
 import com.mandrecode.tempo.features.backup.domain.model.BackupFrequency
 import com.mandrecode.tempo.features.backup.domain.model.DriveBackupFailure
+import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
 import com.mandrecode.tempo.features.settings.presentation.SettingsContract.UiEvent.DriveBackup as Event
 
 internal const val DRIVE_BACKUP_STATUS_TEST_TAG = "drive_backup_status"
@@ -164,7 +169,11 @@ internal fun DriveBackupScreenContent(
             enter = fadeIn() + expandVertically(),
             exit = fadeOut() + shrinkVertically(),
         ) {
-            DriveBackupOnSections(drive = drive, onEvent = onEvent)
+            DriveBackupOnSections(
+                drive = drive,
+                showPassphraseTransfer = uiState.isCloudAccountAvailable,
+                onEvent = onEvent,
+            )
         }
         // Available whether backup is on or not: a restore is often the first thing a new phone needs.
         SettingsSection(title = stringResource(R.string.drive_backup_section_restore)) {
@@ -227,6 +236,7 @@ private fun DriveBackupMainSwitch(
 @Composable
 private fun DriveBackupOnSections(
     drive: SettingsContract.DriveBackupUiState,
+    showPassphraseTransfer: Boolean,
     onEvent: (SettingsContract.UiEvent) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -262,7 +272,68 @@ private fun DriveBackupOnSections(
                     onClick = { onEvent(Event.ChangePassphraseClicked) },
                 )
             }
+            if (showPassphraseTransfer) {
+                item {
+                    DriveBackupPassphraseTransferItem(drive = drive, onEvent = onEvent)
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun DriveBackupPassphraseTransferItem(
+    drive: SettingsContract.DriveBackupUiState,
+    onEvent: (SettingsContract.UiEvent) -> Unit,
+) {
+    val e2eeAvailable = drive.transferProtectionStatus == TransferProtectionStatus.E2EE_CLOUD_AVAILABLE
+    val subtitleRes =
+        when (drive.transferProtectionStatus) {
+            TransferProtectionStatus.E2EE_CLOUD_AVAILABLE -> {
+                R.string.drive_backup_transfer_passphrase_description
+            }
+
+            TransferProtectionStatus.LOCAL_ONLY_NO_DEVICE_LOCK -> {
+                R.string.drive_backup_transfer_passphrase_no_lock
+            }
+
+            TransferProtectionStatus.UNAVAILABLE -> {
+                R.string.drive_backup_transfer_passphrase_unavailable
+            }
+        }
+    val title = stringResource(R.string.drive_backup_transfer_passphrase_title)
+    val enabled = e2eeAvailable || drive.transferPassphraseInBlockStore
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = SettingsRowMinHeight)
+                .padding(SettingsItemPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SettingsIcon(icon = R.drawable.ic_shield)
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(subtitleRes),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(
+            checked = drive.transferPassphraseInBlockStore,
+            onCheckedChange = { onEvent(Event.PassphraseTransferToggled(it)) },
+            enabled = enabled,
+            modifier = Modifier.semantics { contentDescription = title },
+        )
     }
 }
 

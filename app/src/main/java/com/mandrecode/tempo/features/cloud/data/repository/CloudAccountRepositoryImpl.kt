@@ -2,14 +2,19 @@ package com.mandrecode.tempo.features.cloud.data.repository
 
 import com.mandrecode.tempo.core.domain.model.FeatureFlag
 import com.mandrecode.tempo.core.domain.model.FeatureFlags
+import com.mandrecode.tempo.features.backup.domain.usecase.HasLocalDataUseCase
 import com.mandrecode.tempo.features.cloud.data.remote.CloudAccountApiClient
 import com.mandrecode.tempo.features.cloud.domain.model.CloudAccount
 import com.mandrecode.tempo.features.cloud.domain.model.CloudCredential
 import com.mandrecode.tempo.features.cloud.domain.model.CloudDevice
 import com.mandrecode.tempo.features.cloud.domain.model.CloudError
+import com.mandrecode.tempo.features.cloud.domain.model.CloudRestoreState
 import com.mandrecode.tempo.features.cloud.domain.model.CloudResult
+import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudAccountRepository
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudCredentialStore
+import com.mandrecode.tempo.features.cloud.domain.repository.CloudSecretTransferStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,14 +24,15 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Default [CloudAccountRepository] with single-flight `Mutex`-serialized token refresh (#290).
+ * Default [CloudAccountRepository] with single-flight `Mutex`-serialized token refresh (#290)
+ * and E2EE Block Store secret transfer / restore-trap handling (#291).
  *
  * Strictly local-first and feature-flag gated:
- * - When [FeatureFlag.CLOUD_ACCOUNT] is disabled, every operation fails closed with
- *   [CloudError.Disabled] without touching storage or the network.
- * - Initialization never sends network requests.
+ * - When [FeatureFlag.CLOUD_ACCOUNT] is disabled, every operation fails closed without touching
+ *   storage, Block Store IPC, the database, or the network.
+ * - Initialization and [checkSecretRestore] never send Tempo server network requests.
  * - Concurrent `401` responses coalesce onto at most one `POST /v1/auth/refresh` call.
- * - Only a `401` from `/v1/auth/refresh` clears local credentials; transient errors keep them.
+ * - Only a `401` from `/v1/auth/refresh` clears credentials (local + Block Store); transient errors keep them.
  */
 @Singleton
 class CloudAccountRepositoryImpl
@@ -34,25 +40,33 @@ class CloudAccountRepositoryImpl
     constructor(
         private val apiClient: CloudAccountApiClient,
         private val credentialStore: CloudCredentialStore,
+        private val secretTransferStore: CloudSecretTransferStore,
+        private val hasLocalData: HasLocalDataUseCase,
         private val featureFlags: FeatureFlags,
     ) : CloudAccountRepository {
         private val refreshMutex = Mutex()
+        private val restoreMutex = Mutex()
 
         private val _currentAccount =
             MutableStateFlow(
-                if (isEnabled()) credentialStore.read()?.toAccount() else null,
+                if (featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)) credentialStore.read()?.toAccount() else null,
             )
-
         override val currentAccount: StateFlow<CloudAccount?> = _currentAccount.asStateFlow()
 
+        private val _restoreState = MutableStateFlow<CloudRestoreState>(CloudRestoreState.Unknown)
+        override val restoreState: StateFlow<CloudRestoreState> = _restoreState.asStateFlow()
+
+        private val _transferProtectionStatus = MutableStateFlow(TransferProtectionStatus.UNAVAILABLE)
+        override val transferProtectionStatus: StateFlow<TransferProtectionStatus> =
+            _transferProtectionStatus.asStateFlow()
+
         override suspend fun createAnonymousAccount(): CloudResult<CloudAccount> {
-            if (!isEnabled()) return CloudResult.Failure(CloudError.Disabled)
+            if (!featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)) return CloudResult.Failure(CloudError.Disabled)
             return when (val result = apiClient.createAccount()) {
                 is CloudResult.Success -> {
-                    credentialStore.save(result.data)
-                    val account = result.data.toAccount()
-                    _currentAccount.value = account
-                    CloudResult.Success(account)
+                    saveCredential(result.data)
+                    _restoreState.value = CloudRestoreState.Active
+                    CloudResult.Success(result.data.toAccount())
                 }
 
                 is CloudResult.Failure -> {
@@ -67,9 +81,10 @@ class CloudAccountRepositoryImpl
             }
 
         override suspend fun revokeDevice(deviceId: String): CloudResult<Unit> {
-            val currentDeviceId = if (isEnabled()) credentialStore.read()?.deviceId else null
+            val enabled = featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)
+            val currentDeviceId = if (enabled) credentialStore.read()?.deviceId else null
             return when {
-                !isEnabled() -> {
+                !enabled -> {
                     CloudResult.Failure(CloudError.Disabled)
                 }
 
@@ -90,10 +105,50 @@ class CloudAccountRepositoryImpl
             }
         }
 
+        override suspend fun clearCloudAccount() {
+            if (!featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)) return
+            clearCredentials()
+        }
+
+        override suspend fun refreshTransferProtectionStatus(): TransferProtectionStatus {
+            if (!featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)) return TransferProtectionStatus.UNAVAILABLE
+            return secretTransferStore.checkProtectionStatus().also { status ->
+                _transferProtectionStatus.value = status
+            }
+        }
+
+        override suspend fun checkSecretRestore(): CloudRestoreState {
+            if (!featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)) return CloudRestoreState.Unknown
+            return restoreMutex.withLock {
+                val local = credentialStore.read()
+                val status = refreshTransferProtectionStatus()
+                val nextState =
+                    if (status == TransferProtectionStatus.UNAVAILABLE) {
+                        if (local != null) CloudRestoreState.Active else CloudRestoreState.LocalOnly
+                    } else {
+                        val transferred = secretTransferStore.readCloudCredential()
+                        reconcileCredentialState(
+                            local = local,
+                            transferred = transferred,
+                            status = status,
+                            credentialStore = credentialStore,
+                            secretTransferStore = secretTransferStore,
+                            hasLocalData = hasLocalData,
+                            driveBackupAvailable = featureFlags.isEnabled(FeatureFlag.DRIVE_BACKUP),
+                            onAccountChanged = { _currentAccount.value = it },
+                            onProtectionStatus = { _transferProtectionStatus.value = it },
+                        )
+                    }
+                _restoreState.value = nextState
+                nextState
+            }
+        }
+
         private suspend fun <T> executeAuthenticated(block: suspend (String) -> CloudResult<T>): CloudResult<T> {
-            val initial = if (isEnabled()) credentialStore.read() else null
+            val enabled = featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)
+            val initial = if (enabled) credentialStore.read() else null
             return when {
-                !isEnabled() -> {
+                !enabled -> {
                     CloudResult.Failure(CloudError.Disabled)
                 }
 
@@ -140,15 +195,103 @@ class CloudAccountRepositoryImpl
                 }
             }
 
-        private fun saveCredential(credential: CloudCredential) {
+        private suspend fun saveCredential(credential: CloudCredential) {
             credentialStore.save(credential)
             _currentAccount.value = credential.toAccount()
+            // Best-effort mirror to E2EE Block Store; local Keystore storage remains authoritative.
+            _transferProtectionStatus.value = secretTransferStore.saveCloudCredential(credential)
         }
 
-        private fun clearCredentials() {
+        private suspend fun clearCredentials() {
             credentialStore.clear()
             _currentAccount.value = null
+            _restoreState.value = CloudRestoreState.LocalOnly
+            secretTransferStore.deleteCloudCredential()
+        }
+    }
+
+@Suppress("LongParameterList")
+private suspend fun reconcileCredentialState(
+    local: CloudCredential?,
+    transferred: CloudCredential?,
+    status: TransferProtectionStatus,
+    credentialStore: CloudCredentialStore,
+    secretTransferStore: CloudSecretTransferStore,
+    hasLocalData: HasLocalDataUseCase,
+    driveBackupAvailable: Boolean,
+    onAccountChanged: (CloudAccount?) -> Unit,
+    onProtectionStatus: (TransferProtectionStatus) -> Unit,
+): CloudRestoreState =
+    when {
+        local != null -> {
+            // Never overwrite an existing local credential with a potentially stale Block Store copy.
+            onAccountChanged(local.toAccount())
+            if (shouldMirrorLocalToBlockStore(local, transferred, status)) {
+                onProtectionStatus(secretTransferStore.saveCloudCredential(local))
+            }
+            CloudRestoreState.Active
         }
 
-        private fun isEnabled(): Boolean = featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)
+        transferred != null -> {
+            hydrateFromBlockStore(
+                transferred = transferred,
+                credentialStore = credentialStore,
+                hasLocalData = hasLocalData,
+                driveBackupAvailable = driveBackupAvailable,
+                onAccountChanged = onAccountChanged,
+            )
+        }
+
+        else -> {
+            onAccountChanged(null)
+            CloudRestoreState.LocalOnly
+        }
     }
+
+private fun shouldMirrorLocalToBlockStore(
+    local: CloudCredential,
+    transferred: CloudCredential?,
+    status: TransferProtectionStatus,
+): Boolean =
+    status == TransferProtectionStatus.E2EE_CLOUD_AVAILABLE &&
+        (
+            transferred == null ||
+                (
+                    local.accountId == transferred.accountId &&
+                        local.deviceId == transferred.deviceId &&
+                        local.expiresAt > transferred.expiresAt
+                )
+        )
+
+private suspend fun hydrateFromBlockStore(
+    transferred: CloudCredential,
+    credentialStore: CloudCredentialStore,
+    hasLocalData: HasLocalDataUseCase,
+    driveBackupAvailable: Boolean,
+    onAccountChanged: (CloudAccount?) -> Unit,
+): CloudRestoreState {
+    val saved =
+        try {
+            credentialStore.save(transferred)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (
+            @Suppress("TooGenericExceptionCaught") _: Exception,
+        ) {
+            false
+        }
+    if (!saved) {
+        return CloudRestoreState.LocalOnly
+    }
+    val account = transferred.toAccount()
+    onAccountChanged(account)
+    return if (hasLocalData()) {
+        CloudRestoreState.Active
+    } else {
+        CloudRestoreState.RestoredWithoutLocalData(
+            account = account,
+            driveBackupAvailable = driveBackupAvailable,
+        )
+    }
+}
