@@ -42,6 +42,12 @@ workflow; everything here is reference material.
 | [`design/privacy-policy-v2-draft.md`](design/privacy-policy-v2-draft.md) | Staged ready-to-publish v2.0 privacy policy covering optional Shared Lists and Drive backup (#279) |
 | [`design/backend-hosting.md`](design/backend-hosting.md) | Backend runtime host (Cloud Run EU) and PostgreSQL provider (Neon EU) decision, cost model, and exit path (#280) |
 
+## Operations
+
+| Doc | Covers |
+|:--|:--|
+| [`operations/backend-deployment.md`](operations/backend-deployment.md) | Backend OCI container build, GCP/Neon testing bootstrap, pre-deploy migration ordering, production path, rollback, and cold-start measurement (#288) |
+
 ## Design & implementation notes
 
 - [`design/`](design/) — visual design, typography, colour, and the release visual-consistency

@@ -1,0 +1,237 @@
+name: Deploy Backend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'gradle/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/deploy-backend.yml'
+      - '.dockerignore'
+  workflow_dispatch:
+    inputs:
+      skip_deploy:
+        description: 'Build and validate container image only (skip live testing deploy)'
+        type: boolean
+        required: false
+        default: false
+
+# Never cancel an in-progress migration or Cloud Run revision rollout mid-flight.
+concurrency:
+  group: deploy-backend-testing
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build-image:
+    name: 🐳 Build & Validate Backend Image
+    runs-on: ubuntu-latest
+    outputs:
+      short-sha: ${{ steps.meta.outputs.short-sha }}
+      gcp-configured: ${{ steps.meta.outputs.gcp-configured }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Resolve image metadata and GCP configuration state
+        id: meta
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+          GCP_DEPLOY_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+        run: |
+          SHORT_SHA="$(git rev-parse --short=12 HEAD)"
+          echo "short-sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
+
+          if [[ -n "$GCP_PROJECT_ID" && -n "$GCP_WIF_PROVIDER" && -n "$GCP_DEPLOY_SERVICE_ACCOUNT" ]]; then
+            echo "gcp-configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "gcp-configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build layered backend container image (validation)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          push: false
+          load: true
+          tags: tempo-backend:ci
+          cache-from: type=gha,scope=backend-docker
+          cache-to: type=gha,mode=max,scope=backend-docker
+
+      - name: Smoke-test container user and migration CLI fail-fast
+        run: |
+          CONTAINER_USER="$(docker run --rm --entrypoint id tempo-backend:ci -un)"
+          echo "Runtime container user: $CONTAINER_USER"
+          if [[ "$CONTAINER_USER" != "tempo" ]]; then
+            echo "::error::Expected non-root container user 'tempo', got '$CONTAINER_USER'"
+            exit 1
+          fi
+
+          # Verify MigrateMainKt entrypoint is wired on the image classpath and fails fast
+          # with non-zero exit when DATABASE_MIGRATION_URL is missing.
+          if docker run --rm -e TEMPO_ENV=testing tempo-backend:ci com.mandrecode.tempo.backend.core.db.MigrateMainKt; then
+            echo "::error::Expected MigrateMainKt to fail fast without DATABASE_MIGRATION_URL"
+            exit 1
+          fi
+          echo "Verified: non-root runtime user 'tempo' and MigrateMainKt fail-fast guardrail"
+
+      - name: Summarize gated testing deploy status
+        if: steps.meta.outputs.gcp-configured != 'true'
+        run: |
+          {
+            echo "## 🐳 Backend Container Validation Passed"
+            echo ""
+            echo "Live testing deployment was skipped because GCP Workload Identity Federation repository variables (\`GCP_PROJECT_ID\`, \`GCP_WIF_PROVIDER\`, \`GCP_DEPLOY_SERVICE_ACCOUNT\`) are not configured yet."
+            echo ""
+            echo "Follow [docs/operations/backend-deployment.md](docs/operations/backend-deployment.md) to bootstrap GCP (\`europe-west1\`) and Neon (\`eu-central-1\`) testing."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-testing:
+    name: 🚀 Deploy Backend Testing (Cloud Run EU)
+    runs-on: ubuntu-latest
+    needs: build-image
+    if: >-
+      needs.build-image.outputs.gcp-configured == 'true'
+      && inputs.skip_deploy != true
+    environment:
+      name: testing
+      url: ${{ steps.deploy.outputs.service-url }}
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GCP_REGION: ${{ vars.GCP_REGION || 'europe-west1' }}
+      ARTIFACT_REGISTRY_REPO: ${{ vars.ARTIFACT_REGISTRY_REPO || 'tempo-backend' }}
+      CLOUD_RUN_SERVICE: ${{ vars.CLOUD_RUN_TESTING_SERVICE || 'tempo-backend-testing' }}
+      CLOUD_RUN_MIGRATE_JOB: ${{ vars.CLOUD_RUN_TESTING_MIGRATE_JOB || 'tempo-backend-testing-migrate' }}
+      RUNTIME_SA: ${{ vars.GCP_TESTING_RUNTIME_SA || format('tempo-backend-testing-runtime@{0}.iam.gserviceaccount.com', vars.GCP_PROJECT_ID) }}
+      MIGRATOR_SA: ${{ vars.GCP_TESTING_MIGRATOR_SA || format('tempo-backend-testing-migrator@{0}.iam.gserviceaccount.com', vars.GCP_PROJECT_ID) }}
+      SHORT_SHA: ${{ needs.build-image.outputs.short-sha }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Authenticate to Google Cloud via Workload Identity Federation
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud CLI
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push immutable OCI image to Artifact Registry
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.ARTIFACT_REGISTRY_REPO }}/backend:sha-${{ env.SHORT_SHA }}
+            ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.ARTIFACT_REGISTRY_REPO }}/backend:testing
+          cache-from: type=gha,scope=backend-docker
+          cache-to: type=gha,mode=max,scope=backend-docker
+
+      # Ordering rule: execute Flyway migrations via direct unpooled Neon connection
+      # strictly BEFORE deploying the new Cloud Run service revision.
+      - name: Run pre-deploy Flyway migrations (Cloud Run Job)
+        env:
+          IMMUTABLE_IMAGE: ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.ARTIFACT_REGISTRY_REPO }}/backend@${{ steps.push.outputs.digest }}
+        run: |
+          gcloud run jobs deploy "$CLOUD_RUN_MIGRATE_JOB" \
+            --project "$GCP_PROJECT_ID" \
+            --region "$GCP_REGION" \
+            --image "$IMMUTABLE_IMAGE" \
+            --service-account "$MIGRATOR_SA" \
+            --args "com.mandrecode.tempo.backend.core.db.MigrateMainKt" \
+            --set-env-vars "TEMPO_ENV=testing,LOG_FORMAT=JSON" \
+            --set-secrets "DATABASE_MIGRATION_URL=DATABASE_MIGRATION_URL_TESTING:latest" \
+            --max-retries 0 \
+            --task-timeout 5m \
+            --cpu 1 \
+            --memory 512Mi \
+            --quiet
+
+          gcloud run jobs execute "$CLOUD_RUN_MIGRATE_JOB" \
+            --project "$GCP_PROJECT_ID" \
+            --region "$GCP_REGION" \
+            --wait
+
+      # Runtime service receives ONLY the restricted pooled tempo_app DATABASE_URL secret.
+      - name: Deploy new testing revision to Cloud Run
+        id: deploy
+        env:
+          IMMUTABLE_IMAGE: ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.ARTIFACT_REGISTRY_REPO }}/backend@${{ steps.push.outputs.digest }}
+        run: |
+          gcloud run deploy "$CLOUD_RUN_SERVICE" \
+            --project "$GCP_PROJECT_ID" \
+            --region "$GCP_REGION" \
+            --image "$IMMUTABLE_IMAGE" \
+            --service-account "$RUNTIME_SA" \
+            --port 8080 \
+            --cpu 1 \
+            --memory 512Mi \
+            --cpu-boost \
+            --min-instances 0 \
+            --max-instances 3 \
+            --concurrency 80 \
+            --timeout 60s \
+            --allow-unauthenticated \
+            --set-env-vars "TEMPO_ENV=testing,LOG_FORMAT=JSON" \
+            --set-secrets "DATABASE_URL=DATABASE_URL_TESTING:latest" \
+            --quiet
+
+          SERVICE_URL="$(gcloud run services describe "$CLOUD_RUN_SERVICE" \
+            --project "$GCP_PROJECT_ID" \
+            --region "$GCP_REGION" \
+            --format 'value(status.url)')"
+          echo "service-url=$SERVICE_URL" >> "$GITHUB_OUTPUT"
+          echo "Deployed testing service URL: $SERVICE_URL"
+
+      - name: Verify /health/live and /health/ready probes
+        env:
+          SERVICE_URL: ${{ steps.deploy.outputs.service-url }}
+        run: |
+          check_probe() {
+            local path="$1"
+            local url="${SERVICE_URL}${path}"
+            echo "Probing $url ..."
+            curl --fail --silent --show-error \
+              --retry 5 --retry-delay 3 --retry-all-errors \
+              --max-time 20 \
+              "$url"
+            echo ""
+          }
+
+          check_probe "/health/live"
+          check_probe "/health/ready"
+
+          {
+            echo "## 🚀 Backend Testing Deployed"
+            echo ""
+            echo "- **Image:** \`${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/${ARTIFACT_REGISTRY_REPO}/backend@${{ steps.push.outputs.digest }}\`"
+            echo "- **Tag:** \`sha-${SHORT_SHA}\`, \`testing\`"
+            echo "- **Service URL:** ${SERVICE_URL}"
+            echo "- **Health checks:** \`GET /health/live\` ✅, \`GET /health/ready\` ✅"
+          } >> "$GITHUB_STEP_SUMMARY"

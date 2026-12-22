@@ -30,6 +30,9 @@ assert_classification() {
 assert_classification "backend kotlin source" "false" "true" "backend/src/main/kotlin/com/mandrecode/tempo/backend/Application.kt\n"
 assert_classification "backend gradle build" "false" "true" "backend/build.gradle.kts\n"
 assert_classification "backend detekt config" "false" "true" "backend/detekt.yml\n"
+assert_classification "backend Dockerfile" "false" "true" "backend/Dockerfile\n"
+assert_classification "root dockerignore" "false" "true" ".dockerignore\n"
+assert_classification "backend deploy workflow" "false" "true" ".github/workflows/deploy-backend.yml\n"
 assert_classification "docker-compose root file" "false" "true" "docker-compose.yml\n"
 assert_classification "docker-compose override file" "false" "true" "docker-compose.override.yml\n"
 assert_classification "docker-compose hyphenated file" "false" "true" "docker-compose-ci.yml\n"
@@ -67,7 +70,7 @@ assert_classification "classifier script itself" "true" "true" "scripts/ci/class
 assert_classification "classifier test script" "true" "true" "scripts/ci/test-classify-changed-paths.sh\n"
 assert_classification "future unknown scripts/ci file" "true" "true" "scripts/ci/new-shared-check.sh\n"
 assert_classification "unknown root file" "true" "true" "unknown-root-file.txt\n"
-assert_classification "unknown github workflow" "true" "true" ".github/workflows/deploy-backend.yml\n"
+assert_classification "unknown github workflow" "true" "true" ".github/workflows/unknown-workflow.yml\n"
 assert_classification "backend plus shared file" "true" "true" "backend/build.gradle.kts\ngradle/libs.versions.toml\n"
 
 # Mixed Android + backend paths -> BOTH

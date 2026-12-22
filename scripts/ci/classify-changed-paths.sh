@@ -57,6 +57,8 @@ while IFS= read -r raw_path || [[ -n "$raw_path" ]]; do
     # Backend-only paths -> run backend
     backend/* | \
     api/* | \
+    .dockerignore | \
+    .github/workflows/deploy-backend.yml | \
     docker-compose.yml | \
     docker-compose.*.yml | \
     docker-compose-*.yml)

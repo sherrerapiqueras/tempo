@@ -26,9 +26,12 @@ kover {
         filters {
             excludes {
                 classes(
-                    // Thin Netty server entrypoint; AppConfig and Application.module remain measured.
+                    // Thin Netty server and pre-deploy migration CLI entrypoints;
+                    // AppConfig, Application.module, and MigrationCli remain measured.
                     "com.mandrecode.tempo.backend.MainKt",
                     "com.mandrecode.tempo.backend.MainKt$*",
+                    "com.mandrecode.tempo.backend.core.db.MigrateMainKt",
+                    "com.mandrecode.tempo.backend.core.db.MigrateMainKt$*",
                 )
             }
         }
