@@ -51,7 +51,7 @@ class RateLimiterTest {
     }
 
     @Test
-    fun `rolling window prunes expired keys when maxTrackedKeys is reached`() {
+    fun `rolling window fails closed at maxTrackedKeys when unexpired and recovers after expiry`() {
         var now = Instant.parse("2026-06-01T12:00:00Z")
         val limiter =
             RollingWindowRateLimiter(
@@ -64,28 +64,42 @@ class RateLimiterTest {
         assertThat(limiter.check("k1")).isEqualTo(RateLimitResult.Allowed)
         assertThat(limiter.check("k2")).isEqualTo(RateLimitResult.Allowed)
 
+        // While k1 and k2 are both unexpired, a new key k3 fails closed without evicting tracked keys.
+        assertThat(limiter.check("k3")).isEqualTo(RateLimitResult.Denied(retryAfterSeconds = 1L))
+        assertThat(limiter.check("k1")).isEqualTo(RateLimitResult.Denied(retryAfterSeconds = 10L))
+
+        // After the window elapses, expired buckets are pruned and new keys are allowed again.
         now += 11.seconds
         assertThat(limiter.check("k3")).isEqualTo(RateLimitResult.Allowed)
         assertThat(limiter.check("k1")).isEqualTo(RateLimitResult.Allowed)
     }
 
     @Test
-    fun `ClientIpHasher hashes first X-Forwarded-For hop with process salt and never exposes raw IP`() {
+    fun `ClientIpHasher hashes rightmost trusted X-Forwarded-For hop with process salt and never exposes raw IP`() {
         val rawIp = "203.0.113.10"
         val hasherA = ClientIpHasher(salt = ByteArray(32) { 1 })
         val hasherB = ClientIpHasher(salt = ByteArray(32) { 2 })
+        val twoHopHasher = ClientIpHasher(salt = ByteArray(32) { 1 }, trustedProxyHops = 2)
 
-        val hash1 = hasherA.hashClientIp("$rawIp, 10.0.0.1", "198.51.100.9")
-        val hash2 = hasherA.hashClientIp("  $rawIp  ", "198.51.100.9")
-        val hashDifferentSalt = hasherB.hashClientIp("$rawIp, 10.0.0.1", "198.51.100.9")
+        val hash1 = hasherA.hashClientIp("1.2.3.4, $rawIp", "198.51.100.9")
+        val hash2 = hasherA.hashClientIp("5.6.7.8, $rawIp, ", "198.51.100.9")
+        val hashSingle = hasherA.hashClientIp("  $rawIp  ", "198.51.100.9")
+        val hashDifferentSalt = hasherB.hashClientIp("1.2.3.4, $rawIp", "198.51.100.9")
 
         assertThat(hash1).isEqualTo(hash2)
+        assertThat(hash1).isEqualTo(hashSingle)
         assertThat(hash1).isNotEqualTo(hashDifferentSalt)
         assertThat(hash1).hasLength(64)
         assertThat(hash1).doesNotContain(rawIp)
-        assertThat(hash1).doesNotContain("10.0.0.1")
+        assertThat(hash1).doesNotContain("1.2.3.4")
 
-        // Falls back to remoteHost when header is absent/blank, and "unknown" if both absent.
+        // Supports multi-hop proxy chains and clamps to index 0 when fewer hops exist.
+        assertThat(twoHopHasher.extractClientIp("1.2.3.4, $rawIp, 10.0.0.1", "198.51.100.9")).isEqualTo(rawIp)
+        assertThat(twoHopHasher.extractClientIp(rawIp, "198.51.100.9")).isEqualTo(rawIp)
+        assertThrows<IllegalArgumentException> { ClientIpHasher(trustedProxyHops = 0) }
+
+        // Falls back to remoteHost when header is absent/blank/commas-only, and "unknown" if both absent.
+        assertThat(hasherA.extractClientIp(" , , ", "198.51.100.9")).isEqualTo("198.51.100.9")
         assertThat(hasherA.extractClientIp("   ", "198.51.100.9")).isEqualTo("198.51.100.9")
         assertThat(hasherA.extractClientIp(null, null)).isEqualTo("unknown")
     }
