@@ -691,9 +691,21 @@ class SettingsViewModelTest {
             verify(exactly = 0) { delegate.start(any()) }
         }
 
+    @Test
+    fun `cloud account availability reflects feature flag`() =
+        runTest {
+            val disabledVm = createViewModel(cloudAccountEnabled = false)
+            val enabledVm = createViewModel(cloudAccountEnabled = true)
+            advanceUntilIdle()
+
+            assertThat(disabledVm.uiState.value.isCloudAccountAvailable).isFalse()
+            assertThat(enabledVm.uiState.value.isCloudAccountAvailable).isTrue()
+        }
+
     private fun createViewModel(
         driveBackupDelegate: SettingsDriveBackupDelegate = driveBackupDelegate(),
         driveBackupEnabled: Boolean = true,
+        cloudAccountEnabled: Boolean = false,
     ): SettingsViewModel =
         SettingsViewModel(
             themePreferencesRepository,
@@ -707,6 +719,9 @@ class SettingsViewModelTest {
             vacationModeRepository,
             focusSessionRepository,
             todayWidgetRefresher,
-            FeatureFlags.of(FeatureFlag.DRIVE_BACKUP to driveBackupEnabled),
+            FeatureFlags.of(
+                FeatureFlag.DRIVE_BACKUP to driveBackupEnabled,
+                FeatureFlag.CLOUD_ACCOUNT to cloudAccountEnabled,
+            ),
         )
 }
