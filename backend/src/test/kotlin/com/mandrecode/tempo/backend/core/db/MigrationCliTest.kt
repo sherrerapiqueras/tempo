@@ -31,7 +31,7 @@ class MigrationCliTest {
     }
 
     @Test
-    fun `runMigrations executes migrator with DATABASE_MIGRATION_URL in staging and sets JSON logs`() {
+    fun `runMigrations executes migrator with DATABASE_MIGRATION_URL in testing and sets JSON logs`() {
         var capturedConfig: MigrationConfig? = null
         val migrator =
             DatabaseMigrator { config ->
@@ -43,7 +43,7 @@ class MigrationCliTest {
             MigrationCli.runMigrations(
                 env =
                     mapOf(
-                        "TEMPO_ENV" to "staging",
+                        "TEMPO_ENV" to "testing",
                         "DATABASE_MIGRATION_URL" to
                             "jdbc:postgresql://ep-direct.eu-central-1.aws.neon.tech/tempo?sslmode=require",
                     ),
@@ -59,7 +59,7 @@ class MigrationCliTest {
     }
 
     @Test
-    fun `runMigrations sets PRETTY logs in development and supports explicit credentials`() {
+    fun `runMigrations sets PRETTY logs in local and supports explicit credentials`() {
         var capturedConfig: MigrationConfig? = null
         val migrator =
             DatabaseMigrator { config ->
@@ -71,17 +71,17 @@ class MigrationCliTest {
             MigrationCli.runMigrations(
                 env =
                     mapOf(
-                        "TEMPO_ENV" to "development",
+                        "TEMPO_ENV" to "local",
                         "DATABASE_MIGRATION_URL" to "jdbc:postgresql://localhost:5432/tempo",
                         "DATABASE_MIGRATION_USER" to "tempo_migrator",
-                        "DATABASE_MIGRATION_PASSWORD" to "dev-secret",
+                        "DATABASE_MIGRATION_PASSWORD" to "local-secret",
                     ),
                 migrator = migrator,
             )
 
         assertThat(summary.migrationsExecuted).isEqualTo(0)
         assertThat(capturedConfig?.username).isEqualTo("tempo_migrator")
-        assertThat(capturedConfig?.password).isEqualTo("dev-secret")
+        assertThat(capturedConfig?.password).isEqualTo("local-secret")
         assertThat(System.getProperty(LogFormatEncoder.SYSTEM_PROPERTY_LOG_FORMAT)).isEqualTo("PRETTY")
     }
 
@@ -149,7 +149,7 @@ class MigrationCliTest {
             MigrationCli.runMigrations(
                 env =
                     mapOf(
-                        "TEMPO_ENV" to "staging",
+                        "TEMPO_ENV" to "testing",
                         "DATABASE_MIGRATION_URL" to "   ",
                     ),
                 migrator = migrator,
@@ -161,7 +161,7 @@ class MigrationCliTest {
                 MigrationCli.runMigrations(
                     env =
                         mapOf(
-                            "TEMPO_ENV" to "staging",
+                            "TEMPO_ENV" to "testing",
                             "DATABASE_MIGRATION_URL" to
                                 "postgresql://tempo_migrator:super-secret-pass@db.example/tempo",
                         ),
@@ -186,7 +186,7 @@ class MigrationCliTest {
             MigrationCli.runMigrations(
                 env =
                     mapOf(
-                        "TEMPO_ENV" to "staging",
+                        "TEMPO_ENV" to "testing",
                         "LOG_FORMAT" to "XML",
                         "DATABASE_MIGRATION_URL" to "jdbc:postgresql://localhost:5432/tempo",
                     ),
@@ -212,7 +212,7 @@ class MigrationCliTest {
             MigrationCli.runMigrations(
                 env =
                     mapOf(
-                        "TEMPO_ENV" to "staging",
+                        "TEMPO_ENV" to "testing",
                         "DATABASE_MIGRATION_URL" to poolerUrl,
                     ),
                 migrator = migrator,

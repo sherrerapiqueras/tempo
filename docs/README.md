@@ -46,7 +46,7 @@ workflow; everything here is reference material.
 
 | Doc | Covers |
 |:--|:--|
-| [`operations/backend-deployment.md`](operations/backend-deployment.md) | Backend OCI container build, GCP/Neon staging bootstrap, pre-deploy migration ordering, production path, rollback, and cold-start measurement (#288) |
+| [`operations/backend-deployment.md`](operations/backend-deployment.md) | Backend OCI container build, GCP/Neon testing bootstrap, pre-deploy migration ordering, production path, rollback, and cold-start measurement (#288) |
 
 ## Design & implementation notes
 

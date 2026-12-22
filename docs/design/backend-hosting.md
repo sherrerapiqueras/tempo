@@ -1,6 +1,6 @@
 # Backend Runtime & Datastore Host Decision
 
-Chooses the production and staging runtime host and PostgreSQL provider for `:backend` (#273),
+Chooses the production and testing runtime host and PostgreSQL provider for `:backend` (#273),
 models cost at realistic solo-maintainer user counts, verifies EU data residency from
 [`privacy-and-data-protection.md`](privacy-and-data-protection.md) (#279), evaluates cold starts,
 and documents the exit path. Decided in #280; unblocks the deploy pipeline issue (#288).
@@ -13,7 +13,7 @@ and documents the exit path. Decided in #280; unblocks the deploy pipeline issue
 |:---|:---|:---|
 | **Backend compute** | **Google Cloud Run** — **`europe-west1` (Belgium, Tier 1)** | Always Free tier (scale-to-zero, startup CPU boost enabled). Custom Tempo-owned API domain (`api.<tempo-domain>`) mapped from day one so clients never hardcode `*.run.app`. |
 | **Container registry** | **Google Artifact Registry** — **`europe-west1` (Belgium)** | Free tier (0.5 GB/mo); CI retention policy keeps only recent images. |
-| **PostgreSQL datastore** | **Neon Serverless Postgres** — **`eu-central-1` (Frankfurt, AWS EU)** | **Neon Free** ($0/mo) for dev, staging, and early internal testing; **Neon Launch** ($0 base fee, pure usage-based, 7-day PITR) for production before public GA. |
+| **PostgreSQL datastore** | **Neon Serverless Postgres** — **`eu-central-1` (Frankfurt, AWS EU)** | **Neon Free** ($0/mo) for local, testing, and early internal validation; **Neon Launch** ($0 base fee, pure usage-based, 7-day PITR) for production before public GA. |
 | **Off-vendor DB backups** | **Daily encrypted `pg_dump`** → **EU GCS bucket (`europe-west1`)** | 7-day automatic object lifecycle deletion (~$0/mo) for vendor-independent disaster recovery alongside Neon's native 7-day PITR. |
 
 ### Why `europe-west1` (Belgium) instead of `europe-west3` (Frankfurt) for Cloud Run?
@@ -47,10 +47,10 @@ inside EU/EEA regions, with backup retention bounded within the ≤ 30-day post-
 
 | Surface | Location | Residency & retention compliance |
 |:---|:---|:---|
-| Cloud Run service (staging & prod) | `europe-west1` (Belgium, EU) | EU-only compute |
+| Cloud Run service (testing & prod) | `europe-west1` (Belgium, EU) | EU-only compute |
 | Artifact Registry (container images) | `europe-west1` (Belgium, EU) | EU-only artefacts (no user data) |
 | Cloud Logging sink (#289) | EU regional log bucket (`europe-west1`) | EU-only; 7–14 day retention; zero user content/tokens/IPs |
-| Neon PostgreSQL + WAL PITR | `eu-central-1` (Frankfurt, Germany, EU) | EU-only DB & WAL history; 6-hr (staging/Free) / 7-day (prod/Launch) PITR — strictly within ≤ 30-day SLA |
+| Neon PostgreSQL + WAL PITR | `eu-central-1` (Frankfurt, Germany, EU) | EU-only DB & WAL history; 6-hr (testing/Free) / 7-day (prod/Launch) PITR — strictly within ≤ 30-day SLA |
 | Off-vendor `pg_dump` backup bucket | GCS `europe-west1` (Belgium, EU) | EU-only; encrypted; 7-day auto-expiry lifecycle — strictly within ≤ 30-day SLA |
 
 ---
@@ -74,7 +74,7 @@ GCS standard EU storage: ~$0.02/GB-mo).
 
 | Scale | Requests / mo | DB size & wake time | Cloud Run (`europe-west1`) | Neon Postgres (`eu-central-1`) | Backups (PITR + GCS `pg_dump`) | **Total / mo** |
 |:---|:---|:---|:---|:---|:---|:---|
-| **0 users** (dev/staging + idle prod) | < 1,000 | < 10 MB; awake < 5 hrs/mo | **$0** (Always Free) | **$0** (Neon Free) — or **< $0.50** if prod already on Neon Launch | **$0** (Free 6-hr PITR + GCS < 10 MB) | **$0** (or **< $1** on Launch) |
+| **0 users** (local/testing + idle prod) | < 1,000 | < 10 MB; awake < 5 hrs/mo | **$0** (Always Free) | **$0** (Neon Free) — or **< $0.50** if prod already on Neon Launch | **$0** (Free 6-hr PITR + GCS < 10 MB) | **$0** (or **< $1** on Launch) |
 | **100 active users** | ~30,000 | ~50 MB; awake ~3–6 hrs/day (~25–45 CU-hrs/mo at 0.25 CU) | **$0** (1.5% of 2M free req; < 5% of free vCPU-s) | **$0** on Neon Free, or **~$3–$5** on Neon Launch (recommended for GA) | **< $0.25** (Neon 7-day WAL + 7×50 MB GCS dumps) | **$0** (beta) / **~$3–$6** (GA w/ 7-day PITR) |
 | **1,000 active users** | ~300,000 | ~500 MB; awake ~14–20 hrs/day (~110–220 CU-hrs/mo at 0.25–0.5 CU) | **$0** (15% of 2M free req; ~25–35% of free vCPU-s) | **~$12–$24** (Neon Launch compute + storage) | **~$0.50–$2** (7-day WAL history + 7×500 MB GCS dumps) | **~$13–$26** |
 
@@ -93,8 +93,8 @@ the math at that point using [Section 7](#7-exit-path).
 Two complementary layers protect shared lists without inflating cost:
 
 1. **Neon native PITR (primary, instant recovery):**
-   - **Staging / pre-GA:** Neon Free provides a 6-hour continuous restore window, sufficient for
-     development and internal testing.
+   - **Testing / pre-GA:** Neon Free provides a 6-hour continuous restore window, sufficient for
+     local development and internal testing.
    - **Production GA:** Neon Launch enables a **7-day continuous PITR window** (`neon branches
      restore production --timestamp <ISO8601>`). Because Neon restores via copy-on-write branching,
      a bad migration or accidental bulk delete can be inspected on a restored branch before
@@ -106,7 +106,7 @@ Two complementary layers protect shared lists without inflating cost:
    - Cost is effectively **$0/mo** at < 1 GB/day.
    - Protects against a Neon regional outage or account issue and guarantees the restore path is
      continuously exercised on standard PostgreSQL tooling.
-   - **Restore verification:** Test a full `pg_restore` into a clean local/staging Postgres
+   - **Restore verification:** Test a full `pg_restore` into a clean local/testing Postgres
      instance as part of #288's rollback drill and periodically after schema migrations.
 
 ---
@@ -130,7 +130,7 @@ arrives after an idle gap:
 2. **Interactive requests:** Only rare user-initiated actions (creating a share invite, joining a
    shared list, linking Google/Apple, exporting/deleting an account) wait synchronously on the
    network, where a 1.5–3 s progress indicator on an occasional cold start is acceptable.
-3. **Measure, don't assume (#288):** `#288` must measure actual cold-start latency on staging and
+3. **Measure, don't assume (#288):** `#288` must measure actual cold-start latency on testing and
    confirm it matches client timeout assumptions.
 4. **Clear mitigation ladder if cold starts ever hurt UX:**
    - First: **JDK 25 LTS built-in optimizations** — Project Leyden AOT class loading & linking cache
@@ -195,8 +195,8 @@ providers requires **zero Android client changes**:
   (keyless OIDC, no static JSON keys), builds and pushes the layered container to Artifact Registry
   (`europe-west1`), runs migrations against Neon (`eu-central-1`), and deploys to Cloud Run
   (`europe-west1`).
-- **Staging isolation (#288):** Use a dedicated Cloud Run staging service + Neon `staging` branch
-  (or separate Neon Free project) so staging never touches production data.
+- **Testing isolation (#288):** Use a dedicated Cloud Run testing service (`tempo-backend-testing`) + Neon `testing` branch
+  (or separate Neon Free project) so testing never touches production data.
 - **Alerting (#289):** Cloud Monitoring uptime check on `/health/ready` + error-rate alert routed
   to maintainer email, plus GCP and Neon monthly billing budget alerts (e.g. $5 / $15 / $30) so
   unexpected usage spikes are caught immediately.

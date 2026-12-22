@@ -377,10 +377,10 @@ from `CHANGELOG.md`) or separate them from `feat:`/`fix:` commits when needed.
 - **Pre-deploy Flyway CLI:** `core/db/MigrateMain.kt` (`MigrationCli.runMigrations`) runs Flyway
   migrations against the direct unpooled `DATABASE_MIGRATION_URL` (Neon `tempo_migrator`) strictly
   before deploying a new Cloud Run revision. Runtime containers receive only the restricted pooled
-  `DATABASE_URL` (`tempo_app` `NOBYPASSRLS`) and never run startup migrations outside `development`.
-- **Staging deploy workflow & runbook:** `.github/workflows/deploy-backend.yml` validates the
+  `DATABASE_URL` (`tempo_app` `NOBYPASSRLS`) and never run startup migrations outside `local`.
+- **Testing deploy workflow & runbook:** `.github/workflows/deploy-backend.yml` validates the
   container image on every backend push to `main` and deploys to Cloud Run (`europe-west1`) via
   keyless WIF OIDC when GCP variables are configured. See
   [`docs/operations/backend-deployment.md`](../operations/backend-deployment.md) for the complete
-  GCP/Neon staging bootstrap guide, migration ordering & expand/contract rules, production path,
+  GCP/Neon testing bootstrap guide, migration ordering & expand/contract rules, production path,
   rollback procedure, and cold-start measurement protocol.

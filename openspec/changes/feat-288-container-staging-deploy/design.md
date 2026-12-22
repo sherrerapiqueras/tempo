@@ -1,4 +1,4 @@
-# Design: Container Image, Staging Environment & Deploy Pipeline (#288)
+# Design: Container Image, Testing Environment & Deploy Pipeline (#288)
 
 ## Context
 
@@ -8,19 +8,19 @@
 - **Database:** Neon Serverless PostgreSQL in `eu-central-1` (Frankfurt), with PgBouncer pooled connections for runtime queries (`tempo_app`, `NOBYPASSRLS`) and direct unpooled connections strictly for Flyway migrations (`tempo_migrator`)
 - **CI Authentication:** Keyless GitHub Actions OIDC via GCP Workload Identity Federation (zero static JSON service account keys)
 
-`:backend` currently builds via Gradle (`kotlin { jvmToolchain(25) }`, `application` plugin) and includes `DatabaseMigrator` (#286), `AppConfig`, `LogFormatEncoder`, and `/health/live` + `/health/ready` (#287), but lacks container packaging, a standalone migration CLI entrypoint, a staging deploy workflow, and an operational deployment runbook.
+`:backend` currently builds via Gradle (`kotlin { jvmToolchain(25) }`, `application` plugin) and includes `DatabaseMigrator` (#286), `AppConfig`, `LogFormatEncoder`, and `/health/live` + `/health/ready` (#287), but lacks container packaging, a standalone migration CLI entrypoint, a testing deploy workflow, and an operational deployment runbook.
 
 ## Goals / Non-Goals
 
 **Goals:**
 - Produce a lean, reproducible, non-root JDK/JRE 25 OCI image with third-party dependency jars isolated in a cached layer separate from `backend*.jar`.
-- Guarantee strict pre-deploy migration ordering and credential isolation: Ktor runtime containers never receive `DATABASE_MIGRATION_URL` and never run startup migrations outside `TEMPO_ENV=development`.
-- Validate the container build automatically in GitHub Actions even before GCP/Neon infrastructure is provisioned, and deploy automatically to staging once repository variables are configured.
+- Guarantee strict pre-deploy migration ordering and credential isolation: Ktor runtime containers never receive `DATABASE_MIGRATION_URL` and never run startup migrations outside `TEMPO_ENV=local`.
+- Validate the container build automatically in GitHub Actions even before GCP/Neon infrastructure is provisioned, and deploy automatically to testing once repository variables are configured.
 - Keep backend deploy/container changes isolated from Android CI and Android `release-please` releases.
-- Provide a copy-pasteable runbook covering staging bootstrap, migration ordering, production promotion, rollback, and cold-start measurement.
+- Provide a copy-pasteable runbook covering testing bootstrap, migration ordering, production promotion, rollback, and cold-start measurement.
 
 **Non-Goals:**
-- Live GCP/Neon account creation and live staging smoke/cold-start/rollback execution (tracked as unchecked manual tasks in `tasks.md` until the maintainer provisions GCP/Neon).
+- Live GCP/Neon account creation and live testing smoke/cold-start/rollback execution (tracked as unchecked manual tasks in `tasks.md` until the maintainer provisions GCP/Neon).
 - Modifying `core/observability/BackendMetrics*` or observability runbooks (owned by #289).
 - Modifying `Main.kt` or `AppDependencies.kt` (preserves clean stacking with #289).
 
@@ -40,7 +40,7 @@
   - `DATABASE_MIGRATION_URL` (primary, Neon direct unpooled JDBC URL; falls back to `DATABASE_MIGRATOR_URL` for local `#286` parity).
   - Optional `DATABASE_MIGRATION_USER` / `DATABASE_MIGRATION_PASSWORD` (falling back to `DATABASE_MIGRATOR_USER` / `DATABASE_MIGRATOR_PASSWORD`) when credentials are not embedded in the JDBC URL.
   - `TEMPO_ENV` (parsed via `DatabaseEnvironment.parse`; unset safely defaults to `PRODUCTION`).
-  - `LOG_FORMAT` (optional `PRETTY`/`JSON`; defaults to `PRETTY` in `DEVELOPMENT` and `JSON` in `STAGING`/`PRODUCTION`).
+  - `LOG_FORMAT` (optional `PRETTY`/`JSON`; defaults to `PRETTY` in `LOCAL` and `JSON` in `TESTING`/`PRODUCTION`).
 - **Safety invariants:**
   - Delegates to `DatabaseMigrator.migrate(config)` which enforces `validateOnMigrate = true`, `baselineOnMigrate = false`, and `cleanDisabled = true` (never runs `clean`).
   - Fails fast on missing/blank URL or non-`jdbc:postgresql:` prefix without echoing credentials in exception messages.
@@ -49,12 +49,12 @@
 
 ### 3. Pre-deploy Migration Execution via Cloud Run Job in `.github/workflows/deploy-backend.yml`
 - **Why Cloud Run Job over running Flyway directly on GitHub Actions runners:**
-  1. **EU data residency & secret containment:** `DATABASE_MIGRATION_URL_STAGING` stays strictly inside GCP Secret Manager (`europe-west1`) and never enters US-hosted GitHub Actions runners.
-  2. **IAM role separation:** The migration Cloud Run Job (`tempo-backend-staging-migrate`) runs as a dedicated `tempo-backend-staging-migrator` service account with access only to `DATABASE_MIGRATION_URL_STAGING`, while the runtime Cloud Run Service (`tempo-backend-staging`) runs as `tempo-backend-staging-runtime` with access only to `DATABASE_URL_STAGING` (`tempo_app` `NOBYPASSRLS`).
-  3. **Strict ordering:** The workflow updates and executes `gcloud run jobs execute tempo-backend-staging-migrate --region europe-west1 --wait` **before** running `gcloud run deploy tempo-backend-staging`. If Flyway fails, the workflow aborts immediately and the existing healthy Cloud Run revision continues serving 100% of traffic untouched.
+  1. **EU data residency & secret containment:** `DATABASE_MIGRATION_URL_TESTING` stays strictly inside GCP Secret Manager (`europe-west1`) and never enters US-hosted GitHub Actions runners.
+  2. **IAM role separation:** The migration Cloud Run Job (`tempo-backend-testing-migrate`) runs as a dedicated `tempo-backend-testing-migrator` service account with access only to `DATABASE_MIGRATION_URL_TESTING`, while the runtime Cloud Run Service (`tempo-backend-testing`) runs as `tempo-backend-testing-runtime` with access only to `DATABASE_URL_TESTING` (`tempo_app` `NOBYPASSRLS`).
+  3. **Strict ordering:** The workflow updates and executes `gcloud run jobs execute tempo-backend-testing-migrate --region europe-west1 --wait` **before** running `gcloud run deploy tempo-backend-testing`. If Flyway fails, the workflow aborts immediately and the existing healthy Cloud Run revision continues serving 100% of traffic untouched.
 - **Safe gating before bootstrap:**
   - Job `build-image` always runs on `push` to `main` (matching backend/build/container paths) and `workflow_dispatch`, building `backend/Dockerfile` with Docker Buildx + GHA layer cache so Dockerfile regressions fail fast immediately.
-  - Job `deploy-staging` runs only when `vars.GCP_PROJECT_ID != '' && vars.GCP_WIF_PROVIDER != '' && vars.GCP_DEPLOY_SERVICE_ACCOUNT != ''`, authenticating via `google-github-actions/auth@v2` (WIF OIDC), pushing `sha-<short>` and `staging` tags to Artifact Registry, executing the migration job, deploying the Cloud Run revision with `--cpu-boost` and `--min-instances=0`, and asserting `200 OK` from both `GET /health/live` and `GET /health/ready`.
+  - Job `deploy-testing` runs only when `vars.GCP_PROJECT_ID != '' && vars.GCP_WIF_PROVIDER != '' && vars.GCP_DEPLOY_SERVICE_ACCOUNT != ''`, authenticating via `google-github-actions/auth@v2` (WIF OIDC), pushing `sha-<short>` and `testing` tags to Artifact Registry, executing the migration job, deploying the Cloud Run revision with `--cpu-boost` and `--min-instances=0`, and asserting `200 OK` from both `GET /health/live` and `GET /health/ready`.
 
 ### 4. Migration Ordering & Expand/Contract Discipline
 - **Ordering rule:** Always execute pre-deploy Flyway migrations **before** shifting traffic to the new Cloud Run revision.

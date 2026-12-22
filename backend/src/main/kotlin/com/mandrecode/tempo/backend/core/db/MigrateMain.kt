@@ -12,7 +12,7 @@ private const val NEON_POOLER_HOST_MARKER = "-pooler."
 private const val EXIT_FAILURE = 1
 
 /**
- * Pre-deploy Flyway migration CLI logic executed before new staging or production revisions go live.
+ * Pre-deploy Flyway migration CLI logic executed before new testing or production revisions go live.
  *
  * Reads [DATABASE_MIGRATION_URL_ENV] (with optional fallback to [DatabaseConfig.DATABASE_MIGRATOR_URL_ENV])
  * and [DatabaseEnvironment.ENV_KEY], validates inputs fail-fast without leaking secrets, and delegates to
@@ -88,7 +88,7 @@ object MigrationCli {
         environment: DatabaseEnvironment,
     ): LogFormat {
         if (rawLogFormat.isNullOrBlank()) {
-            return if (environment.isDevelopment) LogFormat.PRETTY else LogFormat.JSON
+            return if (environment.isLocal) LogFormat.PRETTY else LogFormat.JSON
         }
         return requireNotNull(LogFormat.parse(rawLogFormat)) {
             val allowed = LogFormat.entries.joinToString(", ") { it.name }
