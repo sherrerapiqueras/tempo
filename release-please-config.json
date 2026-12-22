@@ -9,12 +9,16 @@
       "include-component-in-tag": false,
       "exclude-paths": [
         "backend",
+        "docker",
         ".dockerignore",
         ".github/workflows/deploy-backend.yml",
         "docker-compose.yml",
         "docs",
+        "gradle/libs.versions.toml",
         "openspec",
-        "api"
+        "api",
+        "release-please-config.json",
+        "scripts/ci"
       ],
       "extra-files": [
         "version.txt"

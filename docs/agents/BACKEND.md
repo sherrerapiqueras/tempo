@@ -373,17 +373,21 @@ Tempo uses a **three-track versioning model** so backend deployments never coupl
 releases:
 
 1. **Android app (`:app`)** — Automated SemVer managed by `release-please` (`version.txt`,
-   `CHANGELOG.md`). `release-please-config.json` sets `"exclude-paths"` (`backend`, `.dockerignore`,
-   `.github/workflows/deploy-backend.yml`, `docker-compose.yml`, `docs`, `openspec`, `api`) so
+   `CHANGELOG.md`). `release-please-config.json` sets `"exclude-paths"` (`backend`, `docker`,
+   `.dockerignore`, `.github/workflows/deploy-backend.yml`, `docker-compose.yml`, `docs`,
+   `gradle/libs.versions.toml`, `openspec`, `api`, `release-please-config.json`, `scripts/ci`) so
    backend commits never bump `version.txt` or appear in `CHANGELOG.md`.
 2. **Backend service (`:backend`)** — Unversioned continuously deployed service identified by git
    commit SHA and OCI container digest.
 3. **OpenAPI contract (`#31`)** — Manually maintained `info.version` in spec PRs alongside the
    `/v1` URL prefix.
 
-**Shared catalog convention:** Because `gradle/libs.versions.toml` is shared with `:app` and not in
-`release-please`'s `exclude-paths`, put backend dependency updates in `chore(#ID):` commits (hidden
-from `CHANGELOG.md`) or separate them from `feat:`/`fix:` commits when needed.
+**Commit & shared-path convention:** `gradle/libs.versions.toml`, `docker`, `scripts/ci`, and
+`release-please-config.json` are excluded from `release-please` so backend infrastructure and
+dependency-catalog updates cannot trigger spurious Android app releases (while Android changes under
+`app/` continue to trigger releases normally). Backend infrastructure tasks should still prefer
+`chore(#ID):` commits (hidden from `CHANGELOG.md`), and keep Android-facing changes separate from
+backend PRs.
 
 ## Container Image, Pre-Deploy Migrations & Deployment (#288)
 
