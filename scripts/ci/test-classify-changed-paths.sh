@@ -29,6 +29,7 @@ assert_classification() {
 # Backend-only paths
 assert_classification "backend kotlin source" "false" "true" "backend/src/main/kotlin/com/mandrecode/tempo/backend/Application.kt\n"
 assert_classification "backend gradle build" "false" "true" "backend/build.gradle.kts\n"
+assert_classification "backend detekt config" "false" "true" "backend/detekt.yml\n"
 assert_classification "docker-compose root file" "false" "true" "docker-compose.yml\n"
 assert_classification "docker-compose override file" "false" "true" "docker-compose.override.yml\n"
 assert_classification "docker-compose hyphenated file" "false" "true" "docker-compose-ci.yml\n"
@@ -37,6 +38,7 @@ assert_classification "backend plus docs and openspec" "false" "true" "backend/s
 
 # Android-only paths
 assert_classification "android app source" "true" "false" "app/src/main/java/com/mandrecode/tempo/MainActivity.kt\n"
+assert_classification "root android detekt config" "true" "false" "detekt.yml\n"
 assert_classification "benchmark module" "true" "false" "benchmark/src/main/java/com/mandrecode/tempo/benchmark/StartupBenchmark.kt\n"
 assert_classification "version.txt" "true" "false" "version.txt\n"
 assert_classification "distribution metadata" "true" "false" "distribution/whatsnew/whatsnew-en-US\n"
@@ -59,7 +61,6 @@ assert_classification "settings.gradle.kts" "true" "true" "settings.gradle.kts\n
 assert_classification "gradle.properties" "true" "true" "gradle.properties\n"
 assert_classification "gradlew" "true" "true" "gradlew\n"
 assert_classification "gradlew.bat" "true" "true" "gradlew.bat\n"
-assert_classification "detekt.yml" "true" "true" "detekt.yml\n"
 assert_classification ".editorconfig" "true" "true" ".editorconfig\n"
 assert_classification "ci workflow" "true" "true" ".github/workflows/ci.yml\n"
 assert_classification "classifier script itself" "true" "true" "scripts/ci/classify-changed-paths.sh\n"

@@ -25,11 +25,11 @@ The CI pipeline SHALL classify changed file paths so Android-only changes skip b
 - **THEN** `check-context` sets `run-backend=true` and `run-android=false`, Android jobs are skipped, the backend CI job runs, and `✅ CI Status` reflects the backend job outcome
 
 #### Scenario: Android-only change skips backend CI jobs
-- **WHEN** a change modifies files exclusively under `app/`, `benchmark/`, `version.txt`, `distribution/`, or Android-only scripts
+- **WHEN** a change modifies files exclusively under `app/`, `benchmark/`, root `detekt.yml`, `version.txt`, `distribution/`, or Android-only scripts
 - **THEN** `check-context` sets `run-android=true` and `run-backend=false`, the backend CI job is skipped, Android jobs run (scoping static analysis to Android modules), and `✅ CI Status` reflects the Android jobs
 
 #### Scenario: Shared or unclassified file change triggers both halves
-- **WHEN** a change modifies shared build or configuration files (`gradle/**`, `build.gradle.kts`, `settings.gradle.kts`, `gradle.properties`, `detekt.yml`, `.editorconfig`, `.github/workflows/ci.yml`, `scripts/ci/classify-changed-paths.sh`), modifies an unclassified root file, runs via `workflow_dispatch`, or cannot resolve a git diff base
+- **WHEN** a change modifies shared build or configuration files (`gradle/**`, `build.gradle.kts`, `settings.gradle.kts`, `gradle.properties`, `.editorconfig`, `.github/workflows/ci.yml`, `scripts/ci/classify-changed-paths.sh`), modifies an unclassified root file, runs via `workflow_dispatch`, or cannot resolve a git diff base
 - **THEN** `check-context` sets both `run-android=true` and `run-backend=true`, and `✅ CI Status` requires both Android and backend jobs to succeed
 
 #### Scenario: Documentation-only change skips heavy build jobs
