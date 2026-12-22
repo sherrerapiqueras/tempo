@@ -65,7 +65,7 @@ Only data permitted by [`sync-boundary.md`](sync-boundary.md) may be stored by t
 | **Shared categories, sections, tasks** (live rows) | Tempo PostgreSQL (EU) | While the shared list has ≥ 1 active member | Hard-deleted when the last member leaves or deletes the list, or when a sole-member owner deletes their account. Individual deleted rows become tombstones. |
 | **Sync tombstones** (`uid`, `entityType`, `deletedAt`) | Tempo PostgreSQL (EU) | **180 days** (matches `#281` and `sync-boundary.md`) | Automatically purged by scheduled cleanup after 180 days. Cursors older than 180 days require full resync. |
 | **Anonymous account record** (`accountId`, `createdAt`) | Tempo PostgreSQL (EU) | While active | Hard-deleted immediately on account deletion. Orphan unlinked anonymous accounts with **zero** shared lists and **no sync activity for 12 months** are automatically purged. |
-| **Linked identity** (optional Google/Apple `sub` + minimal identifier needed for recovery, #292) | Tempo PostgreSQL (EU) | While linked to an active account | Hard-deleted immediately when unlinked or on account deletion. |
+| **Linked identity** (optional Google/Apple opaque `(provider, provider_subject)` — **zero email or PII**, #292) | Tempo PostgreSQL (EU) | While linked to an active account | Hard-deleted immediately when unlinked or on account deletion. Optional display label is cached locally on device only and never sent to the server. |
 | **Device registry & refresh token hashes** (`deviceId`, opaque token hash, `lastSeenAt`, #290) | Tempo PostgreSQL (EU) | While device is registered | Revoked device row & token hash hard-deleted immediately on device revocation or account deletion. Refresh tokens are stored hashed, never plaintext. |
 | **Idempotency keys** (push retry dedup, #294) | Tempo PostgreSQL (EU) | Short rolling window (**7 days**) | Automatically purged after 7 days; stores key + response status/result reference, no raw user payload beyond what is already in live tables. |
 | **Operational request logs** (method, route template, status, latency, correlation ID, error code) | Host logging sink (EU) | **7–14 days** rolling retention | Auto-expired by log retention policy. Contains zero user content, tokens, or raw IP addresses. |
@@ -137,10 +137,11 @@ The backend must **never** collect, log, or persist:
 6. **Unshared local data or metadata:** The server never receives unshared categories, tasks,
    habits, chains, focus sessions, settings, or even counts of how many local items a user has
    ([`sync-boundary.md`](sync-boundary.md)).
-7. **Unnecessary OAuth claims:** On optional Google/Apple account linking (#292), store only the
-   verified provider subject ID (`sub`) and — if needed to show the user which account is linked —
-   the minimal identifier (email address). Never request contacts, profile photos, calendar, or
-   broader Drive scopes (`drive.appdata` only for backup, per
+7. **Unnecessary OAuth claims & PII:** On optional Google/Apple account linking (#292), store **only**
+   the opaque verified `(provider, provider_subject)` pair in PostgreSQL — **never** store email
+   addresses, names, or profile metadata on the backend. An optional display label may be cached
+   locally on device only and is never transmitted to the server. Never request contacts, profile
+   photos, calendar, or broader Drive scopes (`drive.appdata` only for backup, per
    [`google-drive-backup-scopes.md`](google-drive-backup-scopes.md)).
 
 ---
@@ -171,13 +172,12 @@ feature enabled goes to production.
 
 | Play Data Safety category | Data type | Source feature | Collected? | Shared? | Optional? | Purpose |
 |:---|:---|:---|:---|:---|:---|:---|
-| **Personal info** | **User IDs** (anonymous account ID, device UUID; Google/Apple subject ID if linked) | Shared Lists (2.0) | Yes | No | Yes | App functionality, Account management |
-| **Personal info** | **Email address** *(only if stored on optional Google/Apple linking in #292; omit if only opaque `sub` is stored)* | Optional account linking (#292) | Yes *(conditional)* | No | Yes | Account management (recovery) |
+| **Personal info** | **User IDs** (anonymous account ID, device UUID; opaque Google/Apple `(provider, provider_subject)` if linked) | Shared Lists (2.0) | Yes | No | Yes | App functionality, Account management |
 | **App info and performance** | **Diagnostics** *(only if operational error codes/correlation IDs are linked to an account; otherwise not linked to user)* | Shared Lists backend | No *(not linked to personal identity; confirm at #289)* | No | — | — |
 | **Files and docs** *(or **App activity / Other user-generated content**)* | **User-created tasks, sections, and category names** | Shared Lists (2.0) | Yes | No *(visible only to collaborators the user explicitly invites)* | Yes | App functionality (syncing shared lists) |
 | **Files and docs** | **Encrypted `.tempo` backup archive** | Google Drive backup (#306) | *Check Play guidance:* written directly to the user's own Google Drive (`drive.appdata`) with client-side E2EE; Tempo servers never receive it. Disclose transparently in Privacy Policy and include under optional backup if Play review treats direct-to-Drive upload as off-device transfer. | No | Yes | App functionality (backup & restore) |
 
-**Explicitly NOT collected:** Location, Financial info, Health & fitness, Messages, Photos & videos,
+**Explicitly NOT collected:** Email address (never sent to or stored on Tempo's servers — optional display label stays device-local only), Name, Location, Financial info, Health & fitness, Messages, Photos & videos,
 Audio, Contacts, Calendar, Web browsing, Search history, Device or other IDs (Advertising ID),
 Crash logs / third-party analytics.
 

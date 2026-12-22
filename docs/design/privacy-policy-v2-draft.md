@@ -7,8 +7,7 @@ PR:
 1. Update "Last Updated" to the release date.
 2. Confirm the exact EU hosting region chosen in #280 and backup retention tail (<= 30 days).
 3. Replace `[ACCOUNT_DELETION_URL]` with the live web account-deletion URL from #293.
-4. Confirm whether optional Google/Apple account linking (#292) stores an email address or only an
-   opaque provider subject ID, and align Section 3 accordingly.
+4. Confirm Section 3 matches the locked #292 decision (opaque `(provider, provider_subject)` only; zero email or PII stored on Tempo's servers).
 -->
 
 # Privacy Policy for Tempo
@@ -84,8 +83,9 @@ cloud account and never contacts Tempo's servers.
 * **Account identity:** When you first share or join a list, Tempo creates an **anonymous cloud
   account** (a random account ID and device ID) with no email or sign-up form required. You may
   optionally link a Google or Apple account later so you can recover your shared lists on a new
-  device; if you do, we store only the verified provider account identifier (and email address, if
-  used for account display/recovery) needed to reconnect your account.
+  device; if you do, Tempo's servers store **only** the opaque verified provider account identifier
+  (`provider` and `provider_subject`) — **never** your email address, name, or profile photo. An
+  optional display label may be cached locally on your device only and is never sent to our servers.
 * **Encryption and visibility:** Data sent to Tempo's Shared Lists servers is protected with
   **TLS encryption in transit** and **encryption at rest** on our servers. Shared Lists are **not
   end-to-end encrypted**: our servers process list changes so collaborators can merge concurrent
