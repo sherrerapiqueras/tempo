@@ -90,6 +90,7 @@ fun Application.configureRouting(dependencies: AppDependencies) {
         )
         accountRoutes(
             accountAuthService = dependencies.accountAuthService,
+            accountLinkingService = dependencies.accountLinkingService,
             rateLimiters = dependencies.rateLimiters,
         )
     }

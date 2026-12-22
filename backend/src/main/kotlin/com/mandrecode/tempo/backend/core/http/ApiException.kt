@@ -43,6 +43,13 @@ class UnauthorizedException(
         detail = detail,
     )
 
+class AccountMergeRequiredException(
+    detail: String = "This identity is already linked to another account with cloud data. Confirm merge to continue.",
+) : ApiException(
+        errorCode = ErrorCode.ACCOUNT_MERGE_REQUIRED,
+        detail = detail,
+    )
+
 class RateLimitedException(
     val retryAfterSeconds: Long,
     detail: String = "Too many requests. Please try again later.",

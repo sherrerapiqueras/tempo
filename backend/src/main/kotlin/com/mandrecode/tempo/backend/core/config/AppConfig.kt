@@ -93,6 +93,7 @@ data class AppConfig(
     val authJwtPreviousSecret: SecretValue? = null,
     val authTokenPepper: SecretValue,
     val authJwtIssuer: String = DEFAULT_AUTH_JWT_ISSUER,
+    val googleOauthClientIds: List<String> = emptyList(),
 ) {
     val readinessTimeout: Duration
         get() = readinessTimeoutMs.milliseconds
@@ -102,7 +103,8 @@ data class AppConfig(
         return "AppConfig(environment=${environment.envValue}, port=$port, logFormat=$logFormat, " +
             "readinessTimeoutMs=$readinessTimeoutMs, databaseUrl=${SecretValue.REDACTED}, " +
             "authJwtSecret=${SecretValue.REDACTED}, authJwtPreviousSecret=$previousSecretStatus, " +
-            "authTokenPepper=${SecretValue.REDACTED}, authJwtIssuer=$authJwtIssuer)"
+            "authTokenPepper=${SecretValue.REDACTED}, authJwtIssuer=$authJwtIssuer, " +
+            "googleOauthClientIdsCount=${googleOauthClientIds.size})"
     }
 
     override fun toString(): String = toSafeSummary()
@@ -117,6 +119,7 @@ data class AppConfig(
         const val ENV_AUTH_JWT_PREVIOUS_SECRET = "AUTH_JWT_PREVIOUS_SECRET"
         const val ENV_AUTH_TOKEN_PEPPER = "AUTH_TOKEN_PEPPER"
         const val ENV_AUTH_JWT_ISSUER = "AUTH_JWT_ISSUER"
+        const val ENV_GOOGLE_OAUTH_CLIENT_IDS = "GOOGLE_OAUTH_CLIENT_IDS"
 
         const val DEFAULT_PORT = 8080
         const val MIN_PORT = 1
@@ -159,6 +162,7 @@ data class AppConfig(
                     errors = errors,
                 )
             val authJwtIssuer = env[ENV_AUTH_JWT_ISSUER]?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_AUTH_JWT_ISSUER
+            val googleOauthClientIds = parseCommaSeparatedList(env[ENV_GOOGLE_OAUTH_CLIENT_IDS])
 
             if (errors.isNotEmpty()) {
                 throw AppConfigException(errors.toList())
@@ -174,6 +178,7 @@ data class AppConfig(
                 authJwtPreviousSecret = authJwtPreviousSecret,
                 authTokenPepper = checkNotNull(authTokenPepper),
                 authJwtIssuer = authJwtIssuer,
+                googleOauthClientIds = googleOauthClientIds,
             )
         }
 
@@ -309,6 +314,14 @@ data class AppConfig(
             }
             return validateSecretLength(key, trimmed, errors)
         }
+
+        private fun parseCommaSeparatedList(raw: String?): List<String> =
+            raw
+                ?.split(',')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?.distinct()
+                .orEmpty()
 
         private fun validateSecretLength(
             key: String,

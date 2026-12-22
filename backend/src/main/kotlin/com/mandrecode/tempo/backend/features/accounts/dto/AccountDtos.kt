@@ -50,3 +50,78 @@ data class DeviceSummaryDto(
 data class DeviceListResponse(
     val devices: List<DeviceSummaryDto>,
 )
+
+/**
+ * Response payload for `GET /v1/account`.
+ *
+ * Omits secrets, token hashes, emails, and profile metadata.
+ */
+@Serializable
+data class AccountSummaryResponse(
+    val accountId: String,
+    val createdAt: String,
+    val linkedProviders: List<String>,
+    val deviceCount: Int,
+)
+
+/**
+ * Request payload for `POST /v1/account/link`.
+ */
+@Serializable
+data class AccountLinkRequest(
+    val provider: String,
+    val idToken: String,
+    val confirmMerge: Boolean = false,
+) {
+    override fun toString(): String =
+        "AccountLinkRequest(" +
+            "provider=$provider, " +
+            "idToken=[REDACTED], " +
+            "confirmMerge=$confirmMerge)"
+}
+
+/**
+ * Outcome returned by `POST /v1/account/link`.
+ */
+@Serializable
+enum class AccountLinkOutcome {
+    LINKED,
+    ALREADY_LINKED,
+    SWITCHED,
+    MERGED,
+}
+
+/**
+ * Response payload for `POST /v1/account/link`.
+ *
+ * Fresh tokens are included only when [outcome] is [AccountLinkOutcome.SWITCHED] or
+ * [AccountLinkOutcome.MERGED]; they are omitted otherwise via `explicitNulls = false`.
+ */
+@Serializable
+data class AccountLinkResponse(
+    val outcome: AccountLinkOutcome,
+    val accountId: String,
+    val linkedProviders: List<String>,
+    val deviceId: String? = null,
+    val accessToken: String? = null,
+    val refreshToken: String? = null,
+    val tokenType: String? = null,
+    val expiresAt: String? = null,
+) {
+    override fun toString(): String =
+        "AccountLinkResponse(outcome=$outcome, accountId=$accountId, linkedProviders=$linkedProviders, " +
+            "deviceId=$deviceId, accessToken=${if (accessToken != null) "[REDACTED]" else "null"}, " +
+            "refreshToken=${if (refreshToken != null) "[REDACTED]" else "null"}, " +
+            "tokenType=$tokenType, expiresAt=$expiresAt)"
+}
+
+/**
+ * Request payload for `POST /v1/auth/sign-in`.
+ */
+@Serializable
+data class SignInRequest(
+    val provider: String,
+    val idToken: String,
+) {
+    override fun toString(): String = "SignInRequest(provider=$provider, idToken=[REDACTED])"
+}
