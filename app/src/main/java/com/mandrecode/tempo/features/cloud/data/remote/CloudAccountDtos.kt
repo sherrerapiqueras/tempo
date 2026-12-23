@@ -6,7 +6,9 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class RefreshTokenRequestDto(
     val refreshToken: String,
-)
+) {
+    override fun toString(): String = "RefreshTokenRequestDto(refreshToken=[REDACTED])"
+}
 
 /** Response body returned by `POST /v1/accounts` and `POST /v1/auth/refresh`. */
 @Serializable
@@ -17,7 +19,11 @@ data class AuthTokenResponseDto(
     val refreshToken: String,
     val tokenType: String,
     val expiresAt: String,
-)
+) {
+    override fun toString(): String =
+        "AuthTokenResponseDto(accountId=$accountId, deviceId=$deviceId, tokenType=$tokenType, " +
+            "expiresAt=$expiresAt, accessToken=[REDACTED], refreshToken=[REDACTED])"
+}
 
 /** Single device entry returned by `GET /v1/account/devices`. */
 @Serializable

@@ -104,7 +104,7 @@ class AccountAuthIntegrationTest {
         }
 
     @Test
-    fun `refresh rotation sets grace window, permits retry inside window, and revokes on replay after expiry`() =
+    fun `refresh rotation sets grace window, permits benign retry, and revokes on replay after expiry`() =
         testApplication {
             var now = Instant.parse("2026-06-01T10:00:00Z")
             val dependencies = buildDependencies { now }
@@ -124,17 +124,26 @@ class AccountAuthIntegrationTest {
             assertThat(afterFirstRotate.previousRefreshTokenExpiresAt).isEqualTo(now + 5.minutes)
             assertThat(afterFirstRotate.lastSeenAt).isEqualTo(now)
 
+            // Benign retry inside grace window issues R3 and moves superseded R2 hash into expired previous slot.
             now += 3.minutes
             val graceResp = postRefresh(this@testApplication.client, dependencies.json, accountA.refreshToken)
             assertThat(graceResp.status).isEqualTo(HttpStatusCode.OK)
+            val graceTokens = dependencies.json.decodeFromString<AuthTokensResponse>(graceResp.bodyAsText())
             val afterGraceRetry = checkNotNull(deviceRepository.findById(accountAId, deviceAId))
+            assertThat(afterGraceRetry.previousRefreshTokenHash).isEqualTo(afterFirstRotate.refreshTokenHash)
             assertThat(afterGraceRetry.previousRefreshTokenExpiresAt)
-                .isEqualTo(afterFirstRotate.previousRefreshTokenExpiresAt)
+                .isEqualTo(Instant.fromEpochMilliseconds(0))
             assertThat(afterGraceRetry.refreshTokenHash).isNotEqualTo(afterFirstRotate.refreshTokenHash)
             assertThat(afterGraceRetry.lastSeenAt).isEqualTo(now)
 
-            now += 2.minutes
-            val replayResp = postRefresh(this@testApplication.client, dependencies.json, accountA.refreshToken)
+            // Benign client continuing with R3 rotates normally.
+            now += 1.minutes
+            val continuedResp = postRefresh(this@testApplication.client, dependencies.json, graceTokens.refreshToken)
+            assertThat(continuedResp.status).isEqualTo(HttpStatusCode.OK)
+
+            // Post-grace replay of R3 revokes the device.
+            now += 6.minutes
+            val replayResp = postRefresh(this@testApplication.client, dependencies.json, graceTokens.refreshToken)
             assertThat(replayResp.status).isEqualTo(HttpStatusCode.Unauthorized)
             assertThat(deviceRepository.findById(accountAId, deviceAId)).isNull()
 
@@ -143,6 +152,45 @@ class AccountAuthIntegrationTest {
                     header(HttpHeaders.Authorization, "Bearer ${rotated.accessToken}")
                 }
             assertThat(postRevokeList.status).isEqualTo(HttpStatusCode.Unauthorized)
+        }
+
+    @Test
+    fun `grace-window replay fork revokes device when legitimate client presents superseded R2`() =
+        testApplication {
+            var now = Instant.parse("2026-06-01T10:00:00Z")
+            val dependencies = buildDependencies { now }
+            application { module(dependencies) }
+
+            val accountA = createAccount(this@testApplication.client, dependencies.json)
+            val accountAId = UUID.fromString(accountA.accountId)
+            val deviceAId = UUID.fromString(accountA.deviceId)
+            val r1 = accountA.refreshToken
+
+            // Legitimate client refreshes R1 -> R2.
+            now += 1.minutes
+            val r2Resp = postRefresh(this@testApplication.client, dependencies.json, r1)
+            assertThat(r2Resp.status).isEqualTo(HttpStatusCode.OK)
+            val r2 = dependencies.json.decodeFromString<AuthTokensResponse>(r2Resp.bodyAsText()).refreshToken
+
+            // Attacker replays R1 within grace window -> receives R3, while H(R2) moves to expired previous slot.
+            now += 2.minutes
+            val r3Resp = postRefresh(this@testApplication.client, dependencies.json, r1)
+            assertThat(r3Resp.status).isEqualTo(HttpStatusCode.OK)
+            val r3 = dependencies.json.decodeFromString<AuthTokensResponse>(r3Resp.bodyAsText()).refreshToken
+
+            // Second replay of R1 inside grace window fails without issuing R4.
+            assertThat(postRefresh(this@testApplication.client, dependencies.json, r1).status)
+                .isEqualTo(HttpStatusCode.Unauthorized)
+            assertThat(deviceRepository.findById(accountAId, deviceAId)).isNotNull()
+
+            // Legitimate client presents R2 -> hits expired previous hash -> revokes device and kills attacker's R3.
+            now += 1.minutes
+            val clientR2Resp = postRefresh(this@testApplication.client, dependencies.json, r2)
+            assertThat(clientR2Resp.status).isEqualTo(HttpStatusCode.Unauthorized)
+            assertThat(deviceRepository.findById(accountAId, deviceAId)).isNull()
+
+            val attackerR3Resp = postRefresh(this@testApplication.client, dependencies.json, r3)
+            assertThat(attackerR3Resp.status).isEqualTo(HttpStatusCode.Unauthorized)
         }
 
     private fun buildDependencies(clock: () -> Instant): AppDependencies {

@@ -107,6 +107,7 @@ class CloudAccountLinkingRepositoryTest {
             secretTransferStore = transferStore,
             hasLocalData = HasLocalDataUseCase(backupRepository),
             featureFlags = enabledFlags,
+            pendingDeletePrefsProvider = { InMemorySharedPreferences() },
         )
     }
 

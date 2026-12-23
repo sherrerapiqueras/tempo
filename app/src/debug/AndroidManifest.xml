@@ -3,7 +3,8 @@
      flags"). Its own task affinity keeps it from stacking on top of Tempo's task. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <application>
+    <application
+        android:networkSecurityConfig="@xml/network_security_config">
         <activity
             android:name=".debug.FeatureFlagsActivity"
             android:exported="true"

@@ -94,6 +94,7 @@ data class AppConfig(
     val authTokenPepper: SecretValue,
     val authJwtIssuer: String = DEFAULT_AUTH_JWT_ISSUER,
     val googleOauthClientIds: List<String> = emptyList(),
+    val trustedProxyHops: Int = DEFAULT_TRUSTED_PROXY_HOPS,
 ) {
     val readinessTimeout: Duration
         get() = readinessTimeoutMs.milliseconds
@@ -104,7 +105,8 @@ data class AppConfig(
             "readinessTimeoutMs=$readinessTimeoutMs, databaseUrl=${SecretValue.REDACTED}, " +
             "authJwtSecret=${SecretValue.REDACTED}, authJwtPreviousSecret=$previousSecretStatus, " +
             "authTokenPepper=${SecretValue.REDACTED}, authJwtIssuer=$authJwtIssuer, " +
-            "googleOauthClientIdsCount=${googleOauthClientIds.size})"
+            "googleOauthClientIdsCount=${googleOauthClientIds.size}, " +
+            "trustedProxyHops=$trustedProxyHops)"
     }
 
     override fun toString(): String = toSafeSummary()
@@ -120,11 +122,13 @@ data class AppConfig(
         const val ENV_AUTH_TOKEN_PEPPER = "AUTH_TOKEN_PEPPER"
         const val ENV_AUTH_JWT_ISSUER = "AUTH_JWT_ISSUER"
         const val ENV_GOOGLE_OAUTH_CLIENT_IDS = "GOOGLE_OAUTH_CLIENT_IDS"
+        const val ENV_TRUSTED_PROXY_HOPS = "TRUSTED_PROXY_HOPS"
 
         const val DEFAULT_PORT = 8080
         const val MIN_PORT = 1
         const val MAX_PORT = 65535
         const val DEFAULT_READINESS_TIMEOUT_MS = 2000
+        const val DEFAULT_TRUSTED_PROXY_HOPS = 1
         const val MIN_SECRET_BYTES = 32
         const val DEFAULT_AUTH_JWT_ISSUER = "tempo-backend"
         const val LOCAL_DEFAULT_DATABASE_URL = "jdbc:postgresql://localhost:5432/tempo"
@@ -138,7 +142,20 @@ data class AppConfig(
             val port = parsePort(env[ENV_PORT], errors)
             val databaseUrl = parseDatabaseUrl(env[ENV_DATABASE_URL], environment, errors)
             val logFormat = parseLogFormat(env[ENV_LOG_FORMAT], environment, errors)
-            val readinessTimeoutMs = parseReadinessTimeoutMs(env[ENV_READINESS_TIMEOUT_MS], errors)
+            val readinessTimeoutMs =
+                parsePositiveInt(
+                    key = ENV_READINESS_TIMEOUT_MS,
+                    raw = env[ENV_READINESS_TIMEOUT_MS],
+                    defaultValue = DEFAULT_READINESS_TIMEOUT_MS,
+                    errors = errors,
+                )
+            val trustedProxyHops =
+                parsePositiveInt(
+                    key = ENV_TRUSTED_PROXY_HOPS,
+                    raw = env[ENV_TRUSTED_PROXY_HOPS],
+                    defaultValue = DEFAULT_TRUSTED_PROXY_HOPS,
+                    errors = errors,
+                )
             val authJwtSecret =
                 parseRequiredSecret(
                     key = ENV_AUTH_JWT_SECRET,
@@ -179,6 +196,7 @@ data class AppConfig(
                 authTokenPepper = checkNotNull(authTokenPepper),
                 authJwtIssuer = authJwtIssuer,
                 googleOauthClientIds = googleOauthClientIds,
+                trustedProxyHops = checkNotNull(trustedProxyHops),
             )
         }
 
@@ -260,16 +278,18 @@ data class AppConfig(
             return parsed
         }
 
-        private fun parseReadinessTimeoutMs(
+        private fun parsePositiveInt(
+            key: String,
             raw: String?,
+            defaultValue: Int,
             errors: MutableList<String>,
         ): Int? =
             if (raw.isNullOrBlank()) {
-                DEFAULT_READINESS_TIMEOUT_MS
+                defaultValue
             } else {
                 val parsed = raw.trim().toIntOrNull()
                 if (parsed == null || parsed <= 0) {
-                    errors += "$ENV_READINESS_TIMEOUT_MS: invalid value '${raw.trim()}'; expected a positive integer"
+                    errors += "$key: invalid value '${raw.trim()}'; expected a positive integer"
                     null
                 } else {
                     parsed

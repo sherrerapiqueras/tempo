@@ -130,7 +130,7 @@ class BlockStoreCloudSecretTransferStoreTest {
                 .isEqualTo(TransferProtectionStatus.UNAVAILABLE)
             assertThat(store.readCloudCredential()).isNull()
             assertThat(store.readDriveBackupPassphrase()).isNull()
-            store.deleteCloudCredential()
+            assertThat(store.deleteCloudCredential()).isFalse()
             store.deleteDriveBackupPassphrase()
             assertThat(gateway.storeCalls).isEmpty()
         }
@@ -162,7 +162,7 @@ class BlockStoreCloudSecretTransferStoreTest {
             assertThat(store.readDriveBackupPassphrase()).isNull()
             assertThat(store.readCloudCredential()).isEqualTo(sampleCredential)
 
-            store.deleteCloudCredential()
+            assertThat(store.deleteCloudCredential()).isTrue()
 
             assertThat(store.readCloudCredential()).isNull()
         }
@@ -198,15 +198,29 @@ class BlockStoreCloudSecretTransferStoreTest {
         }
 
     @Test
-    fun givenEmptyPassphrase_whenSaving_thenSkipsStoreBytes() =
+    fun givenEmptyPassphrase_whenSaving_thenRejectsAsUnavailableWithoutStoring() =
         runTest {
             val gateway = FakeBlockStoreGateway(e2eeAvailable = true)
             val store = BlockStoreCloudSecretTransferStore(gateway)
 
             val status = store.saveDriveBackupPassphrase(CharArray(0))
 
-            assertThat(status).isEqualTo(TransferProtectionStatus.E2EE_CLOUD_AVAILABLE)
+            assertThat(status).isEqualTo(TransferProtectionStatus.UNAVAILABLE)
             assertThat(gateway.storeCalls).isEmpty()
+        }
+
+    @Test
+    fun givenMalformedUtf8PassphraseBytes_whenReading_thenFailsClosedWithNull() =
+        runTest {
+            val gateway = FakeBlockStoreGateway(e2eeAvailable = true)
+            // Invalid UTF-8 byte sequence (lone continuation + overlong/truncated start byte).
+            gateway.data[CloudSecretTransferStore.DRIVE_BACKUP_PASSPHRASE_KEY] =
+                byteArrayOf(0x80.toByte(), 0xC0.toByte(), 0xAF.toByte())
+            val store = BlockStoreCloudSecretTransferStore(gateway)
+
+            val restored = store.readDriveBackupPassphrase()
+
+            assertThat(restored).isNull()
         }
 
     @Test

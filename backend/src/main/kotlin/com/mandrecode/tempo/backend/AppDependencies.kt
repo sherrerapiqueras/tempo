@@ -33,7 +33,7 @@ data class AppDependencies(
     val readinessCheck: ReadinessCheck,
     val metrics: BackendMetrics = StructuredLogBackendMetrics(),
     val tokenService: TokenService = TokenService.fromConfig(config),
-    val rateLimiters: AccountRateLimiters = AccountRateLimiters.defaults(),
+    val rateLimiters: AccountRateLimiters = AccountRateLimiters.defaults(trustedProxyHops = config.trustedProxyHops),
     val accountAuthService: AccountAuthService? = null,
     val accountLinkingService: AccountLinkingService? = null,
 ) {
@@ -51,7 +51,8 @@ data class AppDependencies(
             readinessCheck: ReadinessCheck = ReadinessCheck { true },
             metrics: BackendMetrics = StructuredLogBackendMetrics(),
             tokenService: TokenService = TokenService.fromConfig(config),
-            rateLimiters: AccountRateLimiters = AccountRateLimiters.defaults(),
+            rateLimiters: AccountRateLimiters =
+                AccountRateLimiters.defaults(trustedProxyHops = config.trustedProxyHops),
             accountAuthService: AccountAuthService? = null,
             accountLinkingService: AccountLinkingService? = null,
         ): AppDependencies =
@@ -82,7 +83,8 @@ data class AppDependencies(
             databaseClient: DatabaseClient,
             databaseHealthCheck: DatabaseHealthCheck,
             metrics: BackendMetrics = StructuredLogBackendMetrics(),
-            rateLimiters: AccountRateLimiters = AccountRateLimiters.defaults(),
+            rateLimiters: AccountRateLimiters =
+                AccountRateLimiters.defaults(trustedProxyHops = config.trustedProxyHops),
             mergeParticipants: List<AccountMergeParticipant> = emptyList(),
         ): AppDependencies {
             val tokenService = TokenService.fromConfig(config)

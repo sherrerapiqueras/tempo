@@ -99,6 +99,7 @@ private fun Route.authenticatedAccountRoutes(
 
     get("/v1/account/devices") {
         val principal = call.requireDevicePrincipal()
+        enforceRateLimit(rateLimiters.deviceList, principal.accountId.toString())
         val service = requireAuthService(accountAuthService)
         val response = service.listDevices(principal)
         call.respond(HttpStatusCode.OK, response)

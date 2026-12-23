@@ -2,6 +2,7 @@ package com.mandrecode.tempo.features.cloud.data.remote
 
 import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.features.cloud.data.mapper.toDomain
+import com.mandrecode.tempo.features.cloud.domain.model.CloudAccount
 import com.mandrecode.tempo.features.cloud.domain.model.CloudError
 import com.mandrecode.tempo.features.cloud.domain.model.CloudResult
 import com.mandrecode.tempo.features.cloud.domain.model.IdentityProvider
@@ -553,5 +554,138 @@ class CloudAccountApiClientTest {
         assertThat(base.copy(tokenType = null).toDomain()).isNull()
         assertThat(base.copy(expiresAt = null).toDomain()).isNull()
         assertThat(base.toDomain()?.linkedProviders).containsExactly(IdentityProvider.GOOGLE)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun givenNonHttpsBaseUrlWhenRequireHttps_whenConstructingClient_thenThrows() {
+        CloudAccountApiClient(
+            httpClient = clientWith(MockEngine { respond("", HttpStatusCode.OK) }),
+            baseUrl = "http://api.tempo.test",
+            requireHttps = true,
+        )
+    }
+
+    @Test
+    fun givenHttpsOrBlankOrDebugHttpBaseUrl_whenConstructingClient_thenSucceeds() =
+        runTest {
+            val engine = MockEngine { respond("", HttpStatusCode.OK) }
+            val httpsClient = CloudAccountApiClient(clientWith(engine), "https://api.tempo.test", requireHttps = true)
+            val blankClient = CloudAccountApiClient(clientWith(engine), "   ", requireHttps = true)
+            val debugClient = CloudAccountApiClient(clientWith(engine), "http://10.0.2.2:8080", requireHttps = false)
+
+            assertThat(httpsClient).isNotNull()
+            assertThat(blankClient.createAccount()).isEqualTo(CloudResult.Failure(CloudError.Disabled))
+            assertThat(debugClient).isNotNull()
+        }
+
+    @Test
+    fun givenHtml200Response_whenCreateAccount_thenMapsNoTransformationFoundToServerError502() =
+        runTest {
+            val engine =
+                MockEngine {
+                    respond(
+                        content = "<html><body>Captive portal</body></html>",
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Text.Html.toString()),
+                    )
+                }
+            val apiClient = CloudAccountApiClient(clientWith(engine), baseUrl)
+
+            assertThat(apiClient.createAccount())
+                .isEqualTo(CloudResult.Failure(CloudError.ServerError(statusCode = 502)))
+        }
+
+    @Test
+    fun givenNonJsonContentTypeOnError_whenMappingError_thenIgnoresProblemBody() =
+        runTest {
+            val engine =
+                MockEngine {
+                    respond(
+                        content = """{"code":"UNAUTHORIZED","retryable":false}""",
+                        status = HttpStatusCode.InternalServerError,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Text.Plain.toString()),
+                    )
+                }
+            val apiClient = CloudAccountApiClient(clientWith(engine), baseUrl)
+
+            assertThat(apiClient.listDevices("token"))
+                .isEqualTo(CloudResult.Failure(CloudError.ServerError(statusCode = 500, code = null)))
+        }
+
+    @Test
+    fun givenOversizedProblemJsonBody_whenMappingError_thenDropsBodyAndFallsBackToHttpStatus() =
+        runTest {
+            val padding = "a".repeat(CloudAccountApiClient.MAX_PROBLEM_BODY_BYTES + 1024)
+            val oversizedBody = """{"code":"INTERNAL_ERROR","detail":"$padding"}"""
+            val engine =
+                MockEngine {
+                    respond(
+                        content = oversizedBody,
+                        status = HttpStatusCode.InternalServerError,
+                        headers = problemHeaders,
+                    )
+                }
+            val apiClient = CloudAccountApiClient(clientWith(engine), baseUrl)
+
+            assertThat(apiClient.listDevices("token"))
+                .isEqualTo(CloudResult.Failure(CloudError.ServerError(statusCode = 500, code = null)))
+        }
+
+    @Test
+    fun givenProblemJsonWithCharset_whenMappingError_thenParsesCode() =
+        runTest {
+            val engine =
+                MockEngine {
+                    respond(
+                        content = """{"code":"INTERNAL_ERROR","retryable":true}""",
+                        status = HttpStatusCode.InternalServerError,
+                        headers = headersOf(HttpHeaders.ContentType, "application/problem+json; charset=utf-8"),
+                    )
+                }
+            val apiClient = CloudAccountApiClient(clientWith(engine), baseUrl)
+
+            assertThat(apiClient.listDevices("token"))
+                .isEqualTo(CloudResult.Failure(CloudError.ServerError(statusCode = 500, code = "INTERNAL_ERROR")))
+        }
+
+    @Test
+    fun givenLenientUnquotedProblemJson_whenMappingError_thenRejectsAndFallsBackToHttpStatus() =
+        runTest {
+            val engine =
+                MockEngine {
+                    respond(
+                        content = """{code:INTERNAL_ERROR,retryable:true}""",
+                        status = HttpStatusCode.InternalServerError,
+                        headers = problemHeaders,
+                    )
+                }
+            val apiClient = CloudAccountApiClient(clientWith(engine), baseUrl)
+
+            assertThat(apiClient.listDevices("token"))
+                .isEqualTo(CloudResult.Failure(CloudError.ServerError(statusCode = 500, code = null)))
+        }
+
+    @Test
+    fun givenTokenBearingDtosAndCloudAccount_whenFormattedAsString_thenRedactsSensitiveFields() {
+        val refreshDto = RefreshTokenRequestDto(refreshToken = "secret-refresh-token")
+        val authDto =
+            AuthTokenResponseDto(
+                accountId = "acc-1",
+                deviceId = "dev-1",
+                accessToken = "secret-access-token",
+                refreshToken = "secret-refresh-token",
+                tokenType = "Bearer",
+                expiresAt = "2026-12-22T21:00:00Z",
+            )
+        val account = CloudAccount(accountId = "acc-1", deviceId = "dev-1")
+
+        assertThat(refreshDto.toString()).doesNotContain("secret-refresh-token")
+        assertThat(refreshDto.toString()).contains("[REDACTED]")
+        assertThat(authDto.toString()).doesNotContain("secret-access-token")
+        assertThat(authDto.toString()).doesNotContain("secret-refresh-token")
+        assertThat(authDto.toString()).contains("[REDACTED]")
+        assertThat(account.toString()).doesNotContain("acc-1")
+        assertThat(account.toString()).doesNotContain("dev-1")
+        assertThat(account.toString()).contains("[REDACTED]")
     }
 }
