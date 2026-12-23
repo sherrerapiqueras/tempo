@@ -54,6 +54,8 @@ object SettingsContract {
         val driveRestore: DriveRestoreStep? = null,
         /** Whether this build offers Google Drive backup at all ([FeatureFlag.DRIVE_BACKUP]). */
         val isDriveBackupAvailable: Boolean = true,
+        /** Whether this build offers anonymous cloud accounts ([FeatureFlag.CLOUD_ACCOUNT]). */
+        val isCloudAccountAvailable: Boolean = false,
     )
 
     /** Google Drive backup (#306): its configuration and what is known about recent backups. */

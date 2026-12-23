@@ -58,6 +58,7 @@ import com.mandrecode.tempo.core.ui.navigation.isFloatingNavigationRailLayout
 import com.mandrecode.tempo.core.ui.theme.settingsTopBarTitleCollapsed
 import com.mandrecode.tempo.core.ui.theme.settingsTopBarTitleExpanded
 import com.mandrecode.tempo.features.backup.presentation.DriveRestoreEvent
+import com.mandrecode.tempo.features.cloud.presentation.CloudAccountScreen
 import com.mandrecode.tempo.features.settings.presentation.SettingsContract.UiEffect
 
 @Composable
@@ -122,7 +123,7 @@ fun SettingsScreen(
 }
 
 /** The pages Settings shows inside its own overlay. */
-internal enum class SettingsPage { MAIN, DRIVE_BACKUP }
+internal enum class SettingsPage { MAIN, DRIVE_BACKUP, CLOUD_ACCOUNT }
 
 /**
  * Settings and its inner pages. An inner page slides in over the main one inside the Settings
@@ -169,43 +170,85 @@ internal fun SettingsScaffold(
         modifier = modifier.ambientBackground(),
     ) { shown ->
         pageStates.SaveableStateProvider(shown) {
-            when (shown) {
-                SettingsPage.MAIN -> {
-                    SettingsPageScaffold(
-                        title = stringResource(R.string.settings),
-                        showBackButton = showBackButton,
-                        showTitle = showTitle,
-                        onBackClick = onBackClick,
-                    ) { padding ->
-                        SettingsContent(
-                            uiState = uiState,
-                            onEvent = onEvent,
-                            onOnboardingClick = onOnboardingClick,
-                            onOpenDriveBackup = { page = SettingsPage.DRIVE_BACKUP },
-                            modifier = Modifier.padding(padding),
-                        )
-                    }
-                }
-
-                SettingsPage.DRIVE_BACKUP -> {
-                    SettingsPageScaffold(
-                        title = stringResource(R.string.drive_backup_title),
-                        // An inner page always needs a way back, whatever the main page shows.
-                        showBackButton = true,
-                        showTitle = true,
-                        onBackClick = { page = SettingsPage.MAIN },
-                    ) { padding ->
-                        DriveBackupScreenContent(
-                            uiState = uiState,
-                            onEvent = onEvent,
-                            modifier = Modifier.padding(padding),
-                        )
-                    }
-                }
-            }
+            SettingsPageContent(
+                page = shown,
+                uiState = uiState,
+                onEvent = onEvent,
+                showBackButton = showBackButton,
+                showTitle = showTitle,
+                onBackClick = onBackClick,
+                onOnboardingClick = onOnboardingClick,
+                onPageChange = { page = it },
+            )
         }
     }
     DriveBackupDialogHost(uiState = uiState, onEvent = onEvent)
+}
+
+@Composable
+private fun SettingsPageContent(
+    page: SettingsPage,
+    uiState: SettingsContract.UiState,
+    onEvent: (SettingsContract.UiEvent) -> Unit,
+    showBackButton: Boolean,
+    showTitle: Boolean,
+    onBackClick: () -> Unit,
+    onOnboardingClick: () -> Unit,
+    onPageChange: (SettingsPage) -> Unit,
+) {
+    when (page) {
+        SettingsPage.MAIN -> {
+            SettingsPageScaffold(
+                title = stringResource(R.string.settings),
+                showBackButton = showBackButton,
+                showTitle = showTitle,
+                onBackClick = onBackClick,
+            ) { padding ->
+                SettingsContent(
+                    uiState = uiState,
+                    onEvent = onEvent,
+                    onOnboardingClick = onOnboardingClick,
+                    onOpenDriveBackup = { onPageChange(SettingsPage.DRIVE_BACKUP) },
+                    onOpenCloudAccount = {
+                        if (uiState.isCloudAccountAvailable) onPageChange(SettingsPage.CLOUD_ACCOUNT)
+                    },
+                    modifier = Modifier.padding(padding),
+                )
+            }
+        }
+
+        SettingsPage.DRIVE_BACKUP -> {
+            SettingsPageScaffold(
+                title = stringResource(R.string.drive_backup_title),
+                // An inner page always needs a way back, whatever the main page shows.
+                showBackButton = true,
+                showTitle = true,
+                onBackClick = { onPageChange(SettingsPage.MAIN) },
+            ) { padding ->
+                DriveBackupScreenContent(
+                    uiState = uiState,
+                    onEvent = onEvent,
+                    modifier = Modifier.padding(padding),
+                )
+            }
+        }
+
+        SettingsPage.CLOUD_ACCOUNT -> {
+            if (uiState.isCloudAccountAvailable) {
+                SettingsPageScaffold(
+                    title = stringResource(R.string.cloud_account_title),
+                    showBackButton = true,
+                    showTitle = true,
+                    onBackClick = { onPageChange(SettingsPage.MAIN) },
+                ) { padding ->
+                    CloudAccountScreen(modifier = Modifier.padding(padding))
+                }
+            } else {
+                val currentOnPageChange by rememberUpdatedState(onPageChange)
+                LaunchedEffect(Unit) { currentOnPageChange(SettingsPage.MAIN) }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)

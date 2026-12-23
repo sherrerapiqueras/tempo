@@ -843,4 +843,35 @@
     <string name="drive_restore_failed_network">No se pudo conectar con Google Drive. Comprueba la conexión y vuelve a intentarlo.</string>
     <string name="drive_restore_failed_authorization">Tempo no tiene acceso a Google Drive. Vuelve a intentarlo y permite el acceso.</string>
     <string name="drive_restore_failed_unexpected">Algo salió mal al leer tu copia. No se ha cambiado nada. Vuelve a intentarlo.</string>
+
+    <!-- Anonymous cloud account (#290) -->
+    <string name="cloud_account_section_title">Cuenta en la nube</string>
+    <string name="cloud_account_title">Cuenta anónima en la nube</string>
+    <string name="cloud_account_entry_disconnected">Opcional, sin correo electrónico</string>
+    <string name="cloud_account_intro">Crea una cuenta anónima en la nube para vincular tus dispositivos sin correo electrónico, número de teléfono ni contraseña. Tus datos siguen siendo locales en este dispositivo.</string>
+    <string name="cloud_account_create_action">Crear cuenta anónima</string>
+    <string name="cloud_account_creating">Creando cuenta…</string>
+    <string name="cloud_account_details_section">Cuenta</string>
+    <string name="cloud_account_id_label">ID de cuenta</string>
+    <string name="cloud_account_devices_section">Dispositivos registrados</string>
+    <string name="cloud_account_refresh_devices">Actualizar dispositivos</string>
+    <string name="cloud_account_refresh_devices_description">Comprueba la lista más reciente de dispositivos conectados</string>
+    <string name="cloud_account_device_current">Este dispositivo</string>
+    <string name="cloud_account_device_other">Dispositivo vinculado</string>
+    <string name="cloud_account_device_last_seen">Visto por última vez %1$s</string>
+    <string name="cloud_account_device_revoke_description">Revocar el dispositivo %1$s</string>
+    <string name="cloud_account_revoke_dialog_title">¿Revocar este dispositivo?</string>
+    <string name="cloud_account_revoke_dialog_message">El dispositivo %1$s perderá el acceso a tu cuenta anónima en la nube y tendrá que volver a vincularse para conectarse.</string>
+    <string name="cloud_account_revoke_confirm">Revocar dispositivo</string>
+    <string name="cloud_account_revoke_success">Dispositivo revocado</string>
+    <string name="cloud_account_created_success">Cuenta anónima en la nube creada</string>
+    <string name="cloud_account_no_devices">No se encontraron dispositivos</string>
+    <string name="cloud_account_session_expired">Tu sesión en la nube ya no es válida. Crea una nueva cuenta anónima cuando quieras.</string>
+    <string name="cloud_account_error_network">No se pudo conectar con el servidor de Tempo. Comprueba tu conexión e inténtalo de nuevo.</string>
+    <string name="cloud_account_error_rate_limited">Demasiadas solicitudes. Espera un momento e inténtalo de nuevo.</string>
+    <string name="cloud_account_error_not_found">Ese dispositivo ya no está registrado.</string>
+    <string name="cloud_account_error_disabled">La cuenta en la nube no está disponible en esta versión.</string>
+    <string name="cloud_account_error_unexpected">Algo salió mal con el servicio en la nube. Vuelve a intentarlo.</string>
+    <string name="cloud_account_dismiss">Cerrar</string>
+    <string name="cloud_account_cancel">Cancelar</string>
 </resources>

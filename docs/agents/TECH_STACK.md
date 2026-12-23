@@ -21,6 +21,8 @@
 - **Background work:** `androidx.work:work-runtime-ktx` for deferrable work, `AlarmManager` for exact reminders and focus-session ends
 - **Home-screen widget:** Glance (`androidx.glance:glance-appwidget`, `glance-material3`)
 - **Screenshot testing:** `com.android.compose.screenshot` Gradle plugin + `com.android.tools.screenshot:screenshot-validation-api` (`@PreviewTest`). Renders previews on the JVM via layoutlib; requires `android.experimental.enableScreenshotTest=true` in both `gradle.properties` and the module's `android` block
+- **HTTP client (opt-in cloud features, #290):** Ktor Client (`io.ktor:ktor-client-core`, `ktor-client-okhttp`, `ktor-client-content-negotiation`, and `ktor-client-mock` for unit tests, aligned with `:backend` Ktor version `3.6.3`)
+- **Backend JOSE/JWT (`:backend`, #290 / #292):** `com.nimbusds:nimbus-jose-jwt` (`10.11.1`) for stateless HS256 JWT signing/verification with `kid` key rotation (see [`BACKEND.md`](BACKEND.md))
 
 ## Directory Structure Strategy
 

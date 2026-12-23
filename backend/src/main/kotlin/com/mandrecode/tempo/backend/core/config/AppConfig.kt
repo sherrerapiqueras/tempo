@@ -89,13 +89,23 @@ data class AppConfig(
     val databaseUrl: SecretValue,
     val logFormat: LogFormat,
     val readinessTimeoutMs: Int,
+    val authJwtSecret: SecretValue,
+    val authJwtPreviousSecret: SecretValue? = null,
+    val authTokenPepper: SecretValue,
+    val authJwtIssuer: String = DEFAULT_AUTH_JWT_ISSUER,
+    val trustedProxyHops: Int = DEFAULT_TRUSTED_PROXY_HOPS,
 ) {
     val readinessTimeout: Duration
         get() = readinessTimeoutMs.milliseconds
 
-    fun toSafeSummary(): String =
-        "AppConfig(environment=${environment.envValue}, port=$port, logFormat=$logFormat, " +
-            "readinessTimeoutMs=$readinessTimeoutMs, databaseUrl=${SecretValue.REDACTED})"
+    fun toSafeSummary(): String {
+        val previousSecretStatus = if (authJwtPreviousSecret != null) SecretValue.REDACTED else "null"
+        return "AppConfig(environment=${environment.envValue}, port=$port, logFormat=$logFormat, " +
+            "readinessTimeoutMs=$readinessTimeoutMs, databaseUrl=${SecretValue.REDACTED}, " +
+            "authJwtSecret=${SecretValue.REDACTED}, authJwtPreviousSecret=$previousSecretStatus, " +
+            "authTokenPepper=${SecretValue.REDACTED}, authJwtIssuer=$authJwtIssuer, " +
+            "trustedProxyHops=$trustedProxyHops)"
+    }
 
     override fun toString(): String = toSafeSummary()
 
@@ -105,12 +115,22 @@ data class AppConfig(
         const val ENV_DATABASE_URL = "DATABASE_URL"
         const val ENV_LOG_FORMAT = "LOG_FORMAT"
         const val ENV_READINESS_TIMEOUT_MS = "READINESS_TIMEOUT_MS"
+        const val ENV_AUTH_JWT_SECRET = "AUTH_JWT_SECRET"
+        const val ENV_AUTH_JWT_PREVIOUS_SECRET = "AUTH_JWT_PREVIOUS_SECRET"
+        const val ENV_AUTH_TOKEN_PEPPER = "AUTH_TOKEN_PEPPER"
+        const val ENV_AUTH_JWT_ISSUER = "AUTH_JWT_ISSUER"
+        const val ENV_TRUSTED_PROXY_HOPS = "TRUSTED_PROXY_HOPS"
 
         const val DEFAULT_PORT = 8080
         const val MIN_PORT = 1
         const val MAX_PORT = 65535
         const val DEFAULT_READINESS_TIMEOUT_MS = 2000
+        const val DEFAULT_TRUSTED_PROXY_HOPS = 1
+        const val MIN_SECRET_BYTES = 32
+        const val DEFAULT_AUTH_JWT_ISSUER = "tempo-backend"
         const val LOCAL_DEFAULT_DATABASE_URL = "jdbc:postgresql://localhost:5432/tempo"
+        const val LOCAL_DEFAULT_AUTH_JWT_SECRET = "tempo-local-dev-jwt-secret-change-in-production-32b"
+        const val LOCAL_DEFAULT_AUTH_TOKEN_PEPPER = "tempo-local-dev-token-pepper-change-in-production-32b"
 
         fun fromEnv(env: Map<String, String>): AppConfig {
             val errors = mutableListOf<String>()
@@ -119,7 +139,43 @@ data class AppConfig(
             val port = parsePort(env[ENV_PORT], errors)
             val databaseUrl = parseDatabaseUrl(env[ENV_DATABASE_URL], environment, errors)
             val logFormat = parseLogFormat(env[ENV_LOG_FORMAT], environment, errors)
-            val readinessTimeoutMs = parseReadinessTimeoutMs(env[ENV_READINESS_TIMEOUT_MS], errors)
+            val readinessTimeoutMs =
+                parsePositiveInt(
+                    key = ENV_READINESS_TIMEOUT_MS,
+                    raw = env[ENV_READINESS_TIMEOUT_MS],
+                    defaultValue = DEFAULT_READINESS_TIMEOUT_MS,
+                    errors = errors,
+                )
+            val trustedProxyHops =
+                parsePositiveInt(
+                    key = ENV_TRUSTED_PROXY_HOPS,
+                    raw = env[ENV_TRUSTED_PROXY_HOPS],
+                    defaultValue = DEFAULT_TRUSTED_PROXY_HOPS,
+                    errors = errors,
+                )
+            val authJwtSecret =
+                parseRequiredSecret(
+                    key = ENV_AUTH_JWT_SECRET,
+                    raw = env[ENV_AUTH_JWT_SECRET],
+                    environment = environment,
+                    localDefault = LOCAL_DEFAULT_AUTH_JWT_SECRET,
+                    errors = errors,
+                )
+            val authJwtPreviousSecret =
+                parseOptionalSecret(
+                    key = ENV_AUTH_JWT_PREVIOUS_SECRET,
+                    raw = env[ENV_AUTH_JWT_PREVIOUS_SECRET],
+                    errors = errors,
+                )
+            val authTokenPepper =
+                parseRequiredSecret(
+                    key = ENV_AUTH_TOKEN_PEPPER,
+                    raw = env[ENV_AUTH_TOKEN_PEPPER],
+                    environment = environment,
+                    localDefault = LOCAL_DEFAULT_AUTH_TOKEN_PEPPER,
+                    errors = errors,
+                )
+            val authJwtIssuer = env[ENV_AUTH_JWT_ISSUER]?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_AUTH_JWT_ISSUER
 
             if (errors.isNotEmpty()) {
                 throw AppConfigException(errors.toList())
@@ -131,6 +187,11 @@ data class AppConfig(
                 databaseUrl = checkNotNull(databaseUrl),
                 logFormat = checkNotNull(logFormat),
                 readinessTimeoutMs = checkNotNull(readinessTimeoutMs),
+                authJwtSecret = checkNotNull(authJwtSecret),
+                authJwtPreviousSecret = authJwtPreviousSecret,
+                authTokenPepper = checkNotNull(authTokenPepper),
+                authJwtIssuer = authJwtIssuer,
+                trustedProxyHops = checkNotNull(trustedProxyHops),
             )
         }
 
@@ -212,20 +273,74 @@ data class AppConfig(
             return parsed
         }
 
-        private fun parseReadinessTimeoutMs(
+        private fun parsePositiveInt(
+            key: String,
             raw: String?,
+            defaultValue: Int,
             errors: MutableList<String>,
         ): Int? =
             if (raw.isNullOrBlank()) {
-                DEFAULT_READINESS_TIMEOUT_MS
+                defaultValue
             } else {
                 val parsed = raw.trim().toIntOrNull()
                 if (parsed == null || parsed <= 0) {
-                    errors += "$ENV_READINESS_TIMEOUT_MS: invalid value '${raw.trim()}'; expected a positive integer"
+                    errors += "$key: invalid value '${raw.trim()}'; expected a positive integer"
                     null
                 } else {
                     parsed
                 }
+            }
+
+        private fun parseRequiredSecret(
+            key: String,
+            raw: String?,
+            environment: AppEnvironment?,
+            localDefault: String,
+            errors: MutableList<String>,
+        ): SecretValue? {
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isNotEmpty()) {
+                return validateSecretLength(key, trimmed, errors)
+            }
+            return when (environment) {
+                AppEnvironment.LOCAL -> {
+                    SecretValue(localDefault)
+                }
+
+                AppEnvironment.TESTING, AppEnvironment.PRODUCTION -> {
+                    errors += "$key: required non-blank value when $ENV_TEMPO_ENV=${environment.envValue}"
+                    null
+                }
+
+                null -> {
+                    null
+                }
+            }
+        }
+
+        private fun parseOptionalSecret(
+            key: String,
+            raw: String?,
+            errors: MutableList<String>,
+        ): SecretValue? {
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isEmpty()) {
+                return null
+            }
+            return validateSecretLength(key, trimmed, errors)
+        }
+
+        private fun validateSecretLength(
+            key: String,
+            trimmed: String,
+            errors: MutableList<String>,
+        ): SecretValue? =
+            if (trimmed.toByteArray(Charsets.UTF_8).size < MIN_SECRET_BYTES) {
+                // Never echo the secret value in configuration errors.
+                errors += "$key: must be at least $MIN_SECRET_BYTES bytes (UTF-8)"
+                null
+            } else {
+                SecretValue(trimmed)
             }
     }
 }

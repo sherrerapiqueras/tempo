@@ -819,4 +819,35 @@
     <string name="drive_restore_failed_network">Couldn\'t reach Google Drive. Check your connection and try again.</string>
     <string name="drive_restore_failed_authorization">Tempo doesn\'t have access to Google Drive. Try again and allow access.</string>
     <string name="drive_restore_failed_unexpected">Something went wrong reading your backup. Nothing was changed. Try again.</string>
+
+    <!-- Anonymous cloud account (#290) -->
+    <string name="cloud_account_section_title">Cloud account</string>
+    <string name="cloud_account_title">Anonymous cloud account</string>
+    <string name="cloud_account_entry_disconnected">Optional, no email required</string>
+    <string name="cloud_account_intro">Create an anonymous cloud account to link your devices without an email address, phone number, or password. Your data stays local-first on this device.</string>
+    <string name="cloud_account_create_action">Create anonymous account</string>
+    <string name="cloud_account_creating">Creating account…</string>
+    <string name="cloud_account_details_section">Account</string>
+    <string name="cloud_account_id_label">Account ID</string>
+    <string name="cloud_account_devices_section">Registered devices</string>
+    <string name="cloud_account_refresh_devices">Refresh devices</string>
+    <string name="cloud_account_refresh_devices_description">Check the latest list of connected devices</string>
+    <string name="cloud_account_device_current">This device</string>
+    <string name="cloud_account_device_other">Linked device</string>
+    <string name="cloud_account_device_last_seen">Last seen %1$s</string>
+    <string name="cloud_account_device_revoke_description">Revoke device %1$s</string>
+    <string name="cloud_account_revoke_dialog_title">Revoke this device?</string>
+    <string name="cloud_account_revoke_dialog_message">Device %1$s will lose access to your anonymous cloud account and must link again to reconnect.</string>
+    <string name="cloud_account_revoke_confirm">Revoke device</string>
+    <string name="cloud_account_revoke_success">Device revoked</string>
+    <string name="cloud_account_created_success">Anonymous cloud account created</string>
+    <string name="cloud_account_no_devices">No devices found</string>
+    <string name="cloud_account_session_expired">Your cloud session is no longer valid. Create a new anonymous account when you are ready.</string>
+    <string name="cloud_account_error_network">Couldn\'t reach the Tempo server. Check your connection and try again.</string>
+    <string name="cloud_account_error_rate_limited">Too many requests. Wait a moment and try again.</string>
+    <string name="cloud_account_error_not_found">That device is no longer registered.</string>
+    <string name="cloud_account_error_disabled">Cloud account is unavailable in this build.</string>
+    <string name="cloud_account_error_unexpected">Something went wrong with the cloud service. Try again.</string>
+    <string name="cloud_account_dismiss">Dismiss</string>
+    <string name="cloud_account_cancel">Cancel</string>
 </resources>

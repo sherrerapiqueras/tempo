@@ -21,6 +21,15 @@ enum class FeatureFlag(
         activationIssue = 565,
         description = "Google Drive backup and restore",
     ),
+
+    /**
+     * Anonymous cloud account and device management (#290). Off in release until cloud
+     * collaboration milestone #274 ships.
+     */
+    CLOUD_ACCOUNT(
+        activationIssue = 274,
+        description = "Anonymous cloud account and device management",
+    ),
 }
 
 /** Whether each [FeatureFlag] is on in this build. */

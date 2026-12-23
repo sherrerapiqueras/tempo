@@ -116,6 +116,9 @@ kover {
                     "com.mandrecode.tempo.infrastructure.backup.drive.DriveBackupNotifier*",
                     "com.mandrecode.tempo.infrastructure.backup.drive.DriveBackupSchedulerImpl*",
                     "com.mandrecode.tempo.infrastructure.backup.drive.DriveBackupWorker*",
+                    // Cloud account (#290): AndroidKeyStore KeyGenParameterSpec glue only; the
+                    // credential store's rotation, serialization, and fail-closed rules are unit-tested.
+                    "com.mandrecode.tempo.infrastructure.cloud.AndroidCloudKeyProvider*",
                     "com.mandrecode.tempo.core.ui.util.AnimationUtils*",
                     "com.mandrecode.tempo.core.ui.util.FrozenState*",
                     "com.mandrecode.tempo.util.AppVersionProviderImpl",
@@ -193,7 +196,32 @@ val featureFlags =
     mapOf(
         // Hidden in release until the OAuth consent screen is in production (#565).
         "DRIVE_BACKUP" to FeatureFlagValues(debug = true, release = false),
+        // Hidden in release until milestone #274 cloud collaboration ships.
+        "CLOUD_ACCOUNT" to FeatureFlagValues(debug = true, release = false),
     )
+
+fun apiBaseUrlValue(defaultValue: String): String {
+    val raw = providers.gradleProperty("tempo.apiBaseUrl").orNull?.trim() ?: defaultValue
+    val escaped = raw.replace("\\", "\\\\").replace("\"", "\\\"")
+    return "\"$escaped\""
+}
+
+val releaseApiBaseUrl = providers.gradleProperty("tempo.apiBaseUrl").map { it.trim() }.orElse("")
+val validateReleaseApiBaseUrl =
+    tasks.register("validateReleaseApiBaseUrl") {
+        val apiBaseUrl = releaseApiBaseUrl
+        doLast {
+            val value = apiBaseUrl.get()
+            if (value.isNotEmpty() && !value.startsWith("https://", ignoreCase = true)) {
+                throw GradleException(
+                    "Release tempo.apiBaseUrl must start with https://, but found '$value'",
+                )
+            }
+        }
+    }
+tasks.matching { it.name == "preReleaseBuild" || it.name == "generateReleaseBuildConfig" }.configureEach {
+    dependsOn(validateReleaseApiBaseUrl)
+}
 
 fun featureFlagValue(
     name: String,
@@ -272,11 +300,13 @@ configure<com.android.build.api.dsl.ApplicationExtension> {
             featureFlags.forEach { (name, values) ->
                 buildConfigField("boolean", "FLAG_$name", featureFlagValue(name, values.debug))
             }
+            buildConfigField("String", "TEMPO_API_BASE_URL", apiBaseUrlValue("http://10.0.2.2:8080"))
         }
         release {
             featureFlags.forEach { (name, values) ->
                 buildConfigField("boolean", "FLAG_$name", featureFlagValue(name, values.release))
             }
+            buildConfigField("String", "TEMPO_API_BASE_URL", apiBaseUrlValue(""))
             isMinifyEnabled = true
             isShrinkResources = true
             ndk {
@@ -372,6 +402,10 @@ dependencies {
     implementation(libs.play.services.auth)
     implementation(libs.kotlinx.datetime)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.ktor.client.core)
+    implementation(libs.ktor.client.okhttp)
+    implementation(libs.ktor.client.content.negotiation)
+    implementation(libs.ktor.serialization.kotlinx.json)
     ksp(libs.android.hilt.compiler)
     // Hilt 2.61 pulls kotlin-metadata-jvm 2.3.x, which only reads metadata up to 2.4.0.
     // Keep it aligned with the Kotlin version until Hilt ships a 2.5-compatible metadata library.
@@ -384,6 +418,7 @@ dependencies {
     testImplementation(libs.turbine)
     testImplementation(libs.kotlinx.collections.immutable)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.ktor.client.mock)
 
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.mockk.android)

@@ -64,7 +64,10 @@ class SettingsViewModel
     ) : ViewModel() {
         private val _uiState =
             MutableStateFlow(
-                SettingsContract.UiState(isDriveBackupAvailable = featureFlags.isEnabled(FeatureFlag.DRIVE_BACKUP)),
+                SettingsContract.UiState(
+                    isDriveBackupAvailable = featureFlags.isEnabled(FeatureFlag.DRIVE_BACKUP),
+                    isCloudAccountAvailable = featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT),
+                ),
             )
         val uiState: StateFlow<SettingsContract.UiState> = _uiState.asStateFlow()
 

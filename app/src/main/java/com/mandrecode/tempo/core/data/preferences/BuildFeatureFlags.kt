@@ -34,6 +34,7 @@ class BuildFeatureFlags
         override fun buildValue(flag: FeatureFlag): Boolean =
             when (flag) {
                 FeatureFlag.DRIVE_BACKUP -> BuildConfig.FLAG_DRIVE_BACKUP
+                FeatureFlag.CLOUD_ACCOUNT -> BuildConfig.FLAG_CLOUD_ACCOUNT
             }
 
         override fun override(flag: FeatureFlag): Boolean? {
