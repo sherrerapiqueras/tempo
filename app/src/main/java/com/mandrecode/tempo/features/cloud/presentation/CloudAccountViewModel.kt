@@ -94,6 +94,7 @@ class CloudAccountViewModel
                                 showMergeConfirmDialog = false,
                                 showDeleteConfirmDialog = false,
                                 isDeletingAccount = false,
+                                isExportingData = false,
                             )
                         } else {
                             state.copy(account = account)
@@ -457,7 +458,7 @@ class CloudAccountViewModel
         }
 
         companion object {
-            const val CLOUD_EXPORT_FILE_NAME = "tempo-cloud-export.json"
+            const val CLOUD_EXPORT_FILE_NAME = "tempo-cloud-account-export.json"
         }
     }
 
@@ -471,6 +472,7 @@ private fun applyCloudError(
             isLoading = false,
             isBusy = false,
             isDeletingAccount = false,
+            isExportingData = false,
             errorMessageRes = error.toMessageRes(),
             isSessionExpired = isExpired,
             devices = if (isExpired) persistentListOf() else it.devices,
@@ -485,10 +487,10 @@ private suspend fun executeCloudExport(
     onError: (CloudError) -> Unit,
 ): String? {
     if (state.value.isBusy || state.value.account == null) return null
-    state.update { it.copy(isBusy = true, errorMessageRes = null, isSessionExpired = false) }
+    state.update { it.copy(isBusy = true, isExportingData = true, errorMessageRes = null, isSessionExpired = false) }
     return when (val result = exportCloudData()) {
         is CloudResult.Success -> {
-            state.update { it.copy(isBusy = false) }
+            state.update { it.copy(isBusy = false, isExportingData = false) }
             effects.trySend(
                 CloudAccountContract.UiEffect.LaunchCloudExportPicker(CloudAccountViewModel.CLOUD_EXPORT_FILE_NAME),
             )
@@ -513,13 +515,13 @@ private suspend fun writePendingCloudExport(
         state.update { it.copy(errorMessageRes = R.string.cloud_account_error_export_write) }
         return
     }
-    state.update { it.copy(isBusy = true, errorMessageRes = null) }
+    state.update { it.copy(isBusy = true, isExportingData = true, errorMessageRes = null) }
     try {
         backupFileDataSource.write(uri, payload)
-        state.update { it.copy(isBusy = false) }
+        state.update { it.copy(isBusy = false, isExportingData = false) }
         effects.trySend(CloudAccountContract.UiEffect.ShowMessage(R.string.cloud_account_export_success))
     } catch (e: CancellationException) {
-        state.update { it.copy(isBusy = false) }
+        state.update { it.copy(isBusy = false, isExportingData = false) }
         throw e
     } catch (
         @Suppress("TooGenericExceptionCaught") _: Exception,
@@ -527,6 +529,7 @@ private suspend fun writePendingCloudExport(
         state.update {
             it.copy(
                 isBusy = false,
+                isExportingData = false,
                 errorMessageRes = R.string.cloud_account_error_export_write,
             )
         }

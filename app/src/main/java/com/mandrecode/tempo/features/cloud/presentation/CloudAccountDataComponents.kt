@@ -2,6 +2,7 @@ package com.mandrecode.tempo.features.cloud.presentation
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,7 +32,7 @@ import com.mandrecode.tempo.core.ui.components.DialogCancelButton
 import com.mandrecode.tempo.core.ui.components.DialogConfirmButton
 import com.mandrecode.tempo.core.ui.glass.DialogWindowGlass
 import com.mandrecode.tempo.core.ui.theme.dialogTitle
-import com.mandrecode.tempo.features.settings.presentation.SettingsItem
+import com.mandrecode.tempo.features.settings.presentation.SettingsIcon
 import com.mandrecode.tempo.features.settings.presentation.SettingsItemPadding
 import com.mandrecode.tempo.features.settings.presentation.SettingsRowMinHeight
 import com.mandrecode.tempo.features.settings.presentation.SettingsSection
@@ -45,19 +46,17 @@ private const val DISABLED_ROW_ALPHA = 0.38f
 @Composable
 internal fun CloudAccountDataSection(
     isBusy: Boolean,
+    isExportingData: Boolean,
     isDeletingAccount: Boolean,
     onExportClick: () -> Unit,
     onDeleteClick: () -> Unit,
 ) {
     SettingsSection(title = stringResource(R.string.cloud_account_data_section_title)) {
         item {
-            SettingsItem(
-                icon = R.drawable.ic_file_download,
-                title = stringResource(R.string.cloud_account_export_title),
-                subtitle = stringResource(R.string.cloud_account_export_description),
-                onClick = onExportClick,
+            ExportCloudDataRow(
                 enabled = !isBusy,
-                modifier = Modifier.testTag(CLOUD_ACCOUNT_EXPORT_BUTTON_TEST_TAG),
+                isExporting = isExportingData,
+                onClick = onExportClick,
             )
         }
         item {
@@ -74,6 +73,50 @@ internal fun CloudAccountDataSection(
 }
 
 @Composable
+private fun ExportCloudDataRow(
+    enabled: Boolean,
+    isExporting: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = SettingsRowMinHeight)
+                .clickable(enabled = enabled, onClick = onClick)
+                .padding(SettingsItemPadding)
+                .alpha(if (enabled || isExporting) 1f else DISABLED_ROW_ALPHA)
+                .testTag(CLOUD_ACCOUNT_EXPORT_BUTTON_TEST_TAG),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SettingsIcon(icon = R.drawable.ic_file_download)
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.cloud_account_export_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(R.string.cloud_account_export_description),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (isExporting) {
+            Spacer(modifier = Modifier.width(12.dp))
+            CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 2.dp,
+            )
+        }
+    }
+}
+
+@Composable
 private fun DeletingAccountRow() {
     Row(
         modifier =
@@ -83,11 +126,16 @@ private fun DeletingAccountRow() {
                 .padding(SettingsItemPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(20.dp),
-            strokeWidth = 2.dp,
-            color = MaterialTheme.colorScheme.error,
-        )
+        Box(
+            modifier = Modifier.size(40.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         Spacer(modifier = Modifier.width(16.dp))
         Text(
             text = stringResource(R.string.cloud_account_deleting),
@@ -113,16 +161,14 @@ private fun DeleteAccountRow(
                 .testTag(CLOUD_ACCOUNT_DELETE_BUTTON_TEST_TAG),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            painter = painterResource(id = R.drawable.ic_delete_forever),
-            contentDescription = null,
+        SettingsIcon(
+            icon = R.drawable.ic_delete_forever,
             tint = MaterialTheme.colorScheme.error,
-            modifier = Modifier.size(24.dp),
         )
         Spacer(modifier = Modifier.width(16.dp))
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
                 text = stringResource(R.string.cloud_account_delete_title),
@@ -207,18 +253,10 @@ internal fun CloudAccountDialogs(
             onDismiss = { onEvent(CloudAccountContract.UiEvent.DeleteAccountDismissed) },
         )
     }
-
-    uiState.pendingRevokeDeviceId?.let { deviceId ->
-        RevokeDeviceDialog(
-            deviceId = deviceId,
-            onConfirm = { onEvent(CloudAccountContract.UiEvent.RevokeDeviceConfirmed) },
-            onDismiss = { onEvent(CloudAccountContract.UiEvent.RevokeDeviceDismissed) },
-        )
-    }
 }
 
 @Composable
-private fun RevokeDeviceDialog(
+internal fun RevokeDeviceDialog(
     deviceId: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,

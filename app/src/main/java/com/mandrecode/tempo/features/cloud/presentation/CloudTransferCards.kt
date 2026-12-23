@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -25,7 +26,6 @@ import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
 import com.mandrecode.tempo.features.settings.presentation.SettingsIcon
 import com.mandrecode.tempo.features.settings.presentation.SettingsItemPadding
 import com.mandrecode.tempo.features.settings.presentation.SettingsRowMinHeight
-import com.mandrecode.tempo.features.settings.presentation.SettingsSection
 
 internal const val CLOUD_RESTORE_BANNER_TEST_TAG = "cloud_restore_banner"
 internal const val CLOUD_TRANSFER_STATUS_TEST_TAG = "cloud_transfer_status"
@@ -65,59 +65,72 @@ internal fun CloudRestoredWithoutLocalDataCard() {
 }
 
 @Composable
-internal fun CloudTransferProtectionSection(status: TransferProtectionStatus) {
-    val iconRes =
-        when (status) {
-            TransferProtectionStatus.E2EE_CLOUD_AVAILABLE -> R.drawable.ic_shield
+internal fun CloudTransferProtectionRow(status: TransferProtectionStatus) {
+    val visuals = status.toVisuals()
 
-            TransferProtectionStatus.LOCAL_ONLY_NO_DEVICE_LOCK,
-            TransferProtectionStatus.UNAVAILABLE,
-            -> R.drawable.ic_warning
-        }
-    val titleRes =
-        when (status) {
-            TransferProtectionStatus.E2EE_CLOUD_AVAILABLE -> R.string.cloud_transfer_status_e2ee_title
-            TransferProtectionStatus.LOCAL_ONLY_NO_DEVICE_LOCK -> R.string.cloud_transfer_status_no_lock_title
-            TransferProtectionStatus.UNAVAILABLE -> R.string.cloud_transfer_status_unavailable_title
-        }
-    val descriptionRes =
-        when (status) {
-            TransferProtectionStatus.E2EE_CLOUD_AVAILABLE -> R.string.cloud_transfer_status_e2ee_description
-            TransferProtectionStatus.LOCAL_ONLY_NO_DEVICE_LOCK -> R.string.cloud_transfer_status_no_lock_description
-            TransferProtectionStatus.UNAVAILABLE -> R.string.cloud_transfer_status_unavailable_description
-        }
-
-    SettingsSection(
-        title = stringResource(R.string.cloud_transfer_section_title),
-        modifier = Modifier.testTag(CLOUD_TRANSFER_STATUS_TEST_TAG),
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = SettingsRowMinHeight)
+                .padding(SettingsItemPadding)
+                .testTag(CLOUD_TRANSFER_STATUS_TEST_TAG),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        item {
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = SettingsRowMinHeight)
-                        .padding(SettingsItemPadding),
-                verticalAlignment = Alignment.Top,
-            ) {
-                SettingsIcon(icon = iconRes)
-                Spacer(modifier = Modifier.width(16.dp))
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = stringResource(titleRes),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(descriptionRes),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+        SettingsIcon(icon = visuals.iconRes, tint = visuals.iconTint)
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = stringResource(visuals.titleRes),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(visuals.descriptionRes),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
+
+private data class TransferStatusVisuals(
+    val iconRes: Int,
+    val iconTint: Color,
+    val titleRes: Int,
+    val descriptionRes: Int,
+)
+
+@Composable
+private fun TransferProtectionStatus.toVisuals(): TransferStatusVisuals =
+    when (this) {
+        TransferProtectionStatus.E2EE_CLOUD_AVAILABLE -> {
+            TransferStatusVisuals(
+                iconRes = R.drawable.ic_verified_user,
+                iconTint = MaterialTheme.colorScheme.primary,
+                titleRes = R.string.cloud_transfer_status_e2ee_title,
+                descriptionRes = R.string.cloud_transfer_status_e2ee_description,
+            )
+        }
+
+        TransferProtectionStatus.LOCAL_ONLY_NO_DEVICE_LOCK -> {
+            TransferStatusVisuals(
+                iconRes = R.drawable.ic_warning,
+                iconTint = MaterialTheme.colorScheme.tertiary,
+                titleRes = R.string.cloud_transfer_status_no_lock_title,
+                descriptionRes = R.string.cloud_transfer_status_no_lock_description,
+            )
+        }
+
+        TransferProtectionStatus.UNAVAILABLE -> {
+            TransferStatusVisuals(
+                iconRes = R.drawable.ic_warning,
+                iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                titleRes = R.string.cloud_transfer_status_unavailable_title,
+                descriptionRes = R.string.cloud_transfer_status_unavailable_description,
+            )
+        }
+    }

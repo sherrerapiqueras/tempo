@@ -733,5 +733,8 @@ class SettingsViewModelTest {
             FeatureFlags.of(
                 FeatureFlag.CLOUD_ACCOUNT to cloudAccountEnabled,
             ),
+            mockk {
+                every { this@mockk.invoke() } returns MutableStateFlow(null)
+            },
         )
 }

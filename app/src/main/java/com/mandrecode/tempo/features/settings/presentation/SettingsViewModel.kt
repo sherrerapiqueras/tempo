@@ -8,6 +8,7 @@ import com.mandrecode.tempo.core.domain.model.FeatureFlag
 import com.mandrecode.tempo.core.domain.model.FeatureFlags
 import com.mandrecode.tempo.core.domain.model.VacationPeriod
 import com.mandrecode.tempo.core.domain.repository.VacationModeRepository
+import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveCloudAccountUseCase
 import com.mandrecode.tempo.features.focus.domain.repository.FocusSessionRepository
 import com.mandrecode.tempo.features.tasks.domain.repository.CompletedTaskRetentionPreferences
 import com.mandrecode.tempo.features.tasks.domain.repository.MissedReminderPreferences
@@ -61,6 +62,7 @@ class SettingsViewModel
         private val focusSessionRepository: FocusSessionRepository,
         private val todayWidgetRefresher: TodayWidgetRefresher,
         private val featureFlags: FeatureFlags,
+        private val observeCloudAccount: ObserveCloudAccountUseCase,
     ) : ViewModel() {
         private val _uiState =
             MutableStateFlow(
@@ -86,7 +88,17 @@ class SettingsViewModel
             loadVersionInfo()
             observeFocusPreferences()
             observePreferenceStores()
+            observeCloudAccountStatus()
             featureFlagsDelegate.start { transform -> _uiState.update(transform) }
+        }
+
+        private fun observeCloudAccountStatus() {
+            if (!featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)) return
+            viewModelScope.launch {
+                observeCloudAccount().collect { account ->
+                    _uiState.update { it.copy(isCloudAccountActive = account != null) }
+                }
+            }
         }
 
         private fun observeThemeMode() {
