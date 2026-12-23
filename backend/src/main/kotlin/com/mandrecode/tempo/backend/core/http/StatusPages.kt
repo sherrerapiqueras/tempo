@@ -18,12 +18,16 @@ import io.ktor.server.response.respondText
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
+import java.sql.SQLException
+import java.util.Collections
+import java.util.IdentityHashMap
 
 private val logger = LoggerFactory.getLogger("com.mandrecode.tempo.backend.core.http.StatusPages")
 
 private const val GENERIC_INTERNAL_ERROR_DETAIL = "An unexpected internal error occurred."
 private const val GENERIC_BAD_REQUEST_DETAIL = "The request payload or parameters are malformed."
 private const val GENERIC_NOT_FOUND_DETAIL = "The requested resource was not found."
+private const val MAX_CAUSE_CHAIN_DEPTH = 10
 
 fun Application.installErrorHandling(json: Json) {
     install(StatusPages) {
@@ -80,13 +84,7 @@ private fun StatusPagesConfig.registerExceptionHandlers(json: Json) {
         if (cause is CancellationException) {
             throw cause
         }
-        logger.error(
-            "Unhandled exception on {} {} (correlationId={})",
-            call.request.httpMethod.value,
-            call.request.path(),
-            call.callId,
-            cause,
-        )
+        logUnhandledException(call, cause)
         call.respondProblem(
             json = json,
             status = HttpStatusCode.InternalServerError,
@@ -124,6 +122,62 @@ private fun StatusPagesConfig.registerStatusHandlers(json: Json) {
             detail = "HTTP method ${call.request.httpMethod.value} is not allowed for this endpoint.",
         )
     }
+}
+
+private fun logUnhandledException(
+    call: ApplicationCall,
+    cause: Throwable,
+) {
+    val sqlException = findSqlException(cause)
+    if (sqlException != null) {
+        // Never log raw SQLException messages/stack traces: PostgreSQL constraint detail messages
+        // can echo sensitive column values or keys such as provider_subject.
+        val causeChain = describeCauseChain(cause)
+        logger.error(
+            "Unhandled database exception on {} {} (correlationId={}, sqlState={}, errorCode={}, causeChain={})",
+            call.request.httpMethod.value,
+            call.request.path(),
+            call.callId,
+            sqlException.sqlState,
+            sqlException.errorCode,
+            causeChain,
+        )
+    } else {
+        logger.error(
+            "Unhandled exception on {} {} (correlationId={})",
+            call.request.httpMethod.value,
+            call.request.path(),
+            call.callId,
+            cause,
+        )
+    }
+}
+
+private fun findSqlException(root: Throwable): SQLException? {
+    val visited = Collections.newSetFromMap(IdentityHashMap<Throwable, Boolean>())
+    var current: Throwable? = root
+    var depth = 0
+    while (current != null && depth < MAX_CAUSE_CHAIN_DEPTH && visited.add(current)) {
+        if (current is SQLException) {
+            return current
+        }
+        current = current.cause
+        depth++
+    }
+    return null
+}
+
+private fun describeCauseChain(root: Throwable): String {
+    val visited = Collections.newSetFromMap(IdentityHashMap<Throwable, Boolean>())
+    val names = mutableListOf<String>()
+    var current: Throwable? = root
+    var depth = 0
+    while (current != null && depth < MAX_CAUSE_CHAIN_DEPTH && visited.add(current)) {
+        names += current::class.simpleName ?: "Unknown"
+        current = current.cause
+        depth++
+    }
+    return names.joinToString(" -> ")
 }
 
 private fun logMalformedRequest(

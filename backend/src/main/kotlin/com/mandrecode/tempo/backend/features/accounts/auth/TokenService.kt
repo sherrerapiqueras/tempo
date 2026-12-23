@@ -163,6 +163,7 @@ class TokenService(
     private fun extractAndValidateClaims(claims: JWTClaimsSet): AccessTokenClaims? {
         val expirationDate = claims.expirationTime
         val issuedAtDate = claims.issueTime
+        val notBefore = claims.notBeforeTime?.let { Instant.fromEpochMilliseconds(it.time) }
         val accountId = parseUuidOrNull(claims.subject)
         val deviceId = parseUuidOrNull(claims.getStringClaim(CLAIM_DEVICE_ID))
         val hasRequiredFields = expirationDate != null && issuedAtDate != null
@@ -173,6 +174,7 @@ class TokenService(
                 deviceId = deviceId,
                 issuedAt = Instant.fromEpochMilliseconds(issuedAtDate.time),
                 expiresAt = Instant.fromEpochMilliseconds(expirationDate.time),
+                notBefore = notBefore,
             )
         } else {
             null
@@ -185,10 +187,12 @@ class TokenService(
         deviceId: UUID,
         issuedAt: Instant,
         expiresAt: Instant,
+        notBefore: Instant?,
     ): AccessTokenClaims? {
         val now = clock()
-        val timeValid = now < expiresAt && issuedAt <= now + CLOCK_SKEW
-        return if (issuerClaim == issuer && timeValid) {
+        val timeRangeValid = expiresAt > issuedAt && now < expiresAt && issuedAt <= now + CLOCK_SKEW
+        val notBeforeValid = notBefore == null || notBefore <= now + CLOCK_SKEW
+        return if (issuerClaim == issuer && timeRangeValid && notBeforeValid) {
             AccessTokenClaims(
                 accountId = accountId,
                 deviceId = deviceId,

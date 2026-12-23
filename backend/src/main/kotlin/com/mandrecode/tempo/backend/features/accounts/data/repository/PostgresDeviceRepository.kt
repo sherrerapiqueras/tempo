@@ -144,7 +144,7 @@ class PostgresDeviceRepository(
     ): RefreshRotationResult {
         val previousExpiresAt = existing.previousRefreshTokenExpiresAt
         return if (previousExpiresAt != null && command.now < previousExpiresAt) {
-            rotateWithinGrace(command)
+            rotateWithinGrace(existing, command)
         } else {
             DevicesTable.deleteWhere {
                 (DevicesTable.accountId eq command.accountId) and (DevicesTable.id eq command.deviceId)
@@ -174,15 +174,22 @@ class PostgresDeviceRepository(
         return RefreshRotationResult.Rotated(updated)
     }
 
-    private fun rotateWithinGrace(command: RefreshRotationCommand): RefreshRotationResult {
-        // Keep the original previous_refresh_token_hash and expiry intact so retries cannot
-        // extend the replay grace window indefinitely.
+    private fun rotateWithinGrace(
+        existing: Device,
+        command: RefreshRotationCommand,
+    ): RefreshRotationResult {
+        // Move the superseded current token hash into previous_refresh_token_hash with an already-
+        // expired timestamp: benign mobile retries that never received R2 continue seamlessly with
+        // R3, whereas if an attacker replayed R1 after the client received R2, the client presenting
+        // R2 hits the expired previous hash, triggers replay detection, and revokes the device.
         DevicesTable.update(
             where = {
                 (DevicesTable.accountId eq command.accountId) and (DevicesTable.id eq command.deviceId)
             },
         ) { row ->
             row[refreshTokenHash] = command.newRefreshTokenHash
+            row[previousRefreshTokenHash] = existing.refreshTokenHash
+            row[previousRefreshTokenExpiresAt] = EXPIRED_GRACE_TIMESTAMP
             row[lastSeenAt] = command.now
             row[updatedAt] = command.now
         }
@@ -201,6 +208,10 @@ class PostgresDeviceRepository(
             .where { (DevicesTable.accountId eq accountId) and (DevicesTable.id eq deviceId) }
             .singleOrNull()
             ?.toDevice()
+
+    companion object {
+        internal val EXPIRED_GRACE_TIMESTAMP: Instant = Instant.fromEpochMilliseconds(0)
+    }
 }
 
 internal fun ResultRow.toDevice(): Device =
