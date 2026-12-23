@@ -188,7 +188,6 @@ class SettingsViewModelVacationModeTest {
                 mockk<BackupRepository>(relaxed = true),
                 mockk<BackupFileDataSource>(relaxed = true),
             ),
-            driveBackupDelegate(),
             SettingsFeatureFlagsDelegate(mockk<FeatureFlagOverrides>(relaxed = true)),
             vacationModeRepository,
             mockk<FocusSessionRepository>(relaxed = true) {
@@ -196,7 +195,7 @@ class SettingsViewModelVacationModeTest {
                 every { breakLengthMinutes } returns MutableStateFlow(5)
             },
             mockk<TodayWidgetRefresher>(relaxed = true),
-            FeatureFlags.of(FeatureFlag.DRIVE_BACKUP to true),
+            FeatureFlags.of(),
         )
     }
 

@@ -56,7 +56,6 @@ class SettingsViewModel
         private val missedReminderPreferences: MissedReminderPreferences,
         private val missedReminderScheduler: MissedReminderScheduler,
         private val backupDelegate: SettingsBackupDelegate,
-        private val driveBackupDelegate: SettingsDriveBackupDelegate,
         private val featureFlagsDelegate: SettingsFeatureFlagsDelegate,
         private val vacationModeRepository: VacationModeRepository,
         private val focusSessionRepository: FocusSessionRepository,
@@ -66,7 +65,6 @@ class SettingsViewModel
         private val _uiState =
             MutableStateFlow(
                 SettingsContract.UiState(
-                    isDriveBackupAvailable = featureFlags.isEnabled(FeatureFlag.DRIVE_BACKUP),
                     isCloudAccountAvailable = featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT),
                 ),
             )
@@ -89,8 +87,6 @@ class SettingsViewModel
             observeFocusPreferences()
             observePreferenceStores()
             featureFlagsDelegate.start { transform -> _uiState.update(transform) }
-            // Nothing of Drive runs where the build doesn't offer it: no status refresh, no scheduling.
-            if (featureFlags.isEnabled(FeatureFlag.DRIVE_BACKUP)) driveBackupDelegate.start(backupHost)
         }
 
         private fun observeThemeMode() {
@@ -142,10 +138,6 @@ class SettingsViewModel
                 is SettingsContract.UiEvent.BackupDialogDismissed,
                 -> {
                     backupDelegate.onEvent(event, backupHost)
-                }
-
-                is SettingsContract.UiEvent.DriveBackup -> {
-                    driveBackupDelegate.onEvent(event, backupHost)
                 }
 
                 is SettingsContract.UiEvent.VersionTapped,

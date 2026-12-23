@@ -162,10 +162,6 @@ class CloudAccountViewModel
                     _uiState.update { it.copy(errorMessageRes = null) }
                 }
 
-                CloudAccountContract.UiEvent.OpenDriveRestoreClicked -> {
-                    _uiEffect.trySend(CloudAccountContract.UiEffect.NavigateToDriveBackup)
-                }
-
                 CloudAccountContract.UiEvent.ExportCloudDataClicked,
                 is CloudAccountContract.UiEvent.ExportDestinationPicked,
                 CloudAccountContract.UiEvent.ExportCancelled,

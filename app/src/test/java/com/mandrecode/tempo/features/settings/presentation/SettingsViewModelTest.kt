@@ -682,17 +682,6 @@ class SettingsViewModelTest {
         }
 
     @Test
-    fun `drive backup off in this build hides it and never starts it`() =
-        runTest {
-            val delegate = mockk<SettingsDriveBackupDelegate>(relaxed = true)
-            val viewModel = createViewModel(driveBackupDelegate = delegate, driveBackupEnabled = false)
-            advanceUntilIdle()
-
-            assertThat(viewModel.uiState.value.isDriveBackupAvailable).isFalse()
-            verify(exactly = 0) { delegate.start(any()) }
-        }
-
-    @Test
     fun `cloud account availability reflects feature flag`() =
         runTest {
             val disabledVm = createViewModel(cloudAccountEnabled = false)
@@ -726,8 +715,6 @@ class SettingsViewModelTest {
         }
 
     private fun createViewModel(
-        driveBackupDelegate: SettingsDriveBackupDelegate = driveBackupDelegate(),
-        driveBackupEnabled: Boolean = true,
         cloudAccountEnabled: Boolean = false,
         featureFlagOverrides: FeatureFlagOverrides = mockk(relaxed = true),
     ): SettingsViewModel =
@@ -739,13 +726,11 @@ class SettingsViewModelTest {
             missedReminderPreferences,
             missedReminderScheduler,
             SettingsBackupDelegate(exportBackup, importBackup, backupRepository, backupFileDataSource),
-            driveBackupDelegate,
             SettingsFeatureFlagsDelegate(featureFlagOverrides),
             vacationModeRepository,
             focusSessionRepository,
             todayWidgetRefresher,
             FeatureFlags.of(
-                FeatureFlag.DRIVE_BACKUP to driveBackupEnabled,
                 FeatureFlag.CLOUD_ACCOUNT to cloudAccountEnabled,
             ),
         )

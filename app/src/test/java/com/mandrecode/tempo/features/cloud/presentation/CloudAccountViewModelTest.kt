@@ -143,12 +143,11 @@ class CloudAccountViewModelTest {
         }
 
     @Test
-    fun givenProtectionAndRestoreStateChanges_whenObserved_thenUpdatesUiStateAndNavigatesToDriveBackup() =
+    fun givenProtectionAndRestoreStateChanges_whenObserved_thenUpdatesUiState() =
         runTest {
             val restored =
                 CloudRestoreState.RestoredWithoutLocalData(
                     account = sampleAccount,
-                    driveBackupAvailable = true,
                 )
             val viewModel = createViewModel()
             advanceUntilIdle()
@@ -160,13 +159,6 @@ class CloudAccountViewModelTest {
             assertThat(viewModel.uiState.value.transferProtectionStatus)
                 .isEqualTo(TransferProtectionStatus.LOCAL_ONLY_NO_DEVICE_LOCK)
             assertThat(viewModel.uiState.value.restoreState).isEqualTo(restored)
-
-            viewModel.uiEffect.test {
-                viewModel.onEvent(CloudAccountContract.UiEvent.OpenDriveRestoreClicked)
-                advanceUntilIdle()
-
-                assertThat(awaitItem()).isEqualTo(CloudAccountContract.UiEffect.NavigateToDriveBackup)
-            }
         }
 
     @Test

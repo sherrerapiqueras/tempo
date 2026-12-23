@@ -115,9 +115,6 @@ fun TempoNavHost(
     modifier: Modifier = Modifier,
     routinesNavigationTrigger: Long = 0L,
     tasksNavigationTrigger: Long = 0L,
-    settingsNavigationTrigger: Long = 0L,
-    driveBackupPageRequested: Boolean = false,
-    onDriveBackupPageOpen: () -> Unit = {},
     pendingNotificationAction: PendingNotificationAction? = null,
     onConsumePendingNotificationAction: () -> Unit = {},
     startDestination: NavKey = RoutinesRoute,
@@ -132,7 +129,6 @@ fun TempoNavHost(
         navigator = navigator,
         routinesNavigationTrigger = routinesNavigationTrigger,
         tasksNavigationTrigger = tasksNavigationTrigger,
-        settingsNavigationTrigger = settingsNavigationTrigger,
         onRouteChange = onRouteChange,
     )
 
@@ -150,8 +146,6 @@ fun TempoNavHost(
     GlassChromeLayers(
         entries = activeEntries,
         navigator = navigator,
-        driveBackupPageRequested = driveBackupPageRequested,
-        onDriveBackupPageOpen = onDriveBackupPageOpen,
         modifier = modifier,
     ) {
         PersistentFloatingBar(
@@ -179,8 +173,6 @@ fun TempoNavHost(
 private fun GlassChromeLayers(
     entries: List<NavEntry<NavKey>>,
     navigator: TempoNavigator,
-    driveBackupPageRequested: Boolean,
-    onDriveBackupPageOpen: () -> Unit,
     modifier: Modifier = Modifier,
     chrome: @Composable () -> Unit,
 ) {
@@ -199,8 +191,6 @@ private fun GlassChromeLayers(
 
                 SlideOverlays(
                     navigator = navigator,
-                    driveBackupPageRequested = driveBackupPageRequested,
-                    onDriveBackupPageOpen = onDriveBackupPageOpen,
                 )
             }
         }
@@ -251,11 +241,7 @@ private fun BoxScope.HorizontalInsetMarginStrips() {
  * so it needs no overlay of its own — only the route to decide when it is showing.
  */
 @Composable
-private fun BoxScope.SlideOverlays(
-    navigator: TempoNavigator,
-    driveBackupPageRequested: Boolean,
-    onDriveBackupPageOpen: () -> Unit,
-) {
+private fun BoxScope.SlideOverlays(navigator: TempoNavigator) {
     // Computed here rather than passed in: two sibling overlays sharing one caller-supplied
     // modifier trips the "modifiers are used once, by the root layout" rule.
     val insetPadding =
@@ -268,8 +254,6 @@ private fun BoxScope.SlideOverlays(
     ) {
         SettingsDestination(
             navigator = navigator,
-            openDriveBackupPage = driveBackupPageRequested,
-            onDriveBackupPageOpen = onDriveBackupPageOpen,
         )
     }
 
@@ -390,7 +374,6 @@ private fun NotificationNavigationEffects(
     navigator: TempoNavigator,
     routinesNavigationTrigger: Long,
     tasksNavigationTrigger: Long,
-    settingsNavigationTrigger: Long,
     onRouteChange: (String) -> Unit,
 ) {
     val currentOnRouteChange by rememberUpdatedState(onRouteChange)
@@ -406,12 +389,6 @@ private fun NotificationNavigationEffects(
         if (tasksNavigationTrigger > 0) {
             navigator.navigateToTopLevel(TasksRoute)
             currentOnRouteChange(TempoTab.TASKS.preferenceValue)
-        }
-    }
-
-    LaunchedEffect(settingsNavigationTrigger) {
-        if (settingsNavigationTrigger > 0 && navigator.currentRoute != SettingsRoute) {
-            navigator.navigate(SettingsRoute)
         }
     }
 }

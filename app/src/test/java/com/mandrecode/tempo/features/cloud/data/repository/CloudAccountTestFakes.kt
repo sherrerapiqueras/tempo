@@ -5,11 +5,12 @@ import android.content.SharedPreferences.OnSharedPreferenceChangeListener
 import com.mandrecode.tempo.core.domain.model.FeatureFlag
 import com.mandrecode.tempo.core.domain.model.FeatureFlags
 import com.mandrecode.tempo.features.backup.domain.repository.BackupRepository
-import com.mandrecode.tempo.features.backup.domain.usecase.FakeCloudSecretTransferStore
 import com.mandrecode.tempo.features.backup.domain.usecase.HasLocalDataUseCase
 import com.mandrecode.tempo.features.cloud.data.remote.CloudAccountApiClient
 import com.mandrecode.tempo.features.cloud.domain.model.CloudCredential
+import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudCredentialStore
+import com.mandrecode.tempo.features.cloud.domain.repository.CloudSecretTransferStore
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -179,12 +180,55 @@ internal fun testCloudApiClient(engine: MockEngine): CloudAccountApiClient =
         baseUrl = "https://api.tempo.test",
     )
 
+internal class FakeCloudSecretTransferStore(
+    var status: TransferProtectionStatus = TransferProtectionStatus.E2EE_CLOUD_AVAILABLE,
+    var storedCredential: CloudCredential? = null,
+    var deleteCredentialResult: Boolean = true,
+) : CloudSecretTransferStore {
+    var checkCalls = 0
+    var readCredentialCalls = 0
+    var saveCredentialCalls = 0
+    var deleteCredentialCalls = 0
+    var failDeleteCredentialWith: Exception? = null
+    var onReadCredential: (suspend () -> Unit)? = null
+    var onSaveCredential: (suspend (CloudCredential) -> Unit)? = null
+
+    override suspend fun checkProtectionStatus(): TransferProtectionStatus {
+        checkCalls++
+        return status
+    }
+
+    override suspend fun saveCloudCredential(credential: CloudCredential): TransferProtectionStatus {
+        saveCredentialCalls++
+        onSaveCredential?.invoke(credential)
+        if (status == TransferProtectionStatus.E2EE_CLOUD_AVAILABLE) {
+            storedCredential = credential
+        }
+        return status
+    }
+
+    override suspend fun readCloudCredential(): CloudCredential? {
+        readCredentialCalls++
+        onReadCredential?.invoke()
+        return if (status == TransferProtectionStatus.UNAVAILABLE) null else storedCredential
+    }
+
+    override suspend fun deleteCloudCredential(): Boolean {
+        deleteCredentialCalls++
+        failDeleteCredentialWith?.let { throw it }
+        if (deleteCredentialResult) {
+            storedCredential = null
+        }
+        return deleteCredentialResult
+    }
+}
+
 internal fun testCloudAccountRepository(
     engine: MockEngine,
     store: FakeCredentialStore = FakeCredentialStore(),
     transferStore: FakeCloudSecretTransferStore = FakeCloudSecretTransferStore(),
     backupRepository: BackupRepository = testBackupRepo(hasData = false),
-    flags: FeatureFlags = FeatureFlags.of(FeatureFlag.CLOUD_ACCOUNT to true, FeatureFlag.DRIVE_BACKUP to true),
+    flags: FeatureFlags = FeatureFlags.of(FeatureFlag.CLOUD_ACCOUNT to true),
     prefs: SharedPreferences = InMemorySharedPreferences(),
 ): CloudAccountRepositoryImpl =
     CloudAccountRepositoryImpl(

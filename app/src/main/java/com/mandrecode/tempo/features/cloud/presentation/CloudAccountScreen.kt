@@ -7,7 +7,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -23,12 +22,10 @@ import com.mandrecode.tempo.infrastructure.cloud.CredentialManagerGoogleSignInGa
 @Composable
 fun CloudAccountScreen(
     modifier: Modifier = Modifier,
-    onOpenDriveBackup: () -> Unit = {},
     viewModel: CloudAccountViewModel = viewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val currentOnOpenDriveBackup by rememberUpdatedState(onOpenDriveBackup)
     val googleSignInGateway: IdentitySignInGateway =
         remember(context) {
             CredentialManagerGoogleSignInGateway(
@@ -55,7 +52,6 @@ fun CloudAccountScreen(
                 googleSignInGateway = googleSignInGateway,
                 onEvent = viewModel::onEvent,
                 onLaunchExportPicker = exportLauncher::launch,
-                onOpenDriveBackup = currentOnOpenDriveBackup,
             )
         }
     }
@@ -74,7 +70,6 @@ private suspend fun handleCloudAccountEffect(
     googleSignInGateway: IdentitySignInGateway,
     onEvent: (CloudAccountContract.UiEvent) -> Unit,
     onLaunchExportPicker: (String) -> Unit,
-    onOpenDriveBackup: () -> Unit,
 ) {
     when (effect) {
         is CloudAccountContract.UiEffect.ShowMessage -> {
@@ -105,10 +100,6 @@ private suspend fun handleCloudAccountEffect(
 
         is CloudAccountContract.UiEffect.LaunchCloudExportPicker -> {
             onLaunchExportPicker(effect.suggestedFileName)
-        }
-
-        CloudAccountContract.UiEffect.NavigateToDriveBackup -> {
-            onOpenDriveBackup()
         }
     }
 }

@@ -1,5 +1,9 @@
 # Google Drive Backup — Cloud Setup
 
+> **RETIRED (#637):** Scheduled Google Drive backup and restore were retired in favor of OS-delegated
+> backup/transfer and manual encrypted `.tempo` export/import (see [`../ROADMAP.md`](../ROADMAP.md)).
+> This document is kept for historical context only.
+
 Drive backup (#306) and restore (#307) call the Drive API with an access token from Play services'
 `AuthorizationClient`. Google issues that token only to an app registered in a Google Cloud
 project, identified by its **package name and signing certificate**. No client ID or secret goes

@@ -12,8 +12,8 @@
     <exclude domain="database" path="tempo_database-wal"/>
     <exclude domain="database" path="tempo_database-shm"/>
     <exclude domain="sharedpref" path="tempo_secure_prefs.xml"/>
-    <!-- Drive backup (#305/#306): the passphrase blob is useless without its Keystore key, and
-         "backup on" without that passphrase would only fail on the new device. -->
+    <!-- Legacy retired Drive backup residue (#305/#306, retired in #637): keep excluded so stale
+         files from earlier installs never transfer. -->
     <exclude domain="sharedpref" path="tempo_backup_secret_prefs.xml"/>
     <exclude domain="sharedpref" path="drive_backup_prefs.xml"/>
     <!-- Cloud account (#290): Keystore-wrapped tokens are hardware-bound and must never transfer. -->

@@ -16,7 +16,7 @@ class SettingsFeatureFlagsDelegateTest {
 
         assertThat(state.isFeatureFlagsMenuVisible).isFalse()
         assertThat(state.featureFlags).hasSize(FeatureFlag.entries.size)
-        assertThat(state.featureFlags.first().flag).isEqualTo(FeatureFlag.DRIVE_BACKUP)
+        assertThat(state.featureFlags.first().flag).isEqualTo(FeatureFlag.CLOUD_ACCOUNT)
     }
 
     @Test
@@ -82,8 +82,8 @@ class SettingsFeatureFlagsDelegateTest {
 
         listOf(
             SettingsContract.UiEvent.VersionTapped,
-            SettingsContract.UiEvent.FeatureFlagToggled(FeatureFlag.DRIVE_BACKUP, false),
-            SettingsContract.UiEvent.FeatureFlagReset(FeatureFlag.DRIVE_BACKUP),
+            SettingsContract.UiEvent.FeatureFlagToggled(FeatureFlag.CLOUD_ACCOUNT, false),
+            SettingsContract.UiEvent.FeatureFlagReset(FeatureFlag.CLOUD_ACCOUNT),
             SettingsContract.UiEvent.ResetAllFeatureFlagsClicked,
             SettingsContract.UiEvent.HideFeatureFlagsMenuClicked,
             SettingsContract.UiEvent.RestartAppClicked,
@@ -94,7 +94,7 @@ class SettingsFeatureFlagsDelegateTest {
         assertThat(state.isFeatureFlagsMenuVisible).isFalse()
         assertThat(state.featureFlags).isEmpty()
         assertThat(effects).isEmpty()
-        assertThat(overrides.override(FeatureFlag.DRIVE_BACKUP)).isNull()
+        assertThat(overrides.override(FeatureFlag.CLOUD_ACCOUNT)).isNull()
     }
 
     @Test
@@ -103,36 +103,33 @@ class SettingsFeatureFlagsDelegateTest {
             FakeFeatureFlagOverrides(
                 overridesAllowed = true,
                 unlocked = true,
-                buildValues = mapOf(FeatureFlag.DRIVE_BACKUP to true, FeatureFlag.CLOUD_ACCOUNT to false),
+                buildValues = mapOf(FeatureFlag.CLOUD_ACCOUNT to false),
             )
         val delegate = SettingsFeatureFlagsDelegate(overrides)
         var state = SettingsContract.UiState()
         delegate.start { state = it(state) }
 
         delegate.onEvent(
-            SettingsContract.UiEvent.FeatureFlagToggled(FeatureFlag.DRIVE_BACKUP, false),
+            SettingsContract.UiEvent.FeatureFlagToggled(FeatureFlag.CLOUD_ACCOUNT, true),
             { state = it(state) },
             {},
         )
+        assertThat(overrides.override(FeatureFlag.CLOUD_ACCOUNT)).isTrue()
+        assertThat(state.featureFlags.first { it.flag == FeatureFlag.CLOUD_ACCOUNT }.effectiveValue).isTrue()
+
+        delegate.onEvent(
+            SettingsContract.UiEvent.FeatureFlagReset(FeatureFlag.CLOUD_ACCOUNT),
+            { state = it(state) },
+            {},
+        )
+        assertThat(overrides.override(FeatureFlag.CLOUD_ACCOUNT)).isNull()
+        assertThat(state.featureFlags.first { it.flag == FeatureFlag.CLOUD_ACCOUNT }.effectiveValue).isFalse()
+
         delegate.onEvent(
             SettingsContract.UiEvent.FeatureFlagToggled(FeatureFlag.CLOUD_ACCOUNT, true),
             { state = it(state) },
             {},
         )
-        assertThat(overrides.override(FeatureFlag.DRIVE_BACKUP)).isFalse()
-        assertThat(overrides.override(FeatureFlag.CLOUD_ACCOUNT)).isTrue()
-        assertThat(state.featureFlags.first { it.flag == FeatureFlag.DRIVE_BACKUP }.effectiveValue).isFalse()
-        assertThat(state.featureFlags.first { it.flag == FeatureFlag.CLOUD_ACCOUNT }.effectiveValue).isTrue()
-
-        delegate.onEvent(
-            SettingsContract.UiEvent.FeatureFlagReset(FeatureFlag.DRIVE_BACKUP),
-            { state = it(state) },
-            {},
-        )
-        assertThat(overrides.override(FeatureFlag.DRIVE_BACKUP)).isNull()
-        assertThat(overrides.override(FeatureFlag.CLOUD_ACCOUNT)).isTrue()
-        assertThat(state.featureFlags.first { it.flag == FeatureFlag.DRIVE_BACKUP }.effectiveValue).isTrue()
-
         delegate.onEvent(SettingsContract.UiEvent.ResetAllFeatureFlagsClicked, { state = it(state) }, {})
         assertThat(overrides.override(FeatureFlag.CLOUD_ACCOUNT)).isNull()
         assertThat(overrides.isMenuUnlocked()).isTrue()

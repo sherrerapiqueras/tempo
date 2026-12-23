@@ -54,7 +54,7 @@ private data class StoredCloudCredentialEnvelope(
 
 /**
  * Hardware-bound [CloudCredentialStore] encrypted with AES-256-GCM under alternating Android
- * Keystore aliases (#290, #292), mirroring [com.mandrecode.tempo.infrastructure.backup.drive.KeystoreBackupPassphraseStore].
+ * Keystore aliases (#290, #292).
  *
  * [PREFS_FILE] is excluded from Auto Backup and device-to-device transfer in both
  * `backup_rules.xml` and `data_extraction_rules.xml`.

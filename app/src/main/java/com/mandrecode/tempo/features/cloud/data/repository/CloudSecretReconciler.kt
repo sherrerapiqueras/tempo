@@ -2,8 +2,6 @@ package com.mandrecode.tempo.features.cloud.data.repository
 
 import android.content.SharedPreferences
 import androidx.core.content.edit
-import com.mandrecode.tempo.core.domain.model.FeatureFlag
-import com.mandrecode.tempo.core.domain.model.FeatureFlags
 import com.mandrecode.tempo.features.backup.domain.usecase.HasLocalDataUseCase
 import com.mandrecode.tempo.features.cloud.domain.model.CloudAccount
 import com.mandrecode.tempo.features.cloud.domain.model.CloudCredential
@@ -54,7 +52,6 @@ internal class CloudSecretReconciler(
     private val credentialStore: CloudCredentialStore,
     private val secretTransferStore: CloudSecretTransferStore,
     private val hasLocalData: HasLocalDataUseCase,
-    private val featureFlags: FeatureFlags,
     private val refreshMutex: Mutex,
     private val credentialGeneration: AtomicLong,
     private val pendingDeleteFlag: PendingBlockStoreDeleteFlag,
@@ -275,7 +272,6 @@ internal class CloudSecretReconciler(
                 } else {
                     CloudRestoreState.RestoredWithoutLocalData(
                         account = decision.account,
-                        driveBackupAvailable = featureFlags.isEnabled(FeatureFlag.DRIVE_BACKUP),
                     )
                 }
             onRestoreStateChanged(state)

@@ -2,7 +2,6 @@ package com.mandrecode.tempo.features.cloud.data.repository
 
 import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.features.backup.domain.repository.BackupRepository
-import com.mandrecode.tempo.features.backup.domain.usecase.FakeCloudSecretTransferStore
 import com.mandrecode.tempo.features.cloud.domain.model.CloudCredential
 import com.mandrecode.tempo.features.cloud.domain.model.CloudError
 import com.mandrecode.tempo.features.cloud.domain.model.CloudRestoreState

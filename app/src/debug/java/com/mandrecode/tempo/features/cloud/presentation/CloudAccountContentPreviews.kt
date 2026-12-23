@@ -53,7 +53,6 @@ private class CloudAccountUiStateProvider : PreviewParameterProvider<CloudAccoun
                 restoreState =
                     CloudRestoreState.RestoredWithoutLocalData(
                         account = sampleAccount,
-                        driveBackupAvailable = true,
                     ),
             ),
             CloudAccountContract.UiState(

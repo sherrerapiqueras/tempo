@@ -4,7 +4,6 @@ import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.core.domain.model.FeatureFlag
 import com.mandrecode.tempo.core.domain.model.FeatureFlags
 import com.mandrecode.tempo.features.backup.domain.repository.BackupRepository
-import com.mandrecode.tempo.features.backup.domain.usecase.FakeCloudSecretTransferStore
 import com.mandrecode.tempo.features.backup.domain.usecase.HasLocalDataUseCase
 import com.mandrecode.tempo.features.cloud.data.remote.CloudAccountApiClient
 import com.mandrecode.tempo.features.cloud.domain.model.CloudCredential
@@ -31,7 +30,7 @@ import kotlin.time.Instant
 
 class CloudAccountLifecycleRepositoryTest {
     private val jsonHeaders = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
-    private val enabledFlags = FeatureFlags.of(FeatureFlag.CLOUD_ACCOUNT to true, FeatureFlag.DRIVE_BACKUP to true)
+    private val enabledFlags = FeatureFlags.of(FeatureFlag.CLOUD_ACCOUNT to true)
     private val initialCredential =
         CloudCredential(
             accountId = "acc-1",
@@ -173,15 +172,11 @@ class CloudAccountLifecycleRepositoryTest {
         }
 
     @Test
-    fun givenDeleteReturns204_whenDeletingAccount_thenClearsCloudCredentialsAndLeavesDrivePassphraseUntouched() =
+    fun givenDeleteReturns204_whenDeletingAccount_thenClearsCloudCredentialsAndLeavesLocalDataUntouched() =
         runTest {
             val engine = MockEngine { respond("", HttpStatusCode.NoContent) }
             val store = FakeStore(stored = initialCredential, storedLabel = "Sergio")
-            val transferStore =
-                FakeCloudSecretTransferStore(
-                    storedCredential = initialCredential,
-                    storedPassphrase = "my-drive-passphrase",
-                )
+            val transferStore = FakeCloudSecretTransferStore(storedCredential = initialCredential)
             val backupRepository = backupRepo(hasData = true)
             val repository = createRepository(engine, store, transferStore, backupRepository)
 
@@ -193,8 +188,6 @@ class CloudAccountLifecycleRepositoryTest {
             assertThat(store.clearCalls).isEqualTo(1)
             assertThat(transferStore.storedCredential).isNull()
             assertThat(transferStore.deleteCredentialCalls).isEqualTo(1)
-            assertThat(transferStore.storedPassphrase).isEqualTo("my-drive-passphrase")
-            assertThat(transferStore.deletePassphraseCalls).isEqualTo(0)
             assertThat(repository.currentAccount.value).isNull()
             assertThat(repository.restoreState.value).isEqualTo(CloudRestoreState.LocalOnly)
             coVerify(exactly = 0) { backupRepository.hasUserData() }
@@ -219,11 +212,7 @@ class CloudAccountLifecycleRepositoryTest {
             failureCases.forEach { (status, body, expected) ->
                 val engine = MockEngine { respond(body, status, jsonHeaders) }
                 val store = FakeStore(stored = initialCredential)
-                val transferStore =
-                    FakeCloudSecretTransferStore(
-                        storedCredential = initialCredential,
-                        storedPassphrase = "my-drive-passphrase",
-                    )
+                val transferStore = FakeCloudSecretTransferStore(storedCredential = initialCredential)
                 val repository = createRepository(engine, store, transferStore)
 
                 val result = repository.deleteAccount()
@@ -233,7 +222,6 @@ class CloudAccountLifecycleRepositoryTest {
                 assertThat(store.clearCalls).isEqualTo(0)
                 assertThat(transferStore.storedCredential).isEqualTo(initialCredential)
                 assertThat(transferStore.deleteCredentialCalls).isEqualTo(0)
-                assertThat(transferStore.storedPassphrase).isEqualTo("my-drive-passphrase")
                 assertThat(repository.currentAccount.value).isEqualTo(initialCredential.toAccount())
             }
         }
@@ -250,11 +238,7 @@ class CloudAccountLifecycleRepositoryTest {
                     )
                 }
             val store = FakeStore(stored = initialCredential)
-            val transferStore =
-                FakeCloudSecretTransferStore(
-                    storedCredential = initialCredential,
-                    storedPassphrase = "my-drive-passphrase",
-                )
+            val transferStore = FakeCloudSecretTransferStore(storedCredential = initialCredential)
             val repository = createRepository(engine, store, transferStore)
 
             val result = repository.deleteAccount()
@@ -262,8 +246,6 @@ class CloudAccountLifecycleRepositoryTest {
             assertThat(result).isEqualTo(CloudResult.Failure(CloudError.SessionRevoked))
             assertThat(store.stored).isNull()
             assertThat(transferStore.storedCredential).isNull()
-            assertThat(transferStore.storedPassphrase).isEqualTo("my-drive-passphrase")
-            assertThat(transferStore.deletePassphraseCalls).isEqualTo(0)
             assertThat(repository.currentAccount.value).isNull()
             assertThat(repository.restoreState.value).isEqualTo(CloudRestoreState.LocalOnly)
         }

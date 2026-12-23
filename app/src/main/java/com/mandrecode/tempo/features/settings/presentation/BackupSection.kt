@@ -38,15 +38,11 @@ import com.mandrecode.tempo.features.cloud.presentation.cloudAccountEntry
 internal fun BackupSection(
     uiState: SettingsContract.UiState,
     onEvent: (SettingsContract.UiEvent) -> Unit,
-    onOpenDriveBackup: () -> Unit = {},
     onOpenCloudAccount: () -> Unit = {},
 ) {
     SettingsSection(title = stringResource(R.string.settings_backup)) {
         if (uiState.isCloudAccountAvailable) {
             cloudAccountEntry(onOpenCloudAccount = onOpenCloudAccount)
-        }
-        if (uiState.isDriveBackupAvailable) {
-            driveBackupEntry(drive = uiState.driveBackup, onEvent = onEvent, onOpen = onOpenDriveBackup)
         }
         item {
             SettingsItem(

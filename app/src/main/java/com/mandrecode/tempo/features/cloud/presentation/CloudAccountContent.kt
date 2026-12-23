@@ -102,10 +102,7 @@ fun CloudAccountContent(
 
         val restoreState = uiState.restoreState
         if (restoreState is CloudRestoreState.RestoredWithoutLocalData) {
-            CloudRestoredWithoutLocalDataCard(
-                driveBackupAvailable = restoreState.driveBackupAvailable,
-                onOpenDriveRestore = { onEvent(CloudAccountContract.UiEvent.OpenDriveRestoreClicked) },
-            )
+            CloudRestoredWithoutLocalDataCard()
         }
 
         val account = uiState.account
@@ -405,7 +402,7 @@ private fun formatLastSeen(instant: Instant): String {
     val millis = instant.toEpochMilliseconds()
     val now = System.currentTimeMillis()
     return if (now - millis < DateUtils.MINUTE_IN_MILLIS) {
-        stringResource(R.string.drive_backup_just_now)
+        stringResource(R.string.cloud_account_just_now)
     } else {
         DateUtils.getRelativeTimeSpanString(millis, now, DateUtils.MINUTE_IN_MILLIS).toString()
     }

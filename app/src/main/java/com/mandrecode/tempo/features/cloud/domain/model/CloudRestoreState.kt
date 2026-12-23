@@ -19,12 +19,10 @@ sealed interface CloudRestoreState {
     /**
      * Hydrated after a device transfer or reinstall onto an empty database.
      *
-     * No local database sync pointers are assumed to exist. [driveBackupAvailable] reflects
-     * `FeatureFlag.DRIVE_BACKUP` so the UI can offer Drive restore; Phase 4 shared-list sync can
-     * hook into this state directly without guessing about local DB state.
+     * No local database sync pointers are assumed to exist; Phase 4 shared-list sync can hook into
+     * this state directly without guessing about local DB state.
      */
     data class RestoredWithoutLocalData(
         val account: CloudAccount,
-        val driveBackupAvailable: Boolean,
     ) : CloudRestoreState
 }
