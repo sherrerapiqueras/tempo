@@ -12,6 +12,8 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -79,12 +81,13 @@ class BlockStoreCloudSecretTransferStore internal constructor(
         }
     }
 
-    override suspend fun deleteCloudCredential() {
-        deleteSafely(CloudSecretTransferStore.CLOUD_ACCOUNT_CREDENTIAL_KEY)
-    }
+    override suspend fun deleteCloudCredential(): Boolean =
+        deleteSafely(
+            key = CloudSecretTransferStore.CLOUD_ACCOUNT_CREDENTIAL_KEY,
+        )
 
     override suspend fun saveDriveBackupPassphrase(passphrase: CharArray): TransferProtectionStatus {
-        if (passphrase.isEmpty()) return checkProtectionStatus()
+        if (passphrase.isEmpty()) return TransferProtectionStatus.UNAVAILABLE
         val plain = encodeChars(passphrase)
         return try {
             storeWithStrictE2ee(
@@ -100,6 +103,8 @@ class BlockStoreCloudSecretTransferStore internal constructor(
         val bytes = retrieveSafely(CloudSecretTransferStore.DRIVE_BACKUP_PASSPHRASE_KEY) ?: return null
         return try {
             decodeChars(bytes).takeIf { it.isNotEmpty() }
+        } catch (_: CharacterCodingException) {
+            null
         } finally {
             bytes.fill(0)
         }
@@ -152,17 +157,18 @@ class BlockStoreCloudSecretTransferStore internal constructor(
             null
         }
 
-    private suspend fun deleteSafely(key: String) {
+    private suspend fun deleteSafely(key: String): Boolean =
         try {
             gateway.deleteBytes(key)
+            true
         } catch (e: CancellationException) {
             throw e
         } catch (
             @Suppress("TooGenericExceptionCaught") _: Exception,
         ) {
             // Best-effort cleanup: missing Play Services must not break local sign-out or disable.
+            false
         }
-    }
 
     companion object {
         /** Google Play Services Block Store limit per stored key (4 KB). */
@@ -176,6 +182,17 @@ private fun encodeChars(chars: CharArray): ByteArray {
 }
 
 private fun decodeChars(bytes: ByteArray): CharArray {
-    val buffer = Charsets.UTF_8.decode(ByteBuffer.wrap(bytes))
-    return CharArray(buffer.remaining()).also { buffer.get(it) }.also { buffer.array().fill('\u0000') }
+    val decoder =
+        Charsets.UTF_8
+            .newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+    val buffer = decoder.decode(ByteBuffer.wrap(bytes))
+    return CharArray(buffer.remaining())
+        .also { buffer.get(it) }
+        .also {
+            if (buffer.hasArray()) {
+                buffer.array().fill('\u0000')
+            }
+        }
 }

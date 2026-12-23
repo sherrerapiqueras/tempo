@@ -258,7 +258,14 @@ class SettingsDriveBackupDelegateTest {
                     enable = EnableDriveBackupUseCase(failingStore, preferences, scheduler, secretTransfer),
                     changePassphrase =
                         ChangeBackupPassphraseUseCase(failingStore, preferences, scheduler, secretTransfer),
-                    disable = DisableDriveBackupUseCase(failingStore, preferences, scheduler, secretTransfer),
+                    disable =
+                        DisableDriveBackupUseCase(
+                            failingStore,
+                            preferences,
+                            scheduler,
+                            secretTransfer,
+                            FeatureFlags.of(FeatureFlag.CLOUD_ACCOUNT to true),
+                        ),
                     updateSchedule = UpdateDriveBackupScheduleUseCase(preferences, scheduler),
                     backUpNow = RunDriveBackupNowUseCase(preferences, scheduler),
                     restoreFlow = driveRestoreFlow(preferences = preferences, scheduler = scheduler),
@@ -377,7 +384,14 @@ internal fun driveBackupDelegate(
     preferences = preferences,
     enable = EnableDriveBackupUseCase(store, preferences, scheduler, secretTransferStore),
     changePassphrase = ChangeBackupPassphraseUseCase(store, preferences, scheduler, secretTransferStore),
-    disable = DisableDriveBackupUseCase(store, preferences, scheduler, secretTransferStore),
+    disable =
+        DisableDriveBackupUseCase(
+            store,
+            preferences,
+            scheduler,
+            secretTransferStore,
+            FeatureFlags.of(FeatureFlag.CLOUD_ACCOUNT to cloudAccountEnabled),
+        ),
     updateSchedule = UpdateDriveBackupScheduleUseCase(preferences, scheduler),
     backUpNow = RunDriveBackupNowUseCase(preferences, scheduler),
     restoreFlow = driveRestoreFlow(store = store, preferences = preferences, scheduler = scheduler),

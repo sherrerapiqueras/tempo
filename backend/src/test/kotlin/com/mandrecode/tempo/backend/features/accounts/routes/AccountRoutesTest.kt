@@ -103,6 +103,11 @@ class AccountRoutesTest {
             deviceId: UUID,
         ): Device? = devices[deviceId]?.takeIf { it.accountId == accountId }
 
+        override fun findById(
+            scope: AccountTransactionScope,
+            deviceId: UUID,
+        ): Device? = devices[deviceId]?.takeIf { it.accountId == scope.accountId }
+
         override suspend fun listForAccount(accountId: UUID): List<Device> =
             devices.values.filter { it.accountId == accountId }.sortedBy { it.createdAt }
 
@@ -111,11 +116,34 @@ class AccountRoutesTest {
             deviceId: UUID,
             refreshTokenHash: String,
             lastSeenAt: Instant,
+            clearPreviousToken: Boolean,
         ): Device? {
             val current = findById(accountId, deviceId) ?: return null
             return current
                 .copy(
                     refreshTokenHash = refreshTokenHash,
+                    previousRefreshTokenHash = if (clearPreviousToken) null else current.previousRefreshTokenHash,
+                    previousRefreshTokenExpiresAt =
+                        if (clearPreviousToken) null else current.previousRefreshTokenExpiresAt,
+                    lastSeenAt = lastSeenAt,
+                    updatedAt = lastSeenAt,
+                ).also { devices[deviceId] = it }
+        }
+
+        override fun updateRefreshTokenAndLastSeen(
+            scope: AccountTransactionScope,
+            deviceId: UUID,
+            refreshTokenHash: String,
+            lastSeenAt: Instant,
+            clearPreviousToken: Boolean,
+        ): Device? {
+            val current = findById(scope, deviceId) ?: return null
+            return current
+                .copy(
+                    refreshTokenHash = refreshTokenHash,
+                    previousRefreshTokenHash = if (clearPreviousToken) null else current.previousRefreshTokenHash,
+                    previousRefreshTokenExpiresAt =
+                        if (clearPreviousToken) null else current.previousRefreshTokenExpiresAt,
                     lastSeenAt = lastSeenAt,
                     updatedAt = lastSeenAt,
                 ).also { devices[deviceId] = it }
@@ -146,6 +174,8 @@ class AccountRoutesTest {
                         val updated =
                             existing.copy(
                                 refreshTokenHash = command.newRefreshTokenHash,
+                                previousRefreshTokenHash = existing.refreshTokenHash,
+                                previousRefreshTokenExpiresAt = Instant.fromEpochMilliseconds(0),
                                 lastSeenAt = command.now,
                                 updatedAt = command.now,
                             )
@@ -244,7 +274,7 @@ class AccountRoutesTest {
         }
 
     @Test
-    fun `POST auth refresh handles rotation, 5m grace retry, post-grace revocation, and malformed tokens`() =
+    fun `POST auth refresh handles rotation, benign grace retry, post-grace revocation, and malformed tokens`() =
         testApplication {
             var now = Instant.parse("2026-06-01T12:00:00Z")
             val (deps, store) = testDependencies(clock = { now })
@@ -261,7 +291,9 @@ class AccountRoutesTest {
             assertThat(rotated1.status).isEqualTo(HttpStatusCode.OK)
             val tokens1 = deps.json.decodeFromString<AuthTokensResponse>(rotated1.bodyAsText())
             assertThat(tokens1.refreshToken).isNotEqualTo(created.refreshToken)
+            val hashAfterFirstRotate = checkNotNull(store.devices[UUID.fromString(created.deviceId)]).refreshTokenHash
 
+            // Benign mobile retry inside grace window receives R3 and expires superseded R2 hash.
             now += 4.minutes
             val graceRetry = postRefresh(client, deps.json, created.refreshToken)
             assertThat(graceRetry.status).isEqualTo(HttpStatusCode.OK)
@@ -269,15 +301,79 @@ class AccountRoutesTest {
             assertThat(tokens2.refreshToken).isNotEqualTo(tokens1.refreshToken)
 
             val storedAfterGrace = checkNotNull(store.devices[UUID.fromString(created.deviceId)])
+            assertThat(storedAfterGrace.previousRefreshTokenHash).isEqualTo(hashAfterFirstRotate)
             assertThat(storedAfterGrace.previousRefreshTokenExpiresAt)
-                .isEqualTo(Instant.parse("2026-06-01T12:06:00Z"))
+                .isEqualTo(Instant.fromEpochMilliseconds(0))
 
+            // Benign client continuing with R3 succeeds seamlessly.
             now += 1.minutes
-            assertThat(postRefresh(client, deps.json, created.refreshToken).status)
-                .isEqualTo(HttpStatusCode.Unauthorized)
+            val rotatedFromR3 = postRefresh(client, deps.json, tokens2.refreshToken)
+            assertThat(rotatedFromR3.status).isEqualTo(HttpStatusCode.OK)
+
+            // Post-grace replay of a previous token directly revokes the device and omits UUIDs from warning logs.
+            val authLogger = LoggerFactory.getLogger(AccountAuthService::class.java) as Logger
+            val appender = ListAppender<ILoggingEvent>().apply { start() }
+            authLogger.addAppender(appender)
+            try {
+                now += 6.minutes
+                val postGraceReplay =
+                    client.post("/v1/auth/refresh") {
+                        header(CorrelationId.HEADER_NAME, "replay-corr-1")
+                        contentType(ContentType.Application.Json)
+                        setBody(
+                            deps.json.encodeToString(
+                                RefreshTokenRequest.serializer(),
+                                RefreshTokenRequest(tokens2.refreshToken),
+                            ),
+                        )
+                    }
+                assertThat(postGraceReplay.status).isEqualTo(HttpStatusCode.Unauthorized)
+                assertThat(store.devices[UUID.fromString(created.deviceId)]).isNull()
+
+                val warning = appender.list.singleOrNull()
+                assertThat(warning).isNotNull()
+                assertThat(checkNotNull(warning).formattedMessage).doesNotContain(created.accountId)
+                assertThat(warning.formattedMessage).doesNotContain(created.deviceId)
+                assertThat(warning.mdcPropertyMap[CorrelationId.MDC_KEY]).isEqualTo("replay-corr-1")
+            } finally {
+                authLogger.detachAppender(appender)
+                appender.stop()
+            }
+        }
+
+    @Test
+    fun `POST auth refresh detects grace-window fork when client presents superseded R2 and revokes device`() =
+        testApplication {
+            var now = Instant.parse("2026-06-01T12:00:00Z")
+            val (deps, store) = testDependencies(clock = { now })
+            application { module(deps) }
+
+            val created = createAccount(client, deps.json)
+            val r1 = created.refreshToken
+
+            // Legitimate client refreshes R1 -> R2.
+            now += 1.minutes
+            val r2 =
+                deps.json
+                    .decodeFromString<AuthTokensResponse>(postRefresh(client, deps.json, r1).bodyAsText())
+                    .refreshToken
+
+            // Attacker replays R1 within the 5-minute grace window and obtains R3.
+            now += 1.minutes
+            val r3Resp = postRefresh(client, deps.json, r1)
+            assertThat(r3Resp.status).isEqualTo(HttpStatusCode.OK)
+            val r3 = deps.json.decodeFromString<AuthTokensResponse>(r3Resp.bodyAsText()).refreshToken
+
+            // Replaying R1 a second time cannot mint yet another token.
+            assertThat(postRefresh(client, deps.json, r1).status).isEqualTo(HttpStatusCode.Unauthorized)
+
+            // Legitimate client presents R2 -> hits expired previous hash -> revokes device!
+            now += 1.minutes
+            assertThat(postRefresh(client, deps.json, r2).status).isEqualTo(HttpStatusCode.Unauthorized)
             assertThat(store.devices[UUID.fromString(created.deviceId)]).isNull()
-            assertThat(postRefresh(client, deps.json, tokens2.refreshToken).status)
-                .isEqualTo(HttpStatusCode.Unauthorized)
+
+            // Attacker's R3 is now dead.
+            assertThat(postRefresh(client, deps.json, r3).status).isEqualTo(HttpStatusCode.Unauthorized)
         }
 
     @Test
@@ -324,7 +420,7 @@ class AccountRoutesTest {
         }
 
     @Test
-    fun `rate limiters enforce 429 ProblemDetails and Retry-After on create, refresh, and delete`() =
+    fun `rate limiters enforce 429 ProblemDetails and Retry-After on create, refresh, list, and delete`() =
         testApplication {
             val now = Instant.parse("2026-06-01T12:00:00Z")
             val tightLimiters =
@@ -332,6 +428,7 @@ class AccountRoutesTest {
                     accountCreate = RollingWindowRateLimiter(1, 60.seconds, nowProvider = { now }),
                     tokenRefresh = RollingWindowRateLimiter(1, 60.seconds, nowProvider = { now }),
                     deviceRevoke = RollingWindowRateLimiter(1, 60.seconds, nowProvider = { now }),
+                    deviceList = RollingWindowRateLimiter(1, 60.seconds, nowProvider = { now }),
                 )
             val (deps, _) = testDependencies(clock = { now }, rateLimiters = tightLimiters)
             application { module(deps) }
@@ -340,8 +437,11 @@ class AccountRoutesTest {
             assertThat(createOk.status).isEqualTo(HttpStatusCode.Created)
             val auth = deps.json.decodeFromString<AuthTokensResponse>(createOk.bodyAsText())
 
+            // Spoofing an earlier X-Forwarded-For header must NOT bypass the rate limit when the
+            // proxy appends a second X-Forwarded-For header with the real client IP.
             val createLimited =
                 client.post("/v1/accounts") {
+                    header(HttpHeaders.XForwardedFor, "203.0.113.99")
                     header(HttpHeaders.XForwardedFor, "198.51.100.1")
                     header(CorrelationId.HEADER_NAME, "rl-create-1")
                 }
@@ -356,6 +456,12 @@ class AccountRoutesTest {
                 .isEqualTo(HttpStatusCode.OK)
             assertThat(postRefresh(client, deps.json, auth.refreshToken, "198.51.100.1").status)
                 .isEqualTo(HttpStatusCode.TooManyRequests)
+
+            assertThat(getDevices(client, auth.accessToken).status)
+                .isEqualTo(HttpStatusCode.OK)
+            val listLimited = getDevices(client, auth.accessToken)
+            assertThat(listLimited.status).isEqualTo(HttpStatusCode.TooManyRequests)
+            assertThat(listLimited.headers[HttpHeaders.RetryAfter]).isEqualTo("60")
 
             assertThat(deleteDevice(client, auth.accessToken, UUID.randomUUID().toString(), "198.51.100.2").status)
                 .isEqualTo(HttpStatusCode.NotFound)

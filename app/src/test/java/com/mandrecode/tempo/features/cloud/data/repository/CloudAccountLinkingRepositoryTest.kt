@@ -17,6 +17,7 @@ import com.mandrecode.tempo.features.cloud.domain.repository.CloudCredentialStor
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -107,6 +108,7 @@ class CloudAccountLinkingRepositoryTest {
             secretTransferStore = transferStore,
             hasLocalData = HasLocalDataUseCase(backupRepository),
             featureFlags = enabledFlags,
+            pendingDeletePrefsProvider = { InMemorySharedPreferences() },
         )
     }
 
@@ -353,5 +355,125 @@ class CloudAccountLinkingRepositoryTest {
             val errRepo = createRepository(errEngine, store)
             assertThat(errRepo.linkGoogleAccount(idToken = "tok"))
                 .isEqualTo(CloudResult.Failure(CloudError.ProviderUnavailable))
+        }
+
+    @Test
+    fun givenRawNonce_whenLinkingAndSigningIn_thenForwardsNonceInRequestBodies() =
+        runTest {
+            val capturedBodies = mutableListOf<String>()
+            val engine =
+                MockEngine { request ->
+                    capturedBodies += request.body.toByteArray().decodeToString()
+                    val body =
+                        if (request.url.encodedPath == CloudAccountApiClient.ACCOUNT_LINK_PATH) {
+                            """{"outcome":"LINKED","accountId":"acc-1","linkedProviders":["google"]}"""
+                        } else {
+                            """
+                            {
+                              "accountId": "acc-recovered",
+                              "deviceId": "dev-fresh",
+                              "accessToken": "access-fresh",
+                              "refreshToken": "refresh-fresh",
+                              "tokenType": "Bearer",
+                              "expiresAt": "2026-12-22T22:00:00Z"
+                            }
+                            """.trimIndent()
+                        }
+                    respond(content = body, status = HttpStatusCode.OK, headers = jsonHeaders)
+                }
+            val repository = createRepository(engine, FakeStore(stored = initialCredential))
+
+            repository.linkGoogleAccount(idToken = "tok-link", nonce = "link-raw-nonce")
+            repository.signInWithGoogle(idToken = "tok-signin", nonce = "signin-raw-nonce")
+
+            assertThat(capturedBodies[0]).contains(""""nonce":"link-raw-nonce"""")
+            assertThat(capturedBodies[1]).contains(""""nonce":"signin-raw-nonce"""")
+        }
+
+    @Test
+    fun givenAccountSwitchDuringInFlightLink_whenLinkReturns_thenDoesNotOverwriteNewAccount() =
+        runTest {
+            val account2 =
+                CloudCredential(
+                    accountId = "acc-2",
+                    deviceId = "dev-2",
+                    accessToken = "access-2",
+                    refreshToken = "refresh-2",
+                    expiresAt = Instant.parse("2026-12-23T00:00:00Z"),
+                )
+            val store = FakeStore(stored = initialCredential)
+            val transferStore = FakeCloudSecretTransferStore(storedCredential = initialCredential)
+            val linkedEngine =
+                MockEngine {
+                    // Simulate concurrent account switch while POST /v1/account/link is in flight.
+                    store.stored = account2
+                    store.storedLabel = "Account2"
+                    respond(
+                        content = """{"outcome":"LINKED","accountId":"acc-1","linkedProviders":["google"]}""",
+                        status = HttpStatusCode.OK,
+                        headers = jsonHeaders,
+                    )
+                }
+            val linkedRepo = createRepository(linkedEngine, store, transferStore)
+
+            val linkedResult = linkedRepo.linkGoogleAccount(idToken = "tok", displayLabel = "Account1")
+
+            assertThat(linkedResult).isEqualTo(CloudResult.Failure(CloudError.SessionRevoked))
+            assertThat(store.stored).isEqualTo(account2)
+            assertThat(store.storedLabel).isEqualTo("Account2")
+
+            // Repeat for SWITCHED outcome to verify Block Store and Keystore are untouched.
+            val switchedEngine =
+                MockEngine {
+                    store.stored = account2
+                    store.storedLabel = "Account2"
+                    respond(
+                        content =
+                            """
+                            {
+                              "outcome": "SWITCHED",
+                              "accountId": "acc-stale-target",
+                              "linkedProviders": ["google"],
+                              "deviceId": "dev-stale",
+                              "accessToken": "access-stale",
+                              "refreshToken": "refresh-stale",
+                              "tokenType": "Bearer",
+                              "expiresAt": "2026-12-22T22:00:00Z"
+                            }
+                            """.trimIndent(),
+                        status = HttpStatusCode.OK,
+                        headers = jsonHeaders,
+                    )
+                }
+            store.stored = initialCredential
+            store.storedLabel = null
+            val switchedRepo = createRepository(switchedEngine, store, transferStore)
+
+            val switchedResult = switchedRepo.linkGoogleAccount(idToken = "tok", displayLabel = "Account1")
+
+            assertThat(switchedResult).isEqualTo(CloudResult.Failure(CloudError.SessionRevoked))
+            assertThat(store.stored).isEqualTo(account2)
+            assertThat(store.storedLabel).isEqualTo("Account2")
+            assertThat(transferStore.saveCredentialCalls).isEqualTo(0)
+        }
+
+    @Test
+    fun givenConcurrentClearAnd401DuringLink_whenLinkFails_thenReturnsSessionRevokedInsteadOfSignInFailed() =
+        runTest {
+            val store = FakeStore(stored = initialCredential)
+            val engine =
+                MockEngine {
+                    store.clear()
+                    respond(
+                        content = """{"code":"UNAUTHORIZED","retryable":false}""",
+                        status = HttpStatusCode.Unauthorized,
+                        headers = jsonHeaders,
+                    )
+                }
+            val repository = createRepository(engine, store)
+
+            val result = repository.linkGoogleAccount(idToken = "tok")
+
+            assertThat(result).isEqualTo(CloudResult.Failure(CloudError.SessionRevoked))
         }
 }

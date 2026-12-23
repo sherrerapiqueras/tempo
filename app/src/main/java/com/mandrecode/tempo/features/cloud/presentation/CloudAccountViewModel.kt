@@ -242,22 +242,20 @@ class CloudAccountViewModel
         private fun handleIdentityEvent(event: CloudAccountContract.UiEvent) {
             when (event) {
                 CloudAccountContract.UiEvent.LinkGoogleClicked -> {
-                    if (!_uiState.value.isBusy) {
-                        _uiState.update { it.copy(isBusy = true, errorMessageRes = null) }
-                        _uiEffect.trySend(CloudAccountContract.UiEffect.RequestGoogleIdToken(GoogleSignInPurpose.LINK))
-                    }
+                    pendingMergeCredential = null
+                    _uiState.update { it.copy(showMergeConfirmDialog = false) }
+                    requestGoogleCredential(GoogleSignInPurpose.LINK)
                 }
 
                 CloudAccountContract.UiEvent.SignInWithGoogleClicked -> {
-                    if (!_uiState.value.isBusy) {
-                        _uiState.update { it.copy(isBusy = true, errorMessageRes = null) }
-                        _uiEffect.trySend(
-                            CloudAccountContract.UiEffect.RequestGoogleIdToken(GoogleSignInPurpose.SIGN_IN),
-                        )
-                    }
+                    pendingMergeCredential = null
+                    _uiState.update { it.copy(showMergeConfirmDialog = false) }
+                    requestGoogleCredential(GoogleSignInPurpose.SIGN_IN)
                 }
 
                 is CloudAccountContract.UiEvent.GoogleCredentialReceived -> {
+                    pendingMergeCredential = null
+                    _uiState.update { it.copy(showMergeConfirmDialog = false) }
                     if (event.purpose == GoogleSignInPurpose.LINK) {
                         performLink(event.credential, confirmMerge = false)
                     } else {
@@ -266,17 +264,19 @@ class CloudAccountViewModel
                 }
 
                 is CloudAccountContract.UiEvent.GoogleSignInFailed -> {
+                    pendingMergeCredential = null
                     if (event.result == GoogleSignInResult.Cancelled) {
-                        _uiState.update { it.copy(isBusy = false) }
+                        _uiState.update { it.copy(isBusy = false, showMergeConfirmDialog = false) }
                     } else {
+                        _uiState.update { it.copy(showMergeConfirmDialog = false) }
                         applyError(event.result.toCloudError())
                     }
                 }
 
                 CloudAccountContract.UiEvent.MergeConfirmed -> {
                     val credential = pendingMergeCredential
+                    pendingMergeCredential = null
                     if (credential == null) {
-                        pendingMergeCredential = null
                         _uiState.update { it.copy(showMergeConfirmDialog = false, isBusy = false) }
                     } else {
                         _uiState.update { it.copy(showMergeConfirmDialog = false) }
@@ -295,6 +295,13 @@ class CloudAccountViewModel
             }
         }
 
+        private fun requestGoogleCredential(purpose: GoogleSignInPurpose) {
+            if (!_uiState.value.isBusy) {
+                _uiState.update { it.copy(isBusy = true, errorMessageRes = null) }
+                _uiEffect.trySend(CloudAccountContract.UiEffect.RequestGoogleIdToken(purpose))
+            }
+        }
+
         private fun performLink(
             credential: GoogleIdTokenCredential,
             confirmMerge: Boolean,
@@ -307,6 +314,7 @@ class CloudAccountViewModel
                             idToken = credential.idToken,
                             displayLabel = credential.displayLabel,
                             confirmMerge = confirmMerge,
+                            nonce = credential.rawNonce,
                         )
                 ) {
                     is CloudResult.Success -> {
@@ -348,7 +356,14 @@ class CloudAccountViewModel
         private fun performSignIn(credential: GoogleIdTokenCredential) {
             viewModelScope.launch {
                 _uiState.update { it.copy(isBusy = true, errorMessageRes = null, isSessionExpired = false) }
-                when (val result = signInWithGoogle(credential.idToken, credential.displayLabel)) {
+                when (
+                    val result =
+                        signInWithGoogle(
+                            idToken = credential.idToken,
+                            displayLabel = credential.displayLabel,
+                            nonce = credential.rawNonce,
+                        )
+                ) {
                     is CloudResult.Success -> {
                         _uiState.update { it.copy(account = result.data, isBusy = false) }
                         _uiEffect.trySend(

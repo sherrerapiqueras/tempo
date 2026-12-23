@@ -105,6 +105,7 @@ class CloudAccountLifecycleRepositoryTest {
         secretTransferStore = transferStore,
         hasLocalData = HasLocalDataUseCase(backupRepository),
         featureFlags = enabledFlags,
+        pendingDeletePrefsProvider = { InMemorySharedPreferences() },
     )
 
     @Test

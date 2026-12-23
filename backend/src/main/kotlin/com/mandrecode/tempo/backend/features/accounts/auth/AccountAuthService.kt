@@ -110,11 +110,7 @@ class AccountAuthService(
             }
 
             RefreshRotationResult.ReusedRevoked -> {
-                logger.warn(
-                    "Refresh token replay detected after grace window; revoked device (accountId={}, deviceId={})",
-                    parsed.accountId,
-                    parsed.deviceId,
-                )
+                logger.warn("Refresh token replay detected; revoked device session")
                 throw UnauthorizedException(detail = REVOKED_REFRESH_TOKEN_DETAIL)
             }
 

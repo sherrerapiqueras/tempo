@@ -1,5 +1,7 @@
 package com.mandrecode.tempo.backend.features.accounts.auth
 
+import com.mandrecode.tempo.backend.core.db.AccountTransactionScope
+import com.mandrecode.tempo.backend.core.db.DatabaseClient
 import com.mandrecode.tempo.backend.core.http.AccountMergeRequiredException
 import com.mandrecode.tempo.backend.core.http.ApiException
 import com.mandrecode.tempo.backend.core.http.ErrorCode
@@ -16,18 +18,27 @@ import com.mandrecode.tempo.backend.features.accounts.dto.AccountLinkResponse
 import com.mandrecode.tempo.backend.features.accounts.dto.AccountSummaryResponse
 import com.mandrecode.tempo.backend.features.accounts.dto.AuthTokensResponse
 import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
+import java.security.MessageDigest
 import java.sql.SQLException
 import java.util.UUID
 import kotlin.time.Clock
 
 /**
- * Orchestrates account summary retrieval, zero-PII OIDC identity linking, conflict-safe account
- * switching/merging, and fresh-device sign-in recovery.
+ * Persistence and transaction collaborators required by [AccountLinkingService].
+ */
+data class AccountLinkingStores(
+    val databaseClient: DatabaseClient,
+    val accounts: AccountRepository,
+    val devices: DeviceRepository,
+    val linkedIdentities: LinkedIdentityRepository,
+)
+
+/**
+ * Orchestrates account summary retrieval, zero-PII OIDC identity linking, conflict-safe atomic
+ * account switching/merging, and fresh-device sign-in recovery.
  */
 class AccountLinkingService(
-    private val accountRepository: AccountRepository,
-    private val deviceRepository: DeviceRepository,
-    private val linkedIdentityRepository: LinkedIdentityRepository,
+    private val stores: AccountLinkingStores,
     private val tokenService: TokenService,
     private val verifiers: Map<IdentityProvider, OidcTokenVerifier>,
     private val mergeParticipants: List<AccountMergeParticipant> = emptyList(),
@@ -35,13 +46,13 @@ class AccountLinkingService(
     suspend fun getAccountSummary(principal: DevicePrincipal): AccountSummaryResponse {
         requireActiveCallerDevice(principal)
         val account =
-            accountRepository.findById(principal.accountId)
+            stores.accounts.findById(principal.accountId)
                 ?: throw UnauthorizedException(detail = SESSION_REVOKED_DETAIL)
         val linkedProviders =
-            linkedIdentityRepository
+            stores.linkedIdentities
                 .listProvidersForAccount(principal.accountId)
                 .map { it.wireName }
-        val deviceCount = deviceRepository.listForAccount(principal.accountId).size
+        val deviceCount = stores.devices.listForAccount(principal.accountId).size
         return AccountSummaryResponse(
             accountId = account.id.toString(),
             createdAt = account.createdAt.toString(),
@@ -55,11 +66,12 @@ class AccountLinkingService(
         providerRaw: String,
         idToken: String,
         confirmMerge: Boolean,
+        nonce: String? = null,
     ): AccountLinkResponse {
         requireActiveCallerDevice(principal)
-        val verified = verifyIdentityToken(providerRaw = providerRaw, idToken = idToken)
+        val verified = verifyIdentityToken(providerRaw = providerRaw, idToken = idToken, rawNonce = nonce)
         val existingOwnerId =
-            linkedIdentityRepository.resolveAccountByLinkedIdentity(
+            stores.linkedIdentities.resolveAccountByLinkedIdentity(
                 provider = verified.provider,
                 providerSubject = verified.subject,
             )
@@ -70,6 +82,8 @@ class AccountLinkingService(
             }
 
             principal.accountId -> {
+                // Re-verify caller device after remote JWKS verification.
+                requireActiveCallerDevice(principal)
                 buildCurrentAccountResponse(principal.accountId, AccountLinkOutcome.ALREADY_LINKED)
             }
 
@@ -86,23 +100,18 @@ class AccountLinkingService(
     suspend fun signIn(
         providerRaw: String,
         idToken: String,
+        nonce: String? = null,
     ): AuthTokensResponse {
-        val verified = verifyIdentityToken(providerRaw = providerRaw, idToken = idToken)
+        val verified = verifyIdentityToken(providerRaw = providerRaw, idToken = idToken, rawNonce = nonce)
         val accountId =
-            linkedIdentityRepository.resolveAccountByLinkedIdentity(
+            stores.linkedIdentities.resolveAccountByLinkedIdentity(
                 provider = verified.provider,
                 providerSubject = verified.subject,
             ) ?: throw NotFoundException(detail = UNLINKED_IDENTITY_DETAIL)
 
         val deviceId = UUID.randomUUID()
-        val now = Clock.System.now()
         val refreshToken = tokenService.issueRefreshToken(accountId = accountId, deviceId = deviceId)
-        deviceRepository.register(
-            accountId = accountId,
-            deviceId = deviceId,
-            refreshTokenHash = refreshToken.hash,
-            now = now,
-        )
+        registerDeviceForSignIn(stores.devices, accountId, deviceId, refreshToken.hash, Clock.System.now())
         val accessToken = tokenService.issueAccessToken(accountId = accountId, deviceId = deviceId)
         return AuthTokensResponse(
             accountId = accountId.toString(),
@@ -118,12 +127,24 @@ class AccountLinkingService(
         verified: VerifiedOidcIdentity,
     ): AccountLinkResponse =
         try {
-            linkedIdentityRepository.link(
-                accountId = principal.accountId,
-                provider = verified.provider,
-                providerSubject = verified.subject,
+            val linkedProviders =
+                stores.databaseClient.inAccountTransaction(principal.accountId) {
+                    // Re-verify caller device inside the transaction after remote JWKS verification.
+                    requireActiveCallerDeviceInTx(stores.devices, this, principal.deviceId)
+                    stores.linkedIdentities.link(
+                        scope = this,
+                        provider = verified.provider,
+                        providerSubject = verified.subject,
+                    )
+                    stores.linkedIdentities
+                        .listProvidersForAccount(this)
+                        .map { it.wireName }
+                }
+            AccountLinkResponse(
+                outcome = AccountLinkOutcome.LINKED,
+                accountId = principal.accountId.toString(),
+                linkedProviders = linkedProviders,
             )
-            buildCurrentAccountResponse(principal.accountId, AccountLinkOutcome.LINKED)
         } catch (ex: ExposedSQLException) {
             handleLinkSqlFailure(ex, principal, verified)
         } catch (ex: SQLException) {
@@ -135,11 +156,12 @@ class AccountLinkingService(
         principal: DevicePrincipal,
         verified: VerifiedOidcIdentity,
     ): AccountLinkResponse {
-        if (!isUniqueViolation(ex)) {
-            throw ex
+        val sqlState = findSqlState(ex)
+        if (sqlState != PG_UNIQUE_VIOLATION_STATE) {
+            throw mapLinkNonUniqueSqlError(ex, sqlState)
         }
         val currentOwner =
-            linkedIdentityRepository.resolveAccountByLinkedIdentity(
+            stores.linkedIdentities.resolveAccountByLinkedIdentity(
                 provider = verified.provider,
                 providerSubject = verified.subject,
             )
@@ -158,51 +180,34 @@ class AccountLinkingService(
         targetAccountId: UUID,
         confirmMerge: Boolean,
     ): AccountLinkResponse {
-        val hasCloudData = mergeParticipants.any { it.hasCloudData(principal.accountId) }
-        val outcome =
-            if (hasCloudData) {
-                if (!confirmMerge) {
-                    throw AccountMergeRequiredException()
-                }
-                mergeParticipants.forEach { participant ->
-                    participant.mergeInto(
-                        sourceAccountId = principal.accountId,
-                        targetAccountId = targetAccountId,
-                    )
-                }
-                AccountLinkOutcome.MERGED
-            } else {
-                AccountLinkOutcome.SWITCHED
-            }
-
-        linkedIdentityRepository.mergeAccountCore(
-            sourceAccountId = principal.accountId,
-            targetAccountId = targetAccountId,
-        )
-
         val newRefreshToken =
             tokenService.issueRefreshToken(
                 accountId = targetAccountId,
                 deviceId = principal.deviceId,
             )
-        deviceRepository.updateRefreshTokenAndLastSeen(
-            accountId = targetAccountId,
-            deviceId = principal.deviceId,
-            refreshTokenHash = newRefreshToken.hash,
-            lastSeenAt = Clock.System.now(),
-        ) ?: throw ApiException(
-            errorCode = ErrorCode.CONFLICT,
-            detail = IDENTITY_CONFLICT_DETAIL,
-        )
+        val now = Clock.System.now()
+        val (outcome, linkedProviders) =
+            try {
+                stores.databaseClient.inAccountTransaction(principal.accountId) {
+                    executeAtomicMerge(
+                        scope = this,
+                        targetAccountId = targetAccountId,
+                        callerDeviceId = principal.deviceId,
+                        confirmMerge = confirmMerge,
+                        newRefreshTokenHash = newRefreshToken.hash,
+                        now = now,
+                    )
+                }
+            } catch (ex: ExposedSQLException) {
+                throw mapConcurrentMergeSqlError(ex)
+            } catch (ex: SQLException) {
+                throw mapConcurrentMergeSqlError(ex)
+            }
         val accessToken =
             tokenService.issueAccessToken(
                 accountId = targetAccountId,
                 deviceId = principal.deviceId,
             )
-        val linkedProviders =
-            linkedIdentityRepository
-                .listProvidersForAccount(targetAccountId)
-                .map { it.wireName }
         return AccountLinkResponse(
             outcome = outcome,
             accountId = targetAccountId.toString(),
@@ -215,12 +220,64 @@ class AccountLinkingService(
         )
     }
 
+    private fun executeAtomicMerge(
+        scope: AccountTransactionScope,
+        targetAccountId: UUID,
+        callerDeviceId: UUID,
+        confirmMerge: Boolean,
+        newRefreshTokenHash: String,
+        now: kotlin.time.Instant,
+    ): Pair<AccountLinkOutcome, List<String>> {
+        // Re-verify caller device inside the transaction after remote JWKS verification.
+        requireActiveCallerDeviceInTx(stores.devices, scope, callerDeviceId)
+        val hasCloudData = mergeParticipants.any { it.hasCloudData(scope) }
+        val outcome =
+            if (hasCloudData) {
+                if (!confirmMerge) {
+                    throw AccountMergeRequiredException()
+                }
+                mergeParticipants.forEach { participant ->
+                    participant.mergeInto(
+                        scope = scope,
+                        targetAccountId = targetAccountId,
+                    )
+                }
+                AccountLinkOutcome.MERGED
+            } else {
+                AccountLinkOutcome.SWITCHED
+            }
+
+        stores.linkedIdentities.mergeAccountCore(
+            scope = scope,
+            targetAccountId = targetAccountId,
+            callerDeviceId = callerDeviceId,
+        )
+
+        val targetProviders =
+            scope.withAccountContext(targetAccountId) { targetScope ->
+                stores.devices.updateRefreshTokenAndLastSeen(
+                    scope = targetScope,
+                    deviceId = callerDeviceId,
+                    refreshTokenHash = newRefreshTokenHash,
+                    lastSeenAt = now,
+                    clearPreviousToken = true,
+                ) ?: throw ApiException(
+                    errorCode = ErrorCode.CONFLICT,
+                    detail = IDENTITY_CONFLICT_DETAIL,
+                )
+                stores.linkedIdentities
+                    .listProvidersForAccount(targetScope)
+                    .map { it.wireName }
+            }
+        return outcome to targetProviders
+    }
+
     private suspend fun buildCurrentAccountResponse(
         accountId: UUID,
         outcome: AccountLinkOutcome,
     ): AccountLinkResponse {
         val linkedProviders =
-            linkedIdentityRepository
+            stores.linkedIdentities
                 .listProvidersForAccount(accountId)
                 .map { it.wireName }
         return AccountLinkResponse(
@@ -233,12 +290,20 @@ class AccountLinkingService(
     private suspend fun verifyIdentityToken(
         providerRaw: String,
         idToken: String,
+        rawNonce: String?,
     ): VerifiedOidcIdentity {
         if (idToken.isBlank()) {
             throw InvalidRequestException(detail = BLANK_ID_TOKEN_DETAIL)
         }
+        val expectedNonce =
+            rawNonce?.let { candidate ->
+                if (candidate.isBlank() || candidate.length > MAX_NONCE_LENGTH) {
+                    throw InvalidRequestException(detail = INVALID_NONCE_DETAIL)
+                }
+                sha256Hex(candidate)
+            }
         val verifier = resolveVerifier(providerRaw)
-        return verifier.verify(idToken)
+        return verifier.verify(idToken = idToken, expectedNonce = expectedNonce)
     }
 
     private fun resolveVerifier(providerRaw: String): OidcTokenVerifier {
@@ -250,29 +315,128 @@ class AccountLinkingService(
     }
 
     private suspend fun requireActiveCallerDevice(principal: DevicePrincipal) {
-        deviceRepository.findById(
+        stores.devices.findById(
             accountId = principal.accountId,
             deviceId = principal.deviceId,
         ) ?: throw UnauthorizedException(detail = SESSION_REVOKED_DETAIL)
     }
 
-    private fun isUniqueViolation(error: Throwable): Boolean {
-        var current: Throwable? = error
-        while (current != null) {
-            if (current is SQLException && current.sqlState == PG_UNIQUE_VIOLATION_STATE) {
-                return true
-            }
-            current = current.cause
+    companion object {
+        internal const val MAX_NONCE_LENGTH = 256
+
+        internal fun sha256Hex(raw: String): String =
+            MessageDigest
+                .getInstance("SHA-256")
+                .digest(raw.toByteArray(Charsets.UTF_8))
+                .toHexString()
+    }
+}
+
+private const val PG_UNIQUE_VIOLATION_STATE = "23505"
+private const val PG_FOREIGN_KEY_VIOLATION_STATE = "23503"
+private const val PG_NO_DATA_FOUND_STATE = "P0002"
+private const val SESSION_REVOKED_DETAIL = "Device session is no longer active."
+private const val UNSUPPORTED_PROVIDER_DETAIL = "Unsupported identity provider."
+private const val BLANK_ID_TOKEN_DETAIL = "Identity token must not be blank."
+private const val INVALID_NONCE_DETAIL =
+    "Nonce must not be blank or exceed ${AccountLinkingService.MAX_NONCE_LENGTH} characters."
+private const val UNLINKED_IDENTITY_DETAIL = "No account is linked to this identity."
+private const val IDENTITY_CONFLICT_DETAIL = "This identity could not be linked due to a conflict."
+
+private suspend fun registerDeviceForSignIn(
+    devices: DeviceRepository,
+    accountId: UUID,
+    deviceId: UUID,
+    refreshTokenHash: String,
+    now: kotlin.time.Instant,
+) {
+    try {
+        devices.register(
+            accountId = accountId,
+            deviceId = deviceId,
+            refreshTokenHash = refreshTokenHash,
+            now = now,
+        )
+    } catch (ex: ExposedSQLException) {
+        throw mapConcurrentSignInSqlError(ex)
+    } catch (ex: SQLException) {
+        throw mapConcurrentSignInSqlError(ex)
+    }
+}
+
+private fun requireActiveCallerDeviceInTx(
+    devices: DeviceRepository,
+    scope: AccountTransactionScope,
+    deviceId: UUID,
+) {
+    devices.findById(
+        scope = scope,
+        deviceId = deviceId,
+    ) ?: throw UnauthorizedException(detail = SESSION_REVOKED_DETAIL)
+}
+
+private fun mapLinkNonUniqueSqlError(
+    ex: Throwable,
+    sqlState: String?,
+): Throwable =
+    when (sqlState) {
+        PG_FOREIGN_KEY_VIOLATION_STATE, PG_NO_DATA_FOUND_STATE -> {
+            UnauthorizedException(detail = SESSION_REVOKED_DETAIL)
         }
-        return false
+
+        else -> {
+            ex
+        }
     }
 
-    companion object {
-        private const val PG_UNIQUE_VIOLATION_STATE = "23505"
-        private const val SESSION_REVOKED_DETAIL = "Device session is no longer active."
-        private const val UNSUPPORTED_PROVIDER_DETAIL = "Unsupported identity provider."
-        private const val BLANK_ID_TOKEN_DETAIL = "Identity token must not be blank."
-        private const val UNLINKED_IDENTITY_DETAIL = "No account is linked to this identity."
-        private const val IDENTITY_CONFLICT_DETAIL = "This identity could not be linked due to a conflict."
+private fun mapConcurrentSignInSqlError(ex: Throwable): Throwable =
+    when (findSqlState(ex)) {
+        PG_FOREIGN_KEY_VIOLATION_STATE, PG_NO_DATA_FOUND_STATE -> {
+            NotFoundException(detail = UNLINKED_IDENTITY_DETAIL)
+        }
+
+        else -> {
+            ex
+        }
     }
+
+private fun mapConcurrentMergeSqlError(ex: Throwable): Throwable {
+    val sqlError = findSqlException(ex)
+    return when (sqlError?.sqlState) {
+        PG_NO_DATA_FOUND_STATE -> {
+            val message = sqlError.message.orEmpty()
+            if (message.contains("Source account") || message.contains("Caller device")) {
+                UnauthorizedException(detail = SESSION_REVOKED_DETAIL)
+            } else {
+                ApiException(
+                    errorCode = ErrorCode.CONFLICT,
+                    detail = IDENTITY_CONFLICT_DETAIL,
+                )
+            }
+        }
+
+        PG_FOREIGN_KEY_VIOLATION_STATE -> {
+            ApiException(
+                errorCode = ErrorCode.CONFLICT,
+                detail = IDENTITY_CONFLICT_DETAIL,
+            )
+        }
+
+        else -> {
+            ex
+        }
+    }
+}
+
+private fun findSqlState(error: Throwable): String? = findSqlException(error)?.sqlState
+
+private fun findSqlException(error: Throwable): SQLException? {
+    var current: Throwable? = error
+    while (current != null) {
+        if (current is SQLException && current.sqlState != null) {
+            return current
+        }
+        current = current.cause
+    }
+    return null
 }

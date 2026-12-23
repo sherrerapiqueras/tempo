@@ -1,5 +1,7 @@
 package com.mandrecode.tempo.features.backup.domain.usecase
 
+import com.mandrecode.tempo.core.domain.model.FeatureFlag
+import com.mandrecode.tempo.core.domain.model.FeatureFlags
 import com.mandrecode.tempo.features.backup.domain.model.BackupFrequency
 import com.mandrecode.tempo.features.backup.domain.model.DriveBackupSettings
 import com.mandrecode.tempo.features.backup.domain.model.TransferPassphraseResult
@@ -8,6 +10,9 @@ import com.mandrecode.tempo.features.backup.domain.repository.DriveBackupPrefere
 import com.mandrecode.tempo.features.backup.domain.scheduler.DriveBackupScheduler
 import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudSecretTransferStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 /** Outcome of checking a passphrase typed twice. */
@@ -64,27 +69,54 @@ class EnableDriveBackupUseCase
         private suspend fun turnOn(passphrase: CharArray) {
             val before = preferences.settings.value
             var done = false
+            var savedToBlockStore = false
             try {
                 passphraseStore.save(passphrase)
-                if (before.transferPassphraseInBlockStore) {
-                    secretTransferStore.saveDriveBackupPassphrase(passphrase)
-                }
+                val settings =
+                    if (before.transferPassphraseInBlockStore) {
+                        savedToBlockStore = true
+                        val transferStatus = secretTransferStore.saveDriveBackupPassphrase(passphrase)
+                        if (transferStatus == TransferProtectionStatus.E2EE_CLOUD_AVAILABLE) {
+                            before.copy(enabled = true)
+                        } else {
+                            secretTransferStore.deleteDriveBackupPassphrase()
+                            savedToBlockStore = false
+                            before.copy(enabled = true, transferPassphraseInBlockStore = false)
+                        }
+                    } else {
+                        before.copy(enabled = true)
+                    }
                 // Whatever failed before backup was turned off is not this setup's problem.
                 preferences.clearFailure()
-                val settings = before.copy(enabled = true)
                 preferences.updateSettings(settings)
                 scheduler.sync(settings)
                 done = true
                 scheduler.tryRunNow(settings)
             } finally {
-                if (!done) rollBack(before)
+                if (!done) rollBack(before, savedToBlockStore)
             }
         }
 
-        private fun rollBack(before: DriveBackupSettings) {
+        private suspend fun rollBack(
+            before: DriveBackupSettings,
+            savedToBlockStore: Boolean,
+        ) {
             preferences.updateSettings(before)
             runCatching { scheduler.sync(before) }
             if (!before.enabled) runCatching { passphraseStore.clear() }
+            if (savedToBlockStore) {
+                withContext(NonCancellable) {
+                    try {
+                        secretTransferStore.deleteDriveBackupPassphrase()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (
+                        @Suppress("TooGenericExceptionCaught") _: Exception,
+                    ) {
+                        // Best-effort rollback cleanup must not mask the original failure.
+                    }
+                }
+            }
         }
     }
 
@@ -118,8 +150,13 @@ class ChangeBackupPassphraseUseCase
                 checkPassphrase(passphrase, confirmation).also { check ->
                     if (check == PassphraseCheck.OK) {
                         passphraseStore.save(passphrase)
-                        if (preferences.settings.value.transferPassphraseInBlockStore) {
-                            secretTransferStore.saveDriveBackupPassphrase(passphrase)
+                        val currentSettings = preferences.settings.value
+                        if (currentSettings.transferPassphraseInBlockStore) {
+                            val status = secretTransferStore.saveDriveBackupPassphrase(passphrase)
+                            if (status != TransferProtectionStatus.E2EE_CLOUD_AVAILABLE) {
+                                secretTransferStore.deleteDriveBackupPassphrase()
+                                preferences.updateSettings(currentSettings.copy(transferPassphraseInBlockStore = false))
+                            }
                         }
                         // Setting it again is the fix for an unreadable passphrase.
                         preferences.clearFailure()
@@ -143,6 +180,7 @@ class DisableDriveBackupUseCase
         private val preferences: DriveBackupPreferences,
         private val scheduler: DriveBackupScheduler,
         private val secretTransferStore: CloudSecretTransferStore,
+        private val featureFlags: FeatureFlags,
     ) {
         suspend operator fun invoke() {
             val settings =
@@ -153,7 +191,9 @@ class DisableDriveBackupUseCase
             preferences.updateSettings(settings)
             scheduler.sync(settings)
             passphraseStore.clear()
-            secretTransferStore.deleteDriveBackupPassphrase()
+            if (featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)) {
+                secretTransferStore.deleteDriveBackupPassphrase()
+            }
         }
     }
 

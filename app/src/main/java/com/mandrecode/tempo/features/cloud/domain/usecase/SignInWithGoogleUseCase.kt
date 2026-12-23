@@ -19,6 +19,7 @@ class SignInWithGoogleUseCase
         suspend operator fun invoke(
             idToken: String,
             displayLabel: String? = null,
+            nonce: String? = null,
         ): CloudResult<CloudAccount> =
             withContext(ioDispatcher) {
                 if (idToken.isBlank()) {
@@ -27,6 +28,7 @@ class SignInWithGoogleUseCase
                     repository.signInWithGoogle(
                         idToken = idToken.trim(),
                         displayLabel = displayLabel?.trim()?.takeIf { it.isNotEmpty() },
+                        nonce = nonce?.trim()?.takeIf { it.isNotEmpty() },
                     )
                 }
             }

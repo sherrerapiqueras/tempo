@@ -9,6 +9,7 @@ import com.mandrecode.tempo.backend.core.config.AppConfig
 import com.mandrecode.tempo.backend.core.db.AccountTransactionScope
 import com.mandrecode.tempo.backend.core.db.DatabaseClient
 import com.mandrecode.tempo.backend.core.db.DatabaseHealthCheck
+import com.mandrecode.tempo.backend.core.db.SystemTransactionScope
 import com.mandrecode.tempo.backend.core.http.AccountRateLimiters
 import com.mandrecode.tempo.backend.core.http.ErrorCode
 import com.mandrecode.tempo.backend.core.http.ProblemDetails
@@ -19,6 +20,7 @@ import com.mandrecode.tempo.backend.features.accounts.auth.AccountAuthService
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountLifecycleHooks
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountLifecycleService
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountLinkingService
+import com.mandrecode.tempo.backend.features.accounts.auth.AccountLinkingStores
 import com.mandrecode.tempo.backend.features.accounts.auth.OidcTokenVerifier
 import com.mandrecode.tempo.backend.features.accounts.auth.TokenService
 import com.mandrecode.tempo.backend.features.accounts.auth.VerifiedOidcIdentity
@@ -60,6 +62,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import org.junit.jupiter.api.Test
 import org.slf4j.LoggerFactory
 import java.util.UUID
@@ -131,6 +134,11 @@ class AccountLifecycleRoutesTest {
             deviceId: UUID,
         ): Device? = devices[deviceId]?.takeIf { it.accountId == accountId }
 
+        override fun findById(
+            scope: AccountTransactionScope,
+            deviceId: UUID,
+        ): Device? = devices[deviceId]?.takeIf { it.accountId == scope.accountId }
+
         override suspend fun listForAccount(accountId: UUID): List<Device> =
             devices.values.filter { it.accountId == accountId }.sortedBy { it.createdAt }
 
@@ -139,7 +147,16 @@ class AccountLifecycleRoutesTest {
             deviceId: UUID,
             refreshTokenHash: String,
             lastSeenAt: Instant,
+            clearPreviousToken: Boolean,
         ): Device? = findById(accountId, deviceId)
+
+        override fun updateRefreshTokenAndLastSeen(
+            scope: AccountTransactionScope,
+            deviceId: UUID,
+            refreshTokenHash: String,
+            lastSeenAt: Instant,
+            clearPreviousToken: Boolean,
+        ): Device? = findById(scope, deviceId)
 
         override suspend fun rotateRefreshToken(command: RefreshRotationCommand): RefreshRotationResult =
             RefreshRotationResult.NotFoundOrMismatch
@@ -157,8 +174,19 @@ class AccountLifecycleRoutesTest {
             now: Instant,
         ): LinkedIdentity = LinkedIdentity(id, accountId, provider, providerSubject, now).also { identities += it }
 
+        override fun link(
+            scope: AccountTransactionScope,
+            provider: IdentityProvider,
+            providerSubject: String,
+            id: UUID,
+            now: Instant,
+        ): LinkedIdentity = LinkedIdentity(id, scope.accountId, provider, providerSubject, now).also { identities += it }
+
         override suspend fun listProvidersForAccount(accountId: UUID): List<IdentityProvider> =
             identities.filter { it.accountId == accountId }.map { it.provider }.sortedBy { it.wireName }
+
+        override fun listProvidersForAccount(scope: AccountTransactionScope): List<IdentityProvider> =
+            identities.filter { it.accountId == scope.accountId }.map { it.provider }.sortedBy { it.wireName }
 
         override suspend fun resolveAccountByLinkedIdentity(
             provider: IdentityProvider,
@@ -171,7 +199,28 @@ class AccountLifecycleRoutesTest {
         override suspend fun mergeAccountCore(
             sourceAccountId: UUID,
             targetAccountId: UUID,
+            callerDeviceId: UUID,
         ) = Unit
+
+        override fun mergeAccountCore(
+            scope: AccountTransactionScope,
+            targetAccountId: UUID,
+            callerDeviceId: UUID,
+        ) = Unit
+    }
+
+    private class NoOpDatabaseClient : DatabaseClient {
+        override suspend fun <T> inAccountTransaction(
+            accountId: UUID,
+            block: AccountTransactionScope.() -> T,
+        ): T = AccountTransactionScope(accountId, mockk<JdbcTransaction>(relaxed = true)).block()
+
+        override suspend fun <T> inSystemTransaction(block: SystemTransactionScope.() -> T): T =
+            SystemTransactionScope(mockk<JdbcTransaction>(relaxed = true)).block()
+
+        override suspend fun isHealthy(): Boolean = true
+
+        override fun close() = Unit
     }
 
     private class FakeGoogleVerifier(
@@ -180,7 +229,10 @@ class AccountLifecycleRoutesTest {
     ) : OidcTokenVerifier {
         override val provider: IdentityProvider = IdentityProvider.GOOGLE
 
-        override suspend fun verify(idToken: String): VerifiedOidcIdentity {
+        override suspend fun verify(
+            idToken: String,
+            expectedNonce: String?,
+        ): VerifiedOidcIdentity {
             if (throwUnavailable) {
                 throw ServiceUnavailableException("Google JWKS unavailable")
             }
@@ -218,7 +270,12 @@ class AccountLifecycleRoutesTest {
         val tokenService = TokenService.fromConfig(config, clock = { fixedNow })
         val verifiers = mapOf(IdentityProvider.GOOGLE to verifier)
         val authService = AccountAuthService(store, store, tokenService, clock = { fixedNow })
-        val linkingService = AccountLinkingService(store, store, store, tokenService, verifiers)
+        val linkingService =
+            AccountLinkingService(
+                stores = AccountLinkingStores(NoOpDatabaseClient(), store, store, store),
+                tokenService = tokenService,
+                verifiers = verifiers,
+            )
         val lifecycleService =
             if (includeLifecycleService) {
                 AccountLifecycleService(

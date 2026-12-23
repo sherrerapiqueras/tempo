@@ -6,6 +6,7 @@ import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.features.cloud.domain.model.CloudCredential
 import org.junit.Test
 import java.security.GeneralSecurityException
+import java.security.ProviderException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -26,14 +27,17 @@ class KeystoreCloudCredentialStoreTest {
     private class InMemoryKeyProvider : CloudKeyProvider {
         val keys = mutableMapOf<String, SecretKey>()
         val deletedAliases = mutableListOf<String>()
-        var throwOnGetKey = false
+        var throwOnGetKey: Throwable? = null
+        var throwOnCreateFreshKey: Throwable? = null
+        var throwOnDeleteKey: Throwable? = null
 
         override fun getKey(alias: String): SecretKey? {
-            if (throwOnGetKey) throw GeneralSecurityException("key invalidated")
+            throwOnGetKey?.let { throw it }
             return keys[alias]
         }
 
         override fun createFreshKey(alias: String): SecretKey {
+            throwOnCreateFreshKey?.let { throw it }
             val key =
                 KeyGenerator
                     .getInstance("AES")
@@ -46,6 +50,7 @@ class KeystoreCloudCredentialStoreTest {
         override fun deleteKey(alias: String) {
             deletedAliases += alias
             keys.remove(alias)
+            throwOnDeleteKey?.let { throw it }
         }
     }
 
@@ -197,19 +202,112 @@ class KeystoreCloudCredentialStoreTest {
         assertThat(store.read()).isNull()
 
         store.save(sampleCredential)
-        keyProvider.throwOnGetKey = true
+        keyProvider.throwOnGetKey = GeneralSecurityException("key invalidated")
         assertThat(store.read()).isNull()
 
-        keyProvider.throwOnGetKey = false
+        keyProvider.throwOnGetKey = ProviderException("keystore unavailable")
+        assertThat(store.read()).isNull()
+
+        keyProvider.throwOnGetKey = null
         prefs.values[KeystoreCloudCredentialStore.KEY_BLOB] = "not-valid-base64"
         assertThat(store.read()).isNull()
 
-        val key = keyProvider.getKey(prefs.getString(KeystoreCloudCredentialStore.KEY_ALIAS_IN_USE, null)!!)!!
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key) }
+        val activeAlias = prefs.getString(KeystoreCloudCredentialStore.KEY_ALIAS_IN_USE, null)!!
+        val key = keyProvider.getKey(activeAlias)!!
+        val cipher =
+            Cipher.getInstance("AES/GCM/NoPadding").apply {
+                init(Cipher.ENCRYPT_MODE, key)
+                updateAAD(activeAlias.encodeToByteArray())
+            }
         val badJsonBlob =
             Base64.Default.encode(cipher.iv) + "." + Base64.Default.encode(cipher.doFinal("{bad".encodeToByteArray()))
         prefs.values[KeystoreCloudCredentialStore.KEY_BLOB] = badJsonBlob
         assertThat(store.read()).isNull()
+    }
+
+    @Test
+    fun givenCorruptExpiresAt_whenReading_thenReturnsNullWithoutThrowing() {
+        val prefs = InMemorySharedPreferences()
+        val keyProvider = InMemoryKeyProvider()
+        val store = KeystoreCloudCredentialStore(prefsProvider = { prefs }, keyProvider = keyProvider)
+
+        val alias = KeystoreCloudCredentialStore.KEY_ALIAS_ALTERNATE
+        val key = keyProvider.createFreshKey(alias)
+        val payload =
+            """
+            {
+              "accountId": "acc-1",
+              "deviceId": "dev-1",
+              "accessToken": "access-1",
+              "refreshToken": "refresh-1",
+              "tokenType": "Bearer",
+              "expiresAt": "not-an-iso-timestamp"
+            }
+            """.trimIndent()
+        val cipher =
+            Cipher.getInstance("AES/GCM/NoPadding").apply {
+                init(Cipher.ENCRYPT_MODE, key)
+                updateAAD(alias.encodeToByteArray())
+            }
+        val blob =
+            Base64.Default.encode(cipher.iv) + "." +
+                Base64.Default.encode(cipher.doFinal(payload.encodeToByteArray()))
+        prefs.values[KeystoreCloudCredentialStore.KEY_ALIAS_IN_USE] = alias
+        prefs.values[KeystoreCloudCredentialStore.KEY_BLOB] = blob
+
+        assertThat(store.read()).isNull()
+    }
+
+    @Test
+    fun givenAadMismatchOrNon12ByteIv_whenReading_thenFailsClosedWithNull() {
+        val prefs = InMemorySharedPreferences()
+        val keyProvider = InMemoryKeyProvider()
+        val store = KeystoreCloudCredentialStore(prefsProvider = { prefs }, keyProvider = keyProvider)
+
+        store.save(sampleCredential)
+        val activeAlias = prefs.getString(KeystoreCloudCredentialStore.KEY_ALIAS_IN_USE, null)!!
+        val otherAlias =
+            if (activeAlias == KeystoreCloudCredentialStore.KEY_ALIAS) {
+                KeystoreCloudCredentialStore.KEY_ALIAS_ALTERNATE
+            } else {
+                KeystoreCloudCredentialStore.KEY_ALIAS
+            }
+        val activeKey = keyProvider.getKey(activeAlias)!!
+        // Swap key under the other alias so key matches but AAD does not.
+        keyProvider.keys[otherAlias] = activeKey
+        prefs.values[KeystoreCloudCredentialStore.KEY_ALIAS_IN_USE] = otherAlias
+        assertThat(store.read()).isNull()
+
+        // Non-12-byte IV must be rejected cleanly.
+        val sixteenByteIv = ByteArray(16) { it.toByte() }
+        val eightByteIv = ByteArray(8) { it.toByte() }
+        prefs.values[KeystoreCloudCredentialStore.KEY_ALIAS_IN_USE] = activeAlias
+        prefs.values[KeystoreCloudCredentialStore.KEY_BLOB] =
+            Base64.Default.encode(sixteenByteIv) + "." + Base64.Default.encode(ByteArray(32))
+        assertThat(store.read()).isNull()
+
+        prefs.values[KeystoreCloudCredentialStore.KEY_BLOB] =
+            Base64.Default.encode(eightByteIv) + "." + Base64.Default.encode(ByteArray(32))
+        assertThat(store.read()).isNull()
+    }
+
+    @Test
+    fun givenProviderExceptionOnSaveOrCleanup_whenSaving_thenCleansUpAndPreservesOriginalFailure() {
+        val prefs = InMemorySharedPreferences()
+        val keyProvider = InMemoryKeyProvider()
+        val store = KeystoreCloudCredentialStore(prefsProvider = { prefs }, keyProvider = keyProvider)
+
+        keyProvider.throwOnCreateFreshKey = ProviderException("keygen failed")
+        val thrown = runCatching { store.save(sampleCredential) }.exceptionOrNull()
+        assertThat(thrown).isInstanceOf(ProviderException::class.java)
+        assertThat(keyProvider.deletedAliases).contains(KeystoreCloudCredentialStore.KEY_ALIAS_ALTERNATE)
+
+        keyProvider.throwOnCreateFreshKey = null
+        store.save(sampleCredential)
+        prefs.commitResult = false
+        keyProvider.throwOnDeleteKey = ProviderException("delete failed")
+        val commitError = runCatching { store.save(sampleCredential) }.exceptionOrNull()
+        assertThat(commitError).isInstanceOf(IllegalStateException::class.java)
     }
 
     @Test
@@ -278,7 +376,11 @@ class KeystoreCloudCredentialStoreTest {
         val store = KeystoreCloudCredentialStore(prefsProvider = { prefs }, keyProvider = keyProvider)
 
         val key = keyProvider.createFreshKey(KeystoreCloudCredentialStore.KEY_ALIAS)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key) }
+        val cipher =
+            Cipher.getInstance("AES/GCM/NoPadding").apply {
+                init(Cipher.ENCRYPT_MODE, key)
+                updateAAD(KeystoreCloudCredentialStore.KEY_ALIAS.encodeToByteArray())
+            }
         val legacyJson =
             """
             {

@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
 import java.net.URI
+import java.security.MessageDigest
 import java.text.ParseException
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -61,21 +62,39 @@ class GoogleIdTokenVerifier(
 
     override val provider: IdentityProvider = IdentityProvider.GOOGLE
 
-    override suspend fun verify(idToken: String): VerifiedOidcIdentity {
-        if (configuredClientIds.isEmpty()) {
-            throw ServiceUnavailableException(detail = GOOGLE_NOT_CONFIGURED_DETAIL)
-        }
-        if (idToken.isBlank() || idToken.length > MAX_ID_TOKEN_LENGTH) {
-            throw UnauthorizedException(detail = INVALID_ID_TOKEN_DETAIL)
-        }
+    override suspend fun verify(
+        idToken: String,
+        expectedNonce: String?,
+    ): VerifiedOidcIdentity {
+        validateVerifyInputs(idToken, expectedNonce)
         return withContext(ioDispatcher) {
-            processToken(idToken)
+            processToken(idToken = idToken, expectedNonce = expectedNonce)
         }
     }
 
-    private fun processToken(idToken: String): VerifiedOidcIdentity =
+    private fun validateVerifyInputs(
+        idToken: String,
+        expectedNonce: String?,
+    ) {
+        if (configuredClientIds.isEmpty()) {
+            throw ServiceUnavailableException(detail = GOOGLE_NOT_CONFIGURED_DETAIL)
+        }
+        val invalidInput =
+            idToken.isBlank() ||
+                idToken.length > MAX_ID_TOKEN_LENGTH ||
+                (expectedNonce != null && expectedNonce.isBlank())
+        if (invalidInput) {
+            throw UnauthorizedException(detail = INVALID_ID_TOKEN_DETAIL)
+        }
+    }
+
+    private fun processToken(
+        idToken: String,
+        expectedNonce: String?,
+    ): VerifiedOidcIdentity =
         try {
             val claims = processor.process(idToken, null)
+            expectedNonce?.let { validateNonce(claims, it) }
             val subject =
                 claims.subject
                     ?.trim()
@@ -101,18 +120,46 @@ class GoogleIdTokenVerifier(
             throw UnauthorizedException(detail = INVALID_ID_TOKEN_DETAIL)
         }
 
+    private fun validateNonce(
+        claims: JWTClaimsSet,
+        expectedNonce: String,
+    ) {
+        val actualNonce =
+            try {
+                claims.getStringClaim(NONCE_CLAIM)
+            } catch (_: ParseException) {
+                null
+            }
+        val matches =
+            !actualNonce.isNullOrBlank() &&
+                MessageDigest.isEqual(
+                    actualNonce.toByteArray(Charsets.UTF_8),
+                    expectedNonce.toByteArray(Charsets.UTF_8),
+                )
+        if (!matches) {
+            throw UnauthorizedException(detail = INVALID_ID_TOKEN_DETAIL)
+        }
+    }
+
     private fun validateClaims(claims: JWTClaimsSet) {
         val now = clock()
+        val audiences = claims.audience.orEmpty()
+        val authorizedParty = extractAuthorizedParty(claims)
         val expirationDate = claims.expirationTime
         val issuedAtDate = claims.issueTime
+        val notBeforeDate = claims.notBeforeTime
         val failure =
             when {
                 claims.issuer !in ALLOWED_ISSUERS -> {
                     "Invalid issuer"
                 }
 
-                claims.audience.orEmpty().none { it in configuredClientIds } -> {
+                audiences.none { it in configuredClientIds } -> {
                     "Invalid audience"
+                }
+
+                audiences.size > 1 && authorizedParty !in configuredClientIds -> {
+                    "Invalid authorized party"
                 }
 
                 expirationDate == null -> {
@@ -125,6 +172,10 @@ class GoogleIdTokenVerifier(
 
                 issuedAtDate != null && Instant.fromEpochMilliseconds(issuedAtDate.time) > now + CLOCK_SKEW -> {
                     "Token issued in the future"
+                }
+
+                notBeforeDate != null && Instant.fromEpochMilliseconds(notBeforeDate.time) > now + CLOCK_SKEW -> {
+                    "Token not yet valid"
                 }
 
                 claims.subject.isNullOrBlank() -> {
@@ -140,6 +191,13 @@ class GoogleIdTokenVerifier(
         }
     }
 
+    private fun extractAuthorizedParty(claims: JWTClaimsSet): String? =
+        try {
+            claims.getStringClaim(AZP_CLAIM)
+        } catch (_: ParseException) {
+            null
+        }
+
     companion object {
         const val GOOGLE_JWKS_URI = "https://www.googleapis.com/oauth2/v3/certs"
         val ALLOWED_ISSUERS: Set<String> =
@@ -149,6 +207,8 @@ class GoogleIdTokenVerifier(
             )
         private val CLOCK_SKEW: Duration = 60.seconds
         private const val MAX_ID_TOKEN_LENGTH = 8192
+        private const val AZP_CLAIM = "azp"
+        private const val NONCE_CLAIM = "nonce"
         private const val GOOGLE_NOT_CONFIGURED_DETAIL = "Google sign-in is not configured."
         private const val INVALID_ID_TOKEN_DETAIL = "Invalid identity token."
         private const val JWKS_UNAVAILABLE_DETAIL = "Identity provider verification is temporarily unavailable."

@@ -95,6 +95,7 @@ data class AppConfig(
     val authJwtIssuer: String = DEFAULT_AUTH_JWT_ISSUER,
     val googleOauthClientIds: List<String> = emptyList(),
     val googleWebClientId: String = "",
+    val trustedProxyHops: Int = DEFAULT_TRUSTED_PROXY_HOPS,
 ) {
     val readinessTimeout: Duration
         get() = readinessTimeoutMs.milliseconds
@@ -106,7 +107,8 @@ data class AppConfig(
             "authJwtSecret=${SecretValue.REDACTED}, authJwtPreviousSecret=$previousSecretStatus, " +
             "authTokenPepper=${SecretValue.REDACTED}, authJwtIssuer=$authJwtIssuer, " +
             "googleOauthClientIdsCount=${googleOauthClientIds.size}, " +
-            "googleWebClientIdConfigured=${googleWebClientId.isNotEmpty()})"
+            "googleWebClientIdConfigured=${googleWebClientId.isNotEmpty()}, " +
+            "trustedProxyHops=$trustedProxyHops)"
     }
 
     override fun toString(): String = toSafeSummary()
@@ -123,11 +125,13 @@ data class AppConfig(
         const val ENV_AUTH_JWT_ISSUER = "AUTH_JWT_ISSUER"
         const val ENV_GOOGLE_OAUTH_CLIENT_IDS = "GOOGLE_OAUTH_CLIENT_IDS"
         const val ENV_GOOGLE_WEB_CLIENT_ID = "GOOGLE_WEB_CLIENT_ID"
+        const val ENV_TRUSTED_PROXY_HOPS = "TRUSTED_PROXY_HOPS"
 
         const val DEFAULT_PORT = 8080
         const val MIN_PORT = 1
         const val MAX_PORT = 65535
         const val DEFAULT_READINESS_TIMEOUT_MS = 2000
+        const val DEFAULT_TRUSTED_PROXY_HOPS = 1
         const val MIN_SECRET_BYTES = 32
         const val DEFAULT_AUTH_JWT_ISSUER = "tempo-backend"
         const val LOCAL_DEFAULT_DATABASE_URL = "jdbc:postgresql://localhost:5432/tempo"
@@ -141,30 +145,23 @@ data class AppConfig(
             val port = parsePort(env[ENV_PORT], errors)
             val databaseUrl = parseDatabaseUrl(env[ENV_DATABASE_URL], environment, errors)
             val logFormat = parseLogFormat(env[ENV_LOG_FORMAT], environment, errors)
-            val readinessTimeoutMs = parseReadinessTimeoutMs(env[ENV_READINESS_TIMEOUT_MS], errors)
-            val authJwtSecret =
-                parseRequiredSecret(
-                    key = ENV_AUTH_JWT_SECRET,
-                    raw = env[ENV_AUTH_JWT_SECRET],
-                    environment = environment,
-                    localDefault = LOCAL_DEFAULT_AUTH_JWT_SECRET,
-                    errors = errors,
+            val readinessTimeoutMs =
+                parsePositiveInt(
+                    ENV_READINESS_TIMEOUT_MS,
+                    env[ENV_READINESS_TIMEOUT_MS],
+                    DEFAULT_READINESS_TIMEOUT_MS,
+                    errors,
                 )
-            val authJwtPreviousSecret =
-                parseOptionalSecret(
-                    key = ENV_AUTH_JWT_PREVIOUS_SECRET,
-                    raw = env[ENV_AUTH_JWT_PREVIOUS_SECRET],
-                    errors = errors,
+            val trustedProxyHops =
+                parsePositiveInt(
+                    ENV_TRUSTED_PROXY_HOPS,
+                    env[ENV_TRUSTED_PROXY_HOPS],
+                    DEFAULT_TRUSTED_PROXY_HOPS,
+                    errors,
                 )
-            val authTokenPepper =
-                parseRequiredSecret(
-                    key = ENV_AUTH_TOKEN_PEPPER,
-                    raw = env[ENV_AUTH_TOKEN_PEPPER],
-                    environment = environment,
-                    localDefault = LOCAL_DEFAULT_AUTH_TOKEN_PEPPER,
-                    errors = errors,
-                )
-            val authJwtIssuer = env[ENV_AUTH_JWT_ISSUER]?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_AUTH_JWT_ISSUER
+            val authSecrets = parseAuthSecrets(env, environment, errors)
+            val authJwtIssuer =
+                env[ENV_AUTH_JWT_ISSUER]?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_AUTH_JWT_ISSUER
             val googleOauthClientIds = parseCommaSeparatedList(env[ENV_GOOGLE_OAUTH_CLIENT_IDS])
             val googleWebClientId = env[ENV_GOOGLE_WEB_CLIENT_ID]?.trim().orEmpty()
 
@@ -178,14 +175,51 @@ data class AppConfig(
                 databaseUrl = checkNotNull(databaseUrl),
                 logFormat = checkNotNull(logFormat),
                 readinessTimeoutMs = checkNotNull(readinessTimeoutMs),
-                authJwtSecret = checkNotNull(authJwtSecret),
-                authJwtPreviousSecret = authJwtPreviousSecret,
-                authTokenPepper = checkNotNull(authTokenPepper),
+                authJwtSecret = checkNotNull(authSecrets.jwtSecret),
+                authJwtPreviousSecret = authSecrets.jwtPreviousSecret,
+                authTokenPepper = checkNotNull(authSecrets.tokenPepper),
                 authJwtIssuer = authJwtIssuer,
                 googleOauthClientIds = googleOauthClientIds,
                 googleWebClientId = googleWebClientId,
+                trustedProxyHops = checkNotNull(trustedProxyHops),
             )
         }
+
+        private data class ParsedAuthSecrets(
+            val jwtSecret: SecretValue?,
+            val jwtPreviousSecret: SecretValue?,
+            val tokenPepper: SecretValue?,
+        )
+
+        private fun parseAuthSecrets(
+            env: Map<String, String>,
+            environment: AppEnvironment?,
+            errors: MutableList<String>,
+        ): ParsedAuthSecrets =
+            ParsedAuthSecrets(
+                jwtSecret =
+                    parseRequiredSecret(
+                        key = ENV_AUTH_JWT_SECRET,
+                        raw = env[ENV_AUTH_JWT_SECRET],
+                        environment = environment,
+                        localDefault = LOCAL_DEFAULT_AUTH_JWT_SECRET,
+                        errors = errors,
+                    ),
+                jwtPreviousSecret =
+                    parseOptionalSecret(
+                        key = ENV_AUTH_JWT_PREVIOUS_SECRET,
+                        raw = env[ENV_AUTH_JWT_PREVIOUS_SECRET],
+                        errors = errors,
+                    ),
+                tokenPepper =
+                    parseRequiredSecret(
+                        key = ENV_AUTH_TOKEN_PEPPER,
+                        raw = env[ENV_AUTH_TOKEN_PEPPER],
+                        environment = environment,
+                        localDefault = LOCAL_DEFAULT_AUTH_TOKEN_PEPPER,
+                        errors = errors,
+                    ),
+            )
 
         fun localDefaults(): AppConfig = fromEnv(mapOf(ENV_TEMPO_ENV to AppEnvironment.LOCAL.envValue))
 
@@ -265,16 +299,18 @@ data class AppConfig(
             return parsed
         }
 
-        private fun parseReadinessTimeoutMs(
+        private fun parsePositiveInt(
+            key: String,
             raw: String?,
+            defaultValue: Int,
             errors: MutableList<String>,
         ): Int? =
             if (raw.isNullOrBlank()) {
-                DEFAULT_READINESS_TIMEOUT_MS
+                defaultValue
             } else {
                 val parsed = raw.trim().toIntOrNull()
                 if (parsed == null || parsed <= 0) {
-                    errors += "$ENV_READINESS_TIMEOUT_MS: invalid value '${raw.trim()}'; expected a positive integer"
+                    errors += "$key: invalid value '${raw.trim()}'; expected a positive integer"
                     null
                 } else {
                     parsed
@@ -320,14 +356,6 @@ data class AppConfig(
             return validateSecretLength(key, trimmed, errors)
         }
 
-        private fun parseCommaSeparatedList(raw: String?): List<String> =
-            raw
-                ?.split(',')
-                ?.map { it.trim() }
-                ?.filter { it.isNotEmpty() }
-                ?.distinct()
-                .orEmpty()
-
         private fun validateSecretLength(
             key: String,
             trimmed: String,
@@ -342,3 +370,11 @@ data class AppConfig(
             }
     }
 }
+
+private fun parseCommaSeparatedList(raw: String?): List<String> =
+    raw
+        ?.split(',')
+        ?.map { it.trim() }
+        ?.filter { it.isNotEmpty() }
+        ?.distinct()
+        .orEmpty()

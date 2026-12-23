@@ -12,24 +12,17 @@ import com.mandrecode.tempo.features.cloud.domain.model.CloudError
 import com.mandrecode.tempo.features.cloud.domain.model.CloudRestoreState
 import com.mandrecode.tempo.features.cloud.domain.model.CloudResult
 import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
-import com.mandrecode.tempo.features.cloud.domain.repository.CloudCredentialStore
-import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
-import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
-import io.ktor.serialization.kotlinx.json.json
-import io.mockk.coEvery
 import io.mockk.coVerify
-import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Instant
@@ -51,69 +44,9 @@ class CloudAccountRepositoryImplTest {
             expiresAt = sampleExpiry,
         )
 
-    private class FakeCredentialStore(
-        var stored: CloudCredential? = null,
-        var storedLabel: String? = null,
-    ) : CloudCredentialStore {
-        var clearCalls = 0
-        var saveCalls = 0
-        var failSaveWith: Exception? = null
+    private fun backupRepo(hasData: Boolean): BackupRepository = testBackupRepo(hasData)
 
-        override fun read(): CloudCredential? = stored
-
-        override fun save(credential: CloudCredential) {
-            failSaveWith?.let { throw it }
-            saveCalls++
-            if (stored?.accountId != credential.accountId) {
-                storedLabel = null
-            }
-            stored = credential
-        }
-
-        override fun save(
-            credential: CloudCredential,
-            displayLabel: String?,
-        ) {
-            failSaveWith?.let { throw it }
-            saveCalls++
-            stored = credential
-            storedLabel = displayLabel?.trim()?.takeIf { it.isNotEmpty() }
-        }
-
-        override fun readDisplayLabel(): String? = storedLabel
-
-        override fun saveDisplayLabel(displayLabel: String?) {
-            storedLabel = displayLabel?.trim()?.takeIf { it.isNotEmpty() }
-        }
-
-        override fun clear() {
-            clearCalls++
-            stored = null
-            storedLabel = null
-        }
-    }
-
-    private fun backupRepo(hasData: Boolean): BackupRepository =
-        mockk {
-            coEvery { hasUserData() } returns hasData
-        }
-
-    private fun apiClient(engine: MockEngine): CloudAccountApiClient =
-        CloudAccountApiClient(
-            httpClient =
-                HttpClient(engine) {
-                    expectSuccess = false
-                    install(ContentNegotiation) {
-                        json(
-                            Json {
-                                ignoreUnknownKeys = true
-                                explicitNulls = false
-                            },
-                        )
-                    }
-                },
-            baseUrl = "https://api.tempo.test",
-        )
+    private fun apiClient(engine: MockEngine): CloudAccountApiClient = testCloudApiClient(engine)
 
     private fun createRepository(
         engine: MockEngine,
@@ -121,12 +54,12 @@ class CloudAccountRepositoryImplTest {
         transferStore: FakeCloudSecretTransferStore = FakeCloudSecretTransferStore(),
         backupRepository: BackupRepository = backupRepo(hasData = false),
         flags: FeatureFlags = enabledFlags,
-    ) = CloudAccountRepositoryImpl(
-        apiClient = apiClient(engine),
-        credentialStore = store,
-        secretTransferStore = transferStore,
-        hasLocalData = HasLocalDataUseCase(backupRepository),
-        featureFlags = flags,
+    ) = testCloudAccountRepository(
+        engine = engine,
+        store = store,
+        transferStore = transferStore,
+        backupRepository = backupRepository,
+        flags = flags,
     )
 
     @Test
@@ -141,7 +74,20 @@ class CloudAccountRepositoryImplTest {
             val store = FakeCredentialStore(stored = initialCredential)
             val transferStore = FakeCloudSecretTransferStore(storedCredential = initialCredential)
             val backupRepository = backupRepo(hasData = true)
-            val repository = createRepository(engine, store, transferStore, backupRepository, disabledFlags)
+            var prefsAccesses = 0
+            val prefs = InMemorySharedPreferences()
+            val repository =
+                CloudAccountRepositoryImpl(
+                    apiClient = apiClient(engine),
+                    credentialStore = store,
+                    secretTransferStore = transferStore,
+                    hasLocalData = HasLocalDataUseCase(backupRepository),
+                    featureFlags = disabledFlags,
+                    pendingDeletePrefsProvider = {
+                        prefsAccesses++
+                        prefs
+                    },
+                )
 
             assertThat(repository.currentAccount.value).isNull()
             assertThat(repository.createAnonymousAccount()).isEqualTo(CloudResult.Failure(CloudError.Disabled))
@@ -163,6 +109,7 @@ class CloudAccountRepositoryImplTest {
             assertThat(transferStore.readCredentialCalls).isEqualTo(0)
             assertThat(transferStore.saveCredentialCalls).isEqualTo(0)
             assertThat(transferStore.deleteCredentialCalls).isEqualTo(0)
+            assertThat(prefsAccesses).isEqualTo(0)
             coVerify(exactly = 0) { backupRepository.hasUserData() }
         }
 

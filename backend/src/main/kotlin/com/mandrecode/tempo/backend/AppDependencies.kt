@@ -10,6 +10,7 @@ import com.mandrecode.tempo.backend.features.accounts.auth.AccountAuthService
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountLifecycleHooks
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountLifecycleService
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountLinkingService
+import com.mandrecode.tempo.backend.features.accounts.auth.AccountLinkingStores
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountMergeParticipant
 import com.mandrecode.tempo.backend.features.accounts.auth.AppleIdTokenVerifier
 import com.mandrecode.tempo.backend.features.accounts.auth.GoogleIdTokenVerifier
@@ -37,7 +38,7 @@ data class AppDependencies(
     val readinessCheck: ReadinessCheck,
     val metrics: BackendMetrics = StructuredLogBackendMetrics(),
     val tokenService: TokenService = TokenService.fromConfig(config),
-    val rateLimiters: AccountRateLimiters = AccountRateLimiters.defaults(),
+    val rateLimiters: AccountRateLimiters = AccountRateLimiters.defaults(trustedProxyHops = config.trustedProxyHops),
     val accountAuthService: AccountAuthService? = null,
     val accountLinkingService: AccountLinkingService? = null,
     val accountLifecycleService: AccountLifecycleService? = null,
@@ -56,7 +57,8 @@ data class AppDependencies(
             readinessCheck: ReadinessCheck = ReadinessCheck { true },
             metrics: BackendMetrics = StructuredLogBackendMetrics(),
             tokenService: TokenService = TokenService.fromConfig(config),
-            rateLimiters: AccountRateLimiters = AccountRateLimiters.defaults(),
+            rateLimiters: AccountRateLimiters =
+                AccountRateLimiters.defaults(trustedProxyHops = config.trustedProxyHops),
             accountAuthService: AccountAuthService? = null,
             accountLinkingService: AccountLinkingService? = null,
             accountLifecycleService: AccountLifecycleService? = null,
@@ -89,7 +91,8 @@ data class AppDependencies(
             databaseClient: DatabaseClient,
             databaseHealthCheck: DatabaseHealthCheck,
             metrics: BackendMetrics = StructuredLogBackendMetrics(),
-            rateLimiters: AccountRateLimiters = AccountRateLimiters.defaults(),
+            rateLimiters: AccountRateLimiters =
+                AccountRateLimiters.defaults(trustedProxyHops = config.trustedProxyHops),
             mergeParticipants: List<AccountMergeParticipant> = emptyList(),
             deletionParticipants: List<AccountDeletionParticipant> = emptyList(),
             exportContributors: List<AccountExportContributor> = emptyList(),
@@ -116,9 +119,13 @@ data class AppDependencies(
                 )
             val accountLinkingService =
                 AccountLinkingService(
-                    accountRepository = accountRepository,
-                    deviceRepository = deviceRepository,
-                    linkedIdentityRepository = linkedIdentityRepository,
+                    stores =
+                        AccountLinkingStores(
+                            databaseClient = databaseClient,
+                            accounts = accountRepository,
+                            devices = deviceRepository,
+                            linkedIdentities = linkedIdentityRepository,
+                        ),
                     tokenService = tokenService,
                     verifiers = verifiers,
                     mergeParticipants = mergeParticipants,

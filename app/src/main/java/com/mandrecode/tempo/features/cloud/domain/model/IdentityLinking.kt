@@ -30,7 +30,11 @@ data class CloudAccountSummary(
     val createdAt: Instant,
     val linkedProviders: List<IdentityProvider>,
     val deviceCount: Int,
-)
+) {
+    override fun toString(): String =
+        "CloudAccountSummary(accountId=[REDACTED], createdAt=$createdAt, " +
+            "linkedProviders=$linkedProviders, deviceCount=$deviceCount)"
+}
 
 /**
  * Domain outcome returned by `POST /v1/account/link` (#292).
@@ -61,20 +65,27 @@ data class AccountLinkResult(
     val accountId: String? = null,
     val linkedProviders: List<IdentityProvider> = emptyList(),
     val credential: CloudCredential? = null,
-)
+) {
+    override fun toString(): String =
+        "AccountLinkResult(outcome=$outcome, accountId=${accountId?.let { "[REDACTED]" }}, " +
+            "linkedProviders=$linkedProviders, credential=$credential)"
+}
 
 /**
  * Verified Google ID token returned by the platform credential prompt (#292).
  *
  * [displayLabel] is strictly device-local and MUST never be sent to the Tempo backend or logged.
+ * [rawNonce] binds the ID token to this sign-in/link attempt via its SHA-256 hex digest and MUST never be logged.
  */
 data class GoogleIdTokenCredential(
     val idToken: String,
     val displayLabel: String? = null,
+    val rawNonce: String? = null,
 ) {
     override fun toString(): String =
         "GoogleIdTokenCredential(" +
-            "idToken=[REDACTED], hasDisplayLabel=${!displayLabel.isNullOrBlank()})"
+            "idToken=[REDACTED], rawNonce=${rawNonce?.let { "[REDACTED]" }}, " +
+            "hasDisplayLabel=${!displayLabel.isNullOrBlank()})"
 }
 
 /**

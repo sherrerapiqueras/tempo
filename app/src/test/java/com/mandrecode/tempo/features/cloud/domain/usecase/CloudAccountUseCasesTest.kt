@@ -87,17 +87,27 @@ class CloudAccountUseCasesTest {
             val repository =
                 mockk<CloudAccountRepository>(relaxed = true) {
                     coEvery { getAccountSummary() } returns CloudResult.Success(summary)
-                    coEvery { linkGoogleAccount("tok", "Sergio", true) } returns CloudResult.Success(linkResult)
-                    coEvery { signInWithGoogle("tok", "Sergio") } returns CloudResult.Success(sampleAccount)
+                    coEvery { linkGoogleAccount("tok", "Sergio", true, "nonce-1") } returns
+                        CloudResult.Success(linkResult)
+                    coEvery { signInWithGoogle("tok", "Sergio", null) } returns CloudResult.Success(sampleAccount)
                 }
 
             assertThat(GetCloudAccountSummaryUseCase(repository, dispatcher)())
                 .isEqualTo(CloudResult.Success(summary))
             assertThat(
-                LinkGoogleAccountUseCase(repository, dispatcher)(" tok ", " Sergio ", confirmMerge = true),
+                LinkGoogleAccountUseCase(repository, dispatcher)(
+                    idToken = " tok ",
+                    displayLabel = " Sergio ",
+                    confirmMerge = true,
+                    nonce = " nonce-1 ",
+                ),
             ).isEqualTo(CloudResult.Success(linkResult))
             assertThat(
-                SignInWithGoogleUseCase(repository, dispatcher)(" tok ", " Sergio "),
+                SignInWithGoogleUseCase(repository, dispatcher)(
+                    idToken = " tok ",
+                    displayLabel = " Sergio ",
+                    nonce = "   ",
+                ),
             ).isEqualTo(CloudResult.Success(sampleAccount))
 
             assertThat(LinkGoogleAccountUseCase(repository, dispatcher)("   "))
@@ -106,8 +116,14 @@ class CloudAccountUseCasesTest {
                 .isEqualTo(CloudResult.Failure(CloudError.InvalidRequest))
 
             val credFormatted =
-                GoogleIdTokenCredential(idToken = "super-secret-jwt", displayLabel = "Sergio").toString()
+                GoogleIdTokenCredential(
+                    idToken = "super-secret-jwt",
+                    displayLabel = "Sergio",
+                    rawNonce = "super-secret-nonce",
+                ).toString()
             assertThat(credFormatted).doesNotContain("super-secret-jwt")
+            assertThat(credFormatted).doesNotContain("super-secret-nonce")
+            assertThat(credFormatted).doesNotContain("Sergio")
             assertThat(credFormatted).contains("[REDACTED]")
         }
 

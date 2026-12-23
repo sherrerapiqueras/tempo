@@ -55,6 +55,12 @@ abstract class CloudAccountModule {
         fun provideCloudHttpClient(): HttpClient =
             HttpClient(OkHttp) {
                 expectSuccess = false
+                followRedirects = false
+                engine {
+                    config {
+                        retryOnConnectionFailure(false)
+                    }
+                }
                 install(ContentNegotiation) {
                     json(
                         Json {

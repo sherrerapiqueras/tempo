@@ -220,6 +220,23 @@ fun googleWebClientIdValue(): String {
     return "\"$escaped\""
 }
 
+val releaseApiBaseUrl = providers.gradleProperty("tempo.apiBaseUrl").map { it.trim() }.orElse("")
+val validateReleaseApiBaseUrl =
+    tasks.register("validateReleaseApiBaseUrl") {
+        val apiBaseUrl = releaseApiBaseUrl
+        doLast {
+            val value = apiBaseUrl.get()
+            if (value.isNotEmpty() && !value.startsWith("https://", ignoreCase = true)) {
+                throw GradleException(
+                    "Release tempo.apiBaseUrl must start with https://, but found '$value'",
+                )
+            }
+        }
+    }
+tasks.matching { it.name == "preReleaseBuild" || it.name == "generateReleaseBuildConfig" }.configureEach {
+    dependsOn(validateReleaseApiBaseUrl)
+}
+
 fun featureFlagValue(
     name: String,
     buildValue: Boolean,

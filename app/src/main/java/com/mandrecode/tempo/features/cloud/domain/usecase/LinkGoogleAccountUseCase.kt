@@ -24,6 +24,7 @@ class LinkGoogleAccountUseCase
             idToken: String,
             displayLabel: String? = null,
             confirmMerge: Boolean = false,
+            nonce: String? = null,
         ): CloudResult<AccountLinkResult> =
             withContext(ioDispatcher) {
                 if (idToken.isBlank()) {
@@ -33,6 +34,7 @@ class LinkGoogleAccountUseCase
                         idToken = idToken.trim(),
                         displayLabel = displayLabel?.trim()?.takeIf { it.isNotEmpty() },
                         confirmMerge = confirmMerge,
+                        nonce = nonce?.trim()?.takeIf { it.isNotEmpty() },
                     )
                 }
             }

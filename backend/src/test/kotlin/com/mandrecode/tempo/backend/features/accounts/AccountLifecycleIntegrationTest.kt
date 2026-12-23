@@ -10,6 +10,7 @@ import com.mandrecode.tempo.backend.features.accounts.auth.AccountAuthService
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountLifecycleHooks
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountLifecycleService
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountLinkingService
+import com.mandrecode.tempo.backend.features.accounts.auth.AccountLinkingStores
 import com.mandrecode.tempo.backend.features.accounts.auth.OidcTokenVerifier
 import com.mandrecode.tempo.backend.features.accounts.auth.TokenService
 import com.mandrecode.tempo.backend.features.accounts.auth.VerifiedOidcIdentity
@@ -244,7 +245,10 @@ class AccountLifecycleIntegrationTest {
             object : OidcTokenVerifier {
                 override val provider: IdentityProvider = IdentityProvider.GOOGLE
 
-                override suspend fun verify(idToken: String): VerifiedOidcIdentity =
+                override suspend fun verify(
+                    idToken: String,
+                    expectedNonce: String?,
+                ): VerifiedOidcIdentity =
                     if (idToken == "valid-google-token") {
                         VerifiedOidcIdentity(IdentityProvider.GOOGLE, "opaque-sub-pg")
                     } else {
@@ -257,7 +261,11 @@ class AccountLifecycleIntegrationTest {
             tokenService = tokenService,
             accountAuthService = AccountAuthService(accountRepo, deviceRepo, tokenService, clock = { fixedNow }),
             accountLinkingService =
-                AccountLinkingService(accountRepo, deviceRepo, linkedIdentityRepo, tokenService, verifiers),
+                AccountLinkingService(
+                    stores = AccountLinkingStores(client, accountRepo, deviceRepo, linkedIdentityRepo),
+                    tokenService = tokenService,
+                    verifiers = verifiers,
+                ),
             accountLifecycleService =
                 AccountLifecycleService(
                     accountRepository = accountRepo,
