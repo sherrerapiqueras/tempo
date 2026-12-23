@@ -908,4 +908,29 @@
     <string name="cloud_account_delete_confirm">Delete account</string>
     <string name="cloud_account_delete_success">Cloud account deleted. Your local data is untouched.</string>
     <string name="cloud_account_deleting">Deleting cloud account…</string>
+
+    <!-- Hidden Settings feature flags menu (debug builds) -->
+    <string name="feature_flags_section_title">Developer</string>
+    <string name="feature_flags_title">Feature flags</string>
+    <string name="feature_flags_entry_subtitle">Override build-time feature flags</string>
+    <string name="feature_flags_flags_section_title">Flags</string>
+    <string name="feature_flags_actions_section_title">Actions</string>
+    <string name="feature_flags_build_value">Turned on for good in #%1$d · this build: %2$s</string>
+    <string name="feature_flags_on">on</string>
+    <string name="feature_flags_off">off</string>
+    <string name="feature_flags_overridden">Overridden</string>
+    <string name="feature_flags_reset">Reset</string>
+    <string name="feature_flags_restart_note">Changes apply when Tempo starts again.</string>
+    <string name="feature_flags_restart">Restart Tempo</string>
+    <string name="feature_flags_restart_description">Close and reopen Tempo to apply changes</string>
+    <string name="feature_flags_reset_all">Reset all overrides</string>
+    <string name="feature_flags_reset_all_description">Restore every flag to its build value</string>
+    <string name="feature_flags_hide_menu">Hide feature flags menu</string>
+    <string name="feature_flags_hide_menu_description">Lock this menu until unlocked again from About</string>
+    <string name="feature_flags_unlocked">Feature flags menu unlocked</string>
+    <string name="feature_flags_already_unlocked">Feature flags menu is already unlocked</string>
+    <plurals name="feature_flags_steps_remaining">
+        <item quantity="one">You are %1$d step away from unlocking feature flags.</item>
+        <item quantity="other">You are %1$d steps away from unlocking feature flags.</item>
+    </plurals>
 </resources>

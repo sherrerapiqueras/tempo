@@ -6,6 +6,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -52,6 +54,7 @@ fun SettingsContent(
     modifier: Modifier = Modifier,
     onOpenDriveBackup: () -> Unit = {},
     onOpenCloudAccount: () -> Unit = {},
+    onOpenFeatureFlags: () -> Unit = {},
 ) {
     val navigationBarPadding = WindowInsets.navigationBars.asPaddingValues()
 
@@ -80,7 +83,15 @@ fun SettingsContent(
         AboutSection(
             appVersion = uiState.appVersion,
             onOnboardingClick = onOnboardingClick,
+            onVersionClick = { onEvent(SettingsContract.UiEvent.VersionTapped) },
         )
+        AnimatedVisibility(
+            visible = uiState.isFeatureFlagsMenuVisible,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically(),
+        ) {
+            FeatureFlagsSettingsSection(onOpenFeatureFlags = onOpenFeatureFlags)
+        }
     }
 }
 
@@ -231,9 +242,25 @@ private fun LanguageSection() {
 }
 
 @Composable
+private fun FeatureFlagsSettingsSection(onOpenFeatureFlags: () -> Unit) {
+    SettingsSection(title = stringResource(R.string.feature_flags_section_title)) {
+        item {
+            SettingsItem(
+                icon = R.drawable.ic_flag,
+                title = stringResource(R.string.feature_flags_title),
+                subtitle = stringResource(R.string.feature_flags_entry_subtitle),
+                trailingIcon = R.drawable.ic_chevron_right,
+                onClick = onOpenFeatureFlags,
+            )
+        }
+    }
+}
+
+@Composable
 private fun AboutSection(
     appVersion: String,
     onOnboardingClick: () -> Unit,
+    onVersionClick: () -> Unit,
 ) {
     val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -268,11 +295,19 @@ private fun AboutSection(
             repositoryLinkItems(context)
         }
         if (appVersion.isNotEmpty()) {
+            val interactionSource = remember { MutableInteractionSource() }
             Text(
                 text = stringResource(R.string.version_format, appVersion),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth(),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            onClick = onVersionClick,
+                        ),
                 textAlign = TextAlign.Center,
             )
         }

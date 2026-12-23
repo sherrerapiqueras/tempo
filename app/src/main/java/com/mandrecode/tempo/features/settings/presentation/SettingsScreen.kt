@@ -1,8 +1,6 @@
 package com.mandrecode.tempo.features.settings.presentation
 
 import android.app.PendingIntent
-import android.content.Context
-import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -46,7 +44,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mandrecode.tempo.R
@@ -59,7 +56,6 @@ import com.mandrecode.tempo.core.ui.theme.settingsTopBarTitleCollapsed
 import com.mandrecode.tempo.core.ui.theme.settingsTopBarTitleExpanded
 import com.mandrecode.tempo.features.backup.presentation.DriveRestoreEvent
 import com.mandrecode.tempo.features.cloud.presentation.CloudAccountScreen
-import com.mandrecode.tempo.features.settings.presentation.SettingsContract.UiEffect
 
 @Composable
 fun SettingsScreen(
@@ -96,16 +92,21 @@ fun SettingsScreen(
     val requestNotificationPermission = rememberNotificationPermissionRequest()
 
     LaunchedEffect(viewModel) {
+        var activeToast: Toast? = null
+        val showReplacingToast: (String) -> Unit = { message ->
+            activeToast?.cancel()
+            activeToast = Toast.makeText(context, message, Toast.LENGTH_SHORT).also { it.show() }
+        }
         viewModel.uiEffect.collect { effect ->
-            when (effect) {
-                is UiEffect.LaunchDriveConsent -> driveConsent.forBackup(effect.intent)
-                is UiEffect.LaunchDriveRestoreConsent -> driveConsent.forRestore(effect.intent)
-                UiEffect.RequestNotificationPermission -> requestNotificationPermission()
-                is UiEffect.OpenGoogleStorage -> openGoogleStorage(context)
-                is UiEffect.LaunchExportPicker -> exportLauncher.launch(effect.suggestedFileName)
-                is UiEffect.LaunchImportPicker -> importLauncher.launch(arrayOf("application/json"))
-                is UiEffect.ShowMessage -> showMessage(context, effect)
-            }
+            handleSettingsEffect(
+                effect = effect,
+                context = context,
+                driveConsent = driveConsent,
+                requestNotificationPermission = requestNotificationPermission,
+                launchExport = exportLauncher::launch,
+                launchImport = { importLauncher.launch(arrayOf("application/json")) },
+                showReplacingToast = showReplacingToast,
+            )
         }
     }
 
@@ -123,7 +124,7 @@ fun SettingsScreen(
 }
 
 /** The pages Settings shows inside its own overlay. */
-internal enum class SettingsPage { MAIN, DRIVE_BACKUP, CLOUD_ACCOUNT }
+internal enum class SettingsPage { MAIN, DRIVE_BACKUP, CLOUD_ACCOUNT, FEATURE_FLAGS }
 
 /**
  * Settings and its inner pages. An inner page slides in over the main one inside the Settings
@@ -212,6 +213,9 @@ private fun SettingsPageContent(
                     onOpenCloudAccount = {
                         if (uiState.isCloudAccountAvailable) onPageChange(SettingsPage.CLOUD_ACCOUNT)
                     },
+                    onOpenFeatureFlags = {
+                        if (uiState.isFeatureFlagsMenuVisible) onPageChange(SettingsPage.FEATURE_FLAGS)
+                    },
                     modifier = Modifier.padding(padding),
                 )
             }
@@ -234,27 +238,71 @@ private fun SettingsPageContent(
         }
 
         SettingsPage.CLOUD_ACCOUNT -> {
-            if (uiState.isCloudAccountAvailable) {
-                SettingsPageScaffold(
-                    title = stringResource(R.string.cloud_account_title),
-                    showBackButton = true,
-                    showTitle = true,
-                    onBackClick = { onPageChange(SettingsPage.MAIN) },
-                ) { padding ->
-                    CloudAccountScreen(
-                        onOpenDriveBackup = {
-                            if (uiState.isDriveBackupAvailable) {
-                                onPageChange(SettingsPage.DRIVE_BACKUP)
-                            }
-                        },
-                        modifier = Modifier.padding(padding),
-                    )
-                }
-            } else {
-                val currentOnPageChange by rememberUpdatedState(onPageChange)
-                LaunchedEffect(Unit) { currentOnPageChange(SettingsPage.MAIN) }
-            }
+            CloudAccountSettingsPage(
+                uiState = uiState,
+                onPageChange = onPageChange,
+            )
         }
+
+        SettingsPage.FEATURE_FLAGS -> {
+            FeatureFlagsSettingsPage(
+                uiState = uiState,
+                onEvent = onEvent,
+                onPageChange = onPageChange,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CloudAccountSettingsPage(
+    uiState: SettingsContract.UiState,
+    onPageChange: (SettingsPage) -> Unit,
+) {
+    if (uiState.isCloudAccountAvailable) {
+        SettingsPageScaffold(
+            title = stringResource(R.string.cloud_account_title),
+            showBackButton = true,
+            showTitle = true,
+            onBackClick = { onPageChange(SettingsPage.MAIN) },
+        ) { padding ->
+            CloudAccountScreen(
+                onOpenDriveBackup = {
+                    if (uiState.isDriveBackupAvailable) {
+                        onPageChange(SettingsPage.DRIVE_BACKUP)
+                    }
+                },
+                modifier = Modifier.padding(padding),
+            )
+        }
+    } else {
+        val currentOnPageChange by rememberUpdatedState(onPageChange)
+        LaunchedEffect(Unit) { currentOnPageChange(SettingsPage.MAIN) }
+    }
+}
+
+@Composable
+private fun FeatureFlagsSettingsPage(
+    uiState: SettingsContract.UiState,
+    onEvent: (SettingsContract.UiEvent) -> Unit,
+    onPageChange: (SettingsPage) -> Unit,
+) {
+    if (uiState.isFeatureFlagsMenuVisible) {
+        SettingsPageScaffold(
+            title = stringResource(R.string.feature_flags_title),
+            showBackButton = true,
+            showTitle = true,
+            onBackClick = { onPageChange(SettingsPage.MAIN) },
+        ) { padding ->
+            FeatureFlagsContent(
+                uiState = uiState,
+                onEvent = onEvent,
+                modifier = Modifier.padding(padding),
+            )
+        }
+    } else {
+        val currentOnPageChange by rememberUpdatedState(onPageChange)
+        LaunchedEffect(Unit) { currentOnPageChange(SettingsPage.MAIN) }
     }
 }
 
@@ -374,7 +422,7 @@ private fun SettingsTopBar(
 }
 
 /** Shows Google's Drive consent (#306, #307) and reports its result to the flow that asked. */
-private class DriveConsentLaunchers(
+internal class DriveConsentLaunchers(
     val forBackup: (PendingIntent) -> Unit,
     val forRestore: (PendingIntent) -> Unit,
 )
@@ -394,29 +442,6 @@ private fun rememberDriveConsentLaunchers(onEvent: (SettingsContract.UiEvent) ->
         forRestore = { restore.launch(IntentSenderRequest.Builder(it).build()) },
     )
 }
-
-private fun openGoogleStorage(context: Context) {
-    runCatching {
-        context.startActivity(Intent(Intent.ACTION_VIEW, GOOGLE_STORAGE_URL.toUri()))
-    }
-}
-
-private fun showMessage(
-    context: Context,
-    effect: SettingsContract.UiEffect.ShowMessage,
-) {
-    @Suppress("LocalContextGetResourceValueCall")
-    val message =
-        if (effect.formatArgs.isNotEmpty()) {
-            context.getString(effect.message, *effect.formatArgs.toTypedArray())
-        } else {
-            context.getString(effect.message)
-        }
-    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-}
-
-/** Where a Google account's storage is managed and freed. */
-private const val GOOGLE_STORAGE_URL = "https://one.google.com/storage"
 
 /** The page being covered moves a third as far as the one sliding in, like a pushed screen. */
 private const val UNDERLAY_SLIDE_DIVISOR = 3
