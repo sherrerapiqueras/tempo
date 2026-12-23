@@ -1,5 +1,6 @@
 package com.mandrecode.tempo.features.cloud.presentation
 
+import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -12,6 +13,8 @@ import com.mandrecode.tempo.features.cloud.domain.model.GoogleSignInPurpose
 import com.mandrecode.tempo.features.cloud.domain.model.GoogleSignInResult
 import com.mandrecode.tempo.features.cloud.domain.model.LinkOutcome
 import com.mandrecode.tempo.features.cloud.domain.usecase.CreateAnonymousAccountUseCase
+import com.mandrecode.tempo.features.cloud.domain.usecase.DeleteCloudAccountUseCase
+import com.mandrecode.tempo.features.cloud.domain.usecase.ExportCloudDataUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.GetCloudAccountSummaryUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.LinkGoogleAccountUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ListCloudDevicesUseCase
@@ -21,9 +24,11 @@ import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveTransferProtect
 import com.mandrecode.tempo.features.cloud.domain.usecase.RefreshTransferProtectionStatusUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.RevokeCloudDeviceUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.SignInWithGoogleUseCase
+import com.mandrecode.tempo.infrastructure.backup.BackupFileDataSource
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -51,6 +56,9 @@ class CloudAccountViewModel
         private val signInWithGoogle: SignInWithGoogleUseCase,
         private val listCloudDevices: ListCloudDevicesUseCase,
         private val revokeCloudDevice: RevokeCloudDeviceUseCase,
+        private val exportCloudData: ExportCloudDataUseCase,
+        private val deleteCloudAccount: DeleteCloudAccountUseCase,
+        private val backupFileDataSource: BackupFileDataSource,
         observeCloudRestoreState: ObserveCloudRestoreStateUseCase,
         observeTransferProtectionStatus: ObserveTransferProtectionStatusUseCase,
         private val refreshTransferProtectionStatus: RefreshTransferProtectionStatusUseCase,
@@ -69,6 +77,7 @@ class CloudAccountViewModel
         val uiEffect = _uiEffect.receiveAsFlow()
 
         private var pendingMergeCredential: GoogleIdTokenCredential? = null
+        private var pendingExportJson: String? = null
 
         init {
             viewModelScope.launch {
@@ -76,12 +85,15 @@ class CloudAccountViewModel
                     _uiState.update { state ->
                         if (account == null) {
                             pendingMergeCredential = null
+                            pendingExportJson = null
                             state.copy(
                                 account = null,
                                 linkedProviders = persistentListOf(),
                                 devices = persistentListOf(),
                                 pendingRevokeDeviceId = null,
                                 showMergeConfirmDialog = false,
+                                showDeleteConfirmDialog = false,
+                                isDeletingAccount = false,
                             )
                         } else {
                             state.copy(account = account)
@@ -107,6 +119,7 @@ class CloudAccountViewModel
 
         override fun onCleared() {
             pendingMergeCredential = null
+            pendingExportJson = null
             super.onCleared()
         }
 
@@ -152,17 +165,96 @@ class CloudAccountViewModel
                 CloudAccountContract.UiEvent.OpenDriveRestoreClicked -> {
                     _uiEffect.trySend(CloudAccountContract.UiEffect.NavigateToDriveBackup)
                 }
+
+                CloudAccountContract.UiEvent.ExportCloudDataClicked,
+                is CloudAccountContract.UiEvent.ExportDestinationPicked,
+                CloudAccountContract.UiEvent.ExportCancelled,
+                CloudAccountContract.UiEvent.DeleteAccountClicked,
+                CloudAccountContract.UiEvent.DeleteAccountConfirmed,
+                CloudAccountContract.UiEvent.DeleteAccountDismissed,
+                -> {
+                    dispatchDataLifecycleEvent(event)
+                }
+            }
+        }
+
+        private fun dispatchDataLifecycleEvent(event: CloudAccountContract.UiEvent) {
+            when (event) {
+                CloudAccountContract.UiEvent.ExportCloudDataClicked -> {
+                    viewModelScope.launch {
+                        pendingExportJson =
+                            executeCloudExport(
+                                state = _uiState,
+                                effects = _uiEffect,
+                                exportCloudData = exportCloudData,
+                                onError = ::applyError,
+                            ) ?: pendingExportJson
+                    }
+                }
+
+                is CloudAccountContract.UiEvent.ExportDestinationPicked -> {
+                    viewModelScope.launch {
+                        val cleared =
+                            writePendingCloudExport(
+                                uri = event.uri,
+                                payload = pendingExportJson,
+                                state = _uiState,
+                                effects = _uiEffect,
+                                backupFileDataSource = backupFileDataSource,
+                            )
+                        if (cleared) pendingExportJson = null
+                    }
+                }
+
+                CloudAccountContract.UiEvent.ExportCancelled -> {
+                    pendingExportJson = null
+                }
+
+                CloudAccountContract.UiEvent.DeleteAccountClicked -> {
+                    if (_uiState.value.account != null && !_uiState.value.isBusy) {
+                        _uiState.update { it.copy(showDeleteConfirmDialog = true) }
+                    }
+                }
+
+                CloudAccountContract.UiEvent.DeleteAccountConfirmed -> {
+                    viewModelScope.launch {
+                        val deleted =
+                            executeDeleteAccount(
+                                state = _uiState,
+                                effects = _uiEffect,
+                                deleteCloudAccount = deleteCloudAccount,
+                                onError = ::applyError,
+                            )
+                        if (deleted) pendingExportJson = null
+                    }
+                }
+
+                CloudAccountContract.UiEvent.DeleteAccountDismissed -> {
+                    _uiState.update { it.copy(showDeleteConfirmDialog = false) }
+                }
+
+                else -> {
+                    Unit
+                }
             }
         }
 
         private fun handleIdentityEvent(event: CloudAccountContract.UiEvent) {
             when (event) {
                 CloudAccountContract.UiEvent.LinkGoogleClicked -> {
-                    requestGoogleCredential(GoogleSignInPurpose.LINK)
+                    if (!_uiState.value.isBusy) {
+                        _uiState.update { it.copy(isBusy = true, errorMessageRes = null) }
+                        _uiEffect.trySend(CloudAccountContract.UiEffect.RequestGoogleIdToken(GoogleSignInPurpose.LINK))
+                    }
                 }
 
                 CloudAccountContract.UiEvent.SignInWithGoogleClicked -> {
-                    requestGoogleCredential(GoogleSignInPurpose.SIGN_IN)
+                    if (!_uiState.value.isBusy) {
+                        _uiState.update { it.copy(isBusy = true, errorMessageRes = null) }
+                        _uiEffect.trySend(
+                            CloudAccountContract.UiEffect.RequestGoogleIdToken(GoogleSignInPurpose.SIGN_IN),
+                        )
+                    }
                 }
 
                 is CloudAccountContract.UiEvent.GoogleCredentialReceived -> {
@@ -201,12 +293,6 @@ class CloudAccountViewModel
                     Unit
                 }
             }
-        }
-
-        private fun requestGoogleCredential(purpose: GoogleSignInPurpose) {
-            if (_uiState.value.isBusy) return
-            _uiState.update { it.copy(isBusy = true, errorMessageRes = null) }
-            _uiEffect.trySend(CloudAccountContract.UiEffect.RequestGoogleIdToken(purpose))
         }
 
         private fun performLink(
@@ -361,13 +447,104 @@ class CloudAccountViewModel
                 it.copy(
                     isLoading = false,
                     isBusy = false,
+                    isDeletingAccount = false,
                     errorMessageRes = error.toMessageRes(),
                     isSessionExpired = isExpired,
                     devices = if (isExpired) persistentListOf() else it.devices,
                 )
             }
         }
+
+        companion object {
+            const val CLOUD_EXPORT_FILE_NAME = "tempo-cloud-export.json"
+        }
     }
+
+private suspend fun executeCloudExport(
+    state: MutableStateFlow<CloudAccountContract.UiState>,
+    effects: Channel<CloudAccountContract.UiEffect>,
+    exportCloudData: ExportCloudDataUseCase,
+    onError: (CloudError) -> Unit,
+): String? {
+    if (state.value.isBusy || state.value.account == null) return null
+    state.update { it.copy(isBusy = true, errorMessageRes = null, isSessionExpired = false) }
+    return when (val result = exportCloudData()) {
+        is CloudResult.Success -> {
+            state.update { it.copy(isBusy = false) }
+            effects.trySend(
+                CloudAccountContract.UiEffect.LaunchCloudExportPicker(CloudAccountViewModel.CLOUD_EXPORT_FILE_NAME),
+            )
+            result.data
+        }
+
+        is CloudResult.Failure -> {
+            onError(result.error)
+            null
+        }
+    }
+}
+
+private suspend fun writePendingCloudExport(
+    uri: Uri,
+    payload: String?,
+    state: MutableStateFlow<CloudAccountContract.UiState>,
+    effects: Channel<CloudAccountContract.UiEffect>,
+    backupFileDataSource: BackupFileDataSource,
+): Boolean {
+    if (payload == null) {
+        state.update { it.copy(errorMessageRes = R.string.cloud_account_error_export_write) }
+        return false
+    }
+    state.update { it.copy(isBusy = true, errorMessageRes = null) }
+    return try {
+        backupFileDataSource.write(uri, payload)
+        state.update { it.copy(isBusy = false) }
+        effects.trySend(CloudAccountContract.UiEffect.ShowMessage(R.string.cloud_account_export_success))
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (
+        @Suppress("TooGenericExceptionCaught") _: Exception,
+    ) {
+        state.update {
+            it.copy(
+                isBusy = false,
+                errorMessageRes = R.string.cloud_account_error_export_write,
+            )
+        }
+        false
+    }
+}
+
+private suspend fun executeDeleteAccount(
+    state: MutableStateFlow<CloudAccountContract.UiState>,
+    effects: Channel<CloudAccountContract.UiEffect>,
+    deleteCloudAccount: DeleteCloudAccountUseCase,
+    onError: (CloudError) -> Unit,
+): Boolean {
+    if (state.value.isBusy) return false
+    state.update {
+        it.copy(
+            showDeleteConfirmDialog = false,
+            isBusy = true,
+            isDeletingAccount = true,
+            errorMessageRes = null,
+            isSessionExpired = false,
+        )
+    }
+    return when (val result = deleteCloudAccount()) {
+        is CloudResult.Success -> {
+            state.update { it.copy(isBusy = false, isDeletingAccount = false) }
+            effects.trySend(CloudAccountContract.UiEffect.ShowMessage(R.string.cloud_account_delete_success))
+            true
+        }
+
+        is CloudResult.Failure -> {
+            onError(result.error)
+            false
+        }
+    }
+}
 
 private fun GoogleSignInResult.toCloudError(): CloudError =
     when (this) {

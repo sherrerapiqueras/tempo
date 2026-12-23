@@ -73,6 +73,15 @@ private class CloudAccountUiStateProvider : PreviewParameterProvider<CloudAccoun
                 showMergeConfirmDialog = true,
             ),
             CloudAccountContract.UiState(
+                account = sampleAccount,
+                showDeleteConfirmDialog = true,
+            ),
+            CloudAccountContract.UiState(
+                account = sampleAccount,
+                isBusy = true,
+                isDeletingAccount = true,
+            ),
+            CloudAccountContract.UiState(
                 errorMessageRes = R.string.cloud_account_error_network,
             ),
         )

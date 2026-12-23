@@ -81,4 +81,40 @@ class CloudAccountContentTest {
             .performClick()
         assertThat(revokedId).isEqualTo(otherId)
     }
+
+    @Test
+    fun givenDeleteConfirmDialog_whenDisplayed_thenShowsAllRequiredDisclosuresAndEmitsConfirm() {
+        var confirmed = false
+
+        composeTestRule.setContent {
+            TempoTheme {
+                CloudAccountContent(
+                    uiState =
+                        CloudAccountContract.UiState(
+                            account = CloudAccount(accountId = "11111111-2222", deviceId = "dev-current"),
+                            showDeleteConfirmDialog = true,
+                        ),
+                    onEvent = { event ->
+                        if (event == CloudAccountContract.UiEvent.DeleteAccountConfirmed) {
+                            confirmed = true
+                        }
+                    },
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag(CLOUD_ACCOUNT_DELETE_DIALOG_TEST_TAG).assertIsDisplayed()
+        composeTestRule.onNodeWithText(localizedString(R.string.cloud_account_delete_disclosure_local)).assertIsDisplayed()
+        composeTestRule
+            .onNodeWithText(localizedString(R.string.cloud_account_delete_disclosure_sole_lists))
+            .assertIsDisplayed()
+        composeTestRule
+            .onNodeWithText(localizedString(R.string.cloud_account_delete_disclosure_shared_lists))
+            .assertIsDisplayed()
+        composeTestRule
+            .onNodeWithText(localizedString(R.string.cloud_account_delete_disclosure_contributed_tasks))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(CLOUD_ACCOUNT_DELETE_CONFIRM_BUTTON_TEST_TAG).performClick()
+        assertThat(confirmed).isTrue()
+    }
 }

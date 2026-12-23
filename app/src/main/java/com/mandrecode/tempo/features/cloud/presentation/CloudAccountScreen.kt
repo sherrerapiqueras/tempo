@@ -1,6 +1,8 @@
 package com.mandrecode.tempo.features.cloud.presentation
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,40 +36,27 @@ fun CloudAccountScreen(
                 webClientId = BuildConfig.TEMPO_GOOGLE_WEB_CLIENT_ID,
             )
         }
+    val exportLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("application/json"),
+        ) { uri ->
+            if (uri != null) {
+                viewModel.onEvent(CloudAccountContract.UiEvent.ExportDestinationPicked(uri))
+            } else {
+                viewModel.onEvent(CloudAccountContract.UiEvent.ExportCancelled)
+            }
+        }
 
     LaunchedEffect(viewModel, googleSignInGateway) {
         viewModel.uiEffect.collect { effect ->
-            when (effect) {
-                is CloudAccountContract.UiEffect.ShowMessage -> {
-                    @Suppress("LocalContextGetResourceValueCall")
-                    Toast.makeText(context, context.getString(effect.messageRes), Toast.LENGTH_SHORT).show()
-                }
-
-                is CloudAccountContract.UiEffect.RequestGoogleIdToken -> {
-                    when (val result = googleSignInGateway.requestGoogleIdToken()) {
-                        is GoogleSignInResult.Success -> {
-                            viewModel.onEvent(
-                                CloudAccountContract.UiEvent.GoogleCredentialReceived(
-                                    purpose = effect.purpose,
-                                    credential = result.credential,
-                                ),
-                            )
-                        }
-
-                        GoogleSignInResult.Cancelled,
-                        GoogleSignInResult.NoCredential,
-                        GoogleSignInResult.NotConfigured,
-                        GoogleSignInResult.Failed,
-                        -> {
-                            viewModel.onEvent(CloudAccountContract.UiEvent.GoogleSignInFailed(result))
-                        }
-                    }
-                }
-
-                CloudAccountContract.UiEffect.NavigateToDriveBackup -> {
-                    currentOnOpenDriveBackup()
-                }
-            }
+            handleCloudAccountEffect(
+                effect = effect,
+                context = context,
+                googleSignInGateway = googleSignInGateway,
+                onEvent = viewModel::onEvent,
+                onLaunchExportPicker = exportLauncher::launch,
+                onOpenDriveBackup = currentOnOpenDriveBackup,
+            )
         }
     }
 
@@ -76,4 +65,50 @@ fun CloudAccountScreen(
         onEvent = viewModel::onEvent,
         modifier = modifier,
     )
+}
+
+@Suppress("LongParameterList")
+private suspend fun handleCloudAccountEffect(
+    effect: CloudAccountContract.UiEffect,
+    context: android.content.Context,
+    googleSignInGateway: IdentitySignInGateway,
+    onEvent: (CloudAccountContract.UiEvent) -> Unit,
+    onLaunchExportPicker: (String) -> Unit,
+    onOpenDriveBackup: () -> Unit,
+) {
+    when (effect) {
+        is CloudAccountContract.UiEffect.ShowMessage -> {
+            @Suppress("LocalContextGetResourceValueCall")
+            Toast.makeText(context, context.getString(effect.messageRes), Toast.LENGTH_SHORT).show()
+        }
+
+        is CloudAccountContract.UiEffect.RequestGoogleIdToken -> {
+            when (val result = googleSignInGateway.requestGoogleIdToken()) {
+                is GoogleSignInResult.Success -> {
+                    onEvent(
+                        CloudAccountContract.UiEvent.GoogleCredentialReceived(
+                            purpose = effect.purpose,
+                            credential = result.credential,
+                        ),
+                    )
+                }
+
+                GoogleSignInResult.Cancelled,
+                GoogleSignInResult.NoCredential,
+                GoogleSignInResult.NotConfigured,
+                GoogleSignInResult.Failed,
+                -> {
+                    onEvent(CloudAccountContract.UiEvent.GoogleSignInFailed(result))
+                }
+            }
+        }
+
+        is CloudAccountContract.UiEffect.LaunchCloudExportPicker -> {
+            onLaunchExportPicker(effect.suggestedFileName)
+        }
+
+        CloudAccountContract.UiEffect.NavigateToDriveBackup -> {
+            onOpenDriveBackup()
+        }
+    }
 }

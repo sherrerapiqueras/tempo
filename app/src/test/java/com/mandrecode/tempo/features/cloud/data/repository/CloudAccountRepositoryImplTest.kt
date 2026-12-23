@@ -150,6 +150,8 @@ class CloudAccountRepositoryImplTest {
             assertThat(repository.signInWithGoogle("tok")).isEqualTo(CloudResult.Failure(CloudError.Disabled))
             assertThat(repository.listDevices()).isEqualTo(CloudResult.Failure(CloudError.Disabled))
             assertThat(repository.revokeDevice("dev-2")).isEqualTo(CloudResult.Failure(CloudError.Disabled))
+            assertThat(repository.exportAccountData()).isEqualTo(CloudResult.Failure(CloudError.Disabled))
+            assertThat(repository.deleteAccount()).isEqualTo(CloudResult.Failure(CloudError.Disabled))
             assertThat(repository.checkSecretRestore()).isEqualTo(CloudRestoreState.Unknown)
             assertThat(repository.refreshTransferProtectionStatus()).isEqualTo(TransferProtectionStatus.UNAVAILABLE)
             repository.clearCloudAccount()
