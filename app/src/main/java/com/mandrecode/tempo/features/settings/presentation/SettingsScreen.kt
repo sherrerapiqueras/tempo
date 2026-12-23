@@ -2,11 +2,14 @@ package com.mandrecode.tempo.features.settings.presentation
 
 import android.app.PendingIntent
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
+import androidx.activity.ExperimentalActivityApi
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -15,6 +18,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsTopHeight
@@ -35,6 +39,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -43,7 +49,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mandrecode.tempo.R
@@ -52,10 +61,14 @@ import com.mandrecode.tempo.core.ui.glass.ambientBackground
 import com.mandrecode.tempo.core.ui.navigation.adaptiveScreenContentLayout
 import com.mandrecode.tempo.core.ui.navigation.floatingRailContentClearance
 import com.mandrecode.tempo.core.ui.navigation.isFloatingNavigationRailLayout
+import com.mandrecode.tempo.core.ui.theme.TempoMotionTokens
 import com.mandrecode.tempo.core.ui.theme.settingsTopBarTitleCollapsed
 import com.mandrecode.tempo.core.ui.theme.settingsTopBarTitleExpanded
 import com.mandrecode.tempo.features.backup.presentation.DriveRestoreEvent
 import com.mandrecode.tempo.features.cloud.presentation.CloudAccountScreen
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(
@@ -156,7 +169,21 @@ internal fun SettingsScaffold(
     // Keeps each page's saved state (its scroll position above all) while another page is shown,
     // so coming back from an inner page lands where the user left the main one.
     val pageStates = rememberSaveableStateHolder()
-    BackHandler(enabled = page != SettingsPage.MAIN) { page = SettingsPage.MAIN }
+    val backOffsetX = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val widthPx =
+        with(LocalDensity.current) {
+            LocalWindowInfo.current.containerSize.width
+                .toFloat()
+        }
+    LaunchedEffect(page) { backOffsetX.snapTo(0f) }
+    InnerPagePredictiveBackHandler(
+        enabled = page != SettingsPage.MAIN,
+        widthPx = widthPx,
+        backOffsetX = backOffsetX,
+        scope = scope,
+        onNavigateBack = { page = SettingsPage.MAIN },
+    )
 
     AnimatedContent(
         targetState = page,
@@ -180,10 +207,40 @@ internal fun SettingsScaffold(
                 onBackClick = onBackClick,
                 onOnboardingClick = onOnboardingClick,
                 onPageChange = { page = it },
+                modifier =
+                    if (shown != SettingsPage.MAIN) {
+                        Modifier.offset { IntOffset(x = backOffsetX.value.roundToInt(), y = 0) }
+                    } else {
+                        Modifier
+                    },
             )
         }
     }
     DriveBackupDialogHost(uiState = uiState, onEvent = onEvent)
+}
+
+@OptIn(ExperimentalActivityApi::class)
+@Composable
+private fun InnerPagePredictiveBackHandler(
+    enabled: Boolean,
+    widthPx: Float,
+    backOffsetX: Animatable<Float, *>,
+    scope: kotlinx.coroutines.CoroutineScope,
+    onNavigateBack: () -> Unit,
+) {
+    PredictiveBackHandler(enabled = enabled) { progress ->
+        try {
+            progress.collect { backEvent ->
+                backOffsetX.snapTo(backEvent.progress * widthPx / UNDERLAY_SLIDE_DIVISOR)
+            }
+            onNavigateBack()
+        } catch (cancellation: CancellationException) {
+            scope.launch {
+                backOffsetX.animateTo(0f, animationSpec = tween(TempoMotionTokens.DURATION_STANDARD_MILLIS))
+            }
+            throw cancellation
+        }
+    }
 }
 
 @Composable
@@ -196,6 +253,7 @@ private fun SettingsPageContent(
     onBackClick: () -> Unit,
     onOnboardingClick: () -> Unit,
     onPageChange: (SettingsPage) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     when (page) {
         SettingsPage.MAIN -> {
@@ -204,6 +262,7 @@ private fun SettingsPageContent(
                 showBackButton = showBackButton,
                 showTitle = showTitle,
                 onBackClick = onBackClick,
+                modifier = modifier,
             ) { padding ->
                 SettingsContent(
                     uiState = uiState,
@@ -228,6 +287,7 @@ private fun SettingsPageContent(
                 showBackButton = true,
                 showTitle = true,
                 onBackClick = { onPageChange(SettingsPage.MAIN) },
+                modifier = modifier,
             ) { padding ->
                 DriveBackupScreenContent(
                     uiState = uiState,
@@ -241,6 +301,7 @@ private fun SettingsPageContent(
             CloudAccountSettingsPage(
                 uiState = uiState,
                 onPageChange = onPageChange,
+                modifier = modifier,
             )
         }
 
@@ -249,6 +310,7 @@ private fun SettingsPageContent(
                 uiState = uiState,
                 onEvent = onEvent,
                 onPageChange = onPageChange,
+                modifier = modifier,
             )
         }
     }
@@ -258,6 +320,7 @@ private fun SettingsPageContent(
 private fun CloudAccountSettingsPage(
     uiState: SettingsContract.UiState,
     onPageChange: (SettingsPage) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     if (uiState.isCloudAccountAvailable) {
         SettingsPageScaffold(
@@ -265,6 +328,7 @@ private fun CloudAccountSettingsPage(
             showBackButton = true,
             showTitle = true,
             onBackClick = { onPageChange(SettingsPage.MAIN) },
+            modifier = modifier,
         ) { padding ->
             CloudAccountScreen(
                 onOpenDriveBackup = {
@@ -286,6 +350,7 @@ private fun FeatureFlagsSettingsPage(
     uiState: SettingsContract.UiState,
     onEvent: (SettingsContract.UiEvent) -> Unit,
     onPageChange: (SettingsPage) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     if (uiState.isFeatureFlagsMenuVisible) {
         SettingsPageScaffold(
@@ -293,6 +358,7 @@ private fun FeatureFlagsSettingsPage(
             showBackButton = true,
             showTitle = true,
             onBackClick = { onPageChange(SettingsPage.MAIN) },
+            modifier = modifier,
         ) { padding ->
             FeatureFlagsContent(
                 uiState = uiState,
@@ -313,6 +379,7 @@ private fun SettingsPageScaffold(
     showBackButton: Boolean,
     showTitle: Boolean,
     onBackClick: () -> Unit,
+    modifier: Modifier = Modifier,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -325,7 +392,7 @@ private fun SettingsPageScaffold(
         containerColor = settingsContainerColor,
         contentWindowInsets = WindowInsets(0),
         modifier =
-            Modifier
+            modifier
                 .adaptiveScreenContentLayout(railClearance = floatingRailContentClearance())
                 .ambientBackground()
                 .let {

@@ -2,6 +2,7 @@ package com.mandrecode.tempo.features.cloud.presentation
 
 import android.content.res.Configuration
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
@@ -12,6 +13,7 @@ import com.mandrecode.tempo.features.cloud.domain.model.CloudDevice
 import com.mandrecode.tempo.features.cloud.domain.model.CloudRestoreState
 import com.mandrecode.tempo.features.cloud.domain.model.IdentityProvider
 import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
+import com.mandrecode.tempo.features.settings.presentation.SettingsSection
 import kotlinx.collections.immutable.persistentListOf
 import kotlin.time.Instant
 
@@ -111,6 +113,8 @@ private fun CloudAccountContentPreview(
 @Composable
 private fun CloudAccountSettingsSectionPreview() {
     TempoTheme {
-        CloudAccountSettingsSection(onOpenCloudAccount = {})
+        SettingsSection(title = stringResource(R.string.settings_backup)) {
+            cloudAccountEntry(onOpenCloudAccount = {})
+        }
     }
 }

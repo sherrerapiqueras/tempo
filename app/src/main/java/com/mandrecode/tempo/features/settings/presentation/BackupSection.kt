@@ -32,14 +32,19 @@ import com.mandrecode.tempo.features.backup.domain.model.ConflictReason
 import com.mandrecode.tempo.features.backup.domain.model.ImportConflict
 import com.mandrecode.tempo.features.backup.domain.model.ValidationIssue
 import com.mandrecode.tempo.features.backup.domain.model.ValidationIssueKind
+import com.mandrecode.tempo.features.cloud.presentation.cloudAccountEntry
 
 @Composable
 internal fun BackupSection(
     uiState: SettingsContract.UiState,
     onEvent: (SettingsContract.UiEvent) -> Unit,
     onOpenDriveBackup: () -> Unit = {},
+    onOpenCloudAccount: () -> Unit = {},
 ) {
     SettingsSection(title = stringResource(R.string.settings_backup)) {
+        if (uiState.isCloudAccountAvailable) {
+            cloudAccountEntry(onOpenCloudAccount = onOpenCloudAccount)
+        }
         if (uiState.isDriveBackupAvailable) {
             driveBackupEntry(drive = uiState.driveBackup, onEvent = onEvent, onOpen = onOpenDriveBackup)
         }

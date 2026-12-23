@@ -42,7 +42,6 @@ import com.mandrecode.tempo.core.ui.components.ExpressiveChip
 import com.mandrecode.tempo.core.ui.theme.LocalIsDarkTheme
 import com.mandrecode.tempo.core.ui.theme.TempoDarkPrimary
 import com.mandrecode.tempo.core.ui.theme.TempoLightPrimary
-import com.mandrecode.tempo.features.cloud.presentation.CloudAccountSettingsSection
 import com.mandrecode.tempo.util.dynamicColorScheme
 import com.mandrecode.tempo.util.supportsDynamicColor
 
@@ -74,10 +73,12 @@ fun SettingsContent(
         VacationModeSection(uiState = uiState, onEvent = onEvent)
         CompletedTaskRetentionSection(uiState = uiState, onEvent = onEvent)
         FocusSection(uiState = uiState, onEvent = onEvent)
-        BackupSection(uiState = uiState, onEvent = onEvent, onOpenDriveBackup = onOpenDriveBackup)
-        if (uiState.isCloudAccountAvailable) {
-            CloudAccountSettingsSection(onOpenCloudAccount = onOpenCloudAccount)
-        }
+        BackupSection(
+            uiState = uiState,
+            onEvent = onEvent,
+            onOpenDriveBackup = onOpenDriveBackup,
+            onOpenCloudAccount = onOpenCloudAccount,
+        )
         NotificationsSection()
         LanguageSection()
         AboutSection(

@@ -421,7 +421,7 @@
     <string name="settings_language_subtitle">App Language</string>
 
     <!-- BACKUP SECTION -->
-    <string name="settings_backup">Backup &amp; Restore</string>
+    <string name="settings_backup">Accounts &amp; sync</string>
     <string name="backup_export_title">Export data</string>
     <string name="backup_export_description">Save your tasks and routines to a file</string>
     <string name="backup_import_title">Import data</string>
@@ -821,11 +821,12 @@
     <string name="drive_restore_failed_unexpected">Something went wrong reading your backup. Nothing was changed. Try again.</string>
 
     <!-- Anonymous cloud account (#290) -->
-    <string name="cloud_account_section_title">Cloud account</string>
-    <string name="cloud_account_title">Anonymous cloud account</string>
-    <string name="cloud_account_entry_disconnected">Optional, no email required</string>
-    <string name="cloud_account_intro">Create an anonymous cloud account to link your devices without an email address, phone number, or password. Your data stays local-first on this device.</string>
-    <string name="cloud_account_create_action">Create anonymous account</string>
+    <string name="cloud_account_title">Tempo account</string>
+    <string name="cloud_account_entry_disconnected">Optional · sync and share across devices</string>
+    <string name="cloud_account_intro">Set up an optional Tempo account to sync shared lists across your devices. No email, phone number, or password required — your data stays local-first on this device.</string>
+    <string name="cloud_account_get_started_section">Get started</string>
+    <string name="cloud_account_create_action">Start syncing</string>
+    <string name="cloud_account_create_description">Create an anonymous account — no email or password</string>
     <string name="cloud_account_creating">Creating account…</string>
     <string name="cloud_account_details_section">Account</string>
     <string name="cloud_account_id_label">Account ID</string>
@@ -871,9 +872,8 @@
 
     <!-- Google account linking and recovery (#292) -->
     <string name="cloud_account_sign_in_google_action">Sign in with Google</string>
-    <string name="cloud_account_sign_in_google_hint">Already linked a Google account on another phone? Recover your Tempo cloud account here.</string>
+    <string name="cloud_account_sign_in_google_hint">Recover a Tempo account already linked on another device</string>
     <string name="cloud_account_linking_section_title">Account recovery</string>
-    <string name="cloud_account_link_google_title">Link Google account</string>
     <string name="cloud_account_link_google_description">Optional. Recover your cloud account on a new device without losing access. Tempo never stores your email address.</string>
     <string name="cloud_account_link_google_action">Link Google account</string>
     <string name="cloud_account_linked_google_title">Linked with Google</string>
