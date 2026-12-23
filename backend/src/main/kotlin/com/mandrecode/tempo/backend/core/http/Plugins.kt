@@ -99,6 +99,7 @@ fun Application.configureRouting(dependencies: AppDependencies) {
             accountLifecycleService = dependencies.accountLifecycleService,
             googleWebClientId = dependencies.config.googleWebClientId,
             isLocalEnvironment = dependencies.config.environment.isLocal,
+            authTokenPepper = dependencies.config.authTokenPepper,
             rateLimiters = dependencies.rateLimiters,
         )
     }

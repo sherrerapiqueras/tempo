@@ -57,6 +57,8 @@ interface DeviceRepository {
 
     suspend fun listForAccount(accountId: UUID): List<Device>
 
+    fun listForAccount(scope: AccountTransactionScope): List<Device>
+
     suspend fun updateRefreshTokenAndLastSeen(
         accountId: UUID,
         deviceId: UUID,

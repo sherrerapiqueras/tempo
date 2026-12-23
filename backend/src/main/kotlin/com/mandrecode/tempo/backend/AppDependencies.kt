@@ -9,11 +9,13 @@ import com.mandrecode.tempo.backend.core.observability.StructuredLogBackendMetri
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountAuthService
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountLifecycleHooks
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountLifecycleService
+import com.mandrecode.tempo.backend.features.accounts.auth.AccountLifecycleStores
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountLinkingService
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountLinkingStores
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountMergeParticipant
 import com.mandrecode.tempo.backend.features.accounts.auth.AppleIdTokenVerifier
 import com.mandrecode.tempo.backend.features.accounts.auth.GoogleIdTokenVerifier
+import com.mandrecode.tempo.backend.features.accounts.auth.OidcTokenVerifier
 import com.mandrecode.tempo.backend.features.accounts.auth.TokenService
 import com.mandrecode.tempo.backend.features.accounts.data.repository.PostgresAccountRepository
 import com.mandrecode.tempo.backend.features.accounts.data.repository.PostgresDeviceRepository
@@ -101,16 +103,7 @@ data class AppDependencies(
             val accountRepository = PostgresAccountRepository(databaseClient)
             val deviceRepository = PostgresDeviceRepository(databaseClient)
             val linkedIdentityRepository = PostgresLinkedIdentityRepository(databaseClient)
-            val allowedGoogleClientIds =
-                (config.googleOauthClientIds + config.googleWebClientId)
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() }
-                    .distinct()
-            val verifiers =
-                mapOf(
-                    IdentityProvider.GOOGLE to GoogleIdTokenVerifier(allowedGoogleClientIds),
-                    IdentityProvider.APPLE to AppleIdTokenVerifier(),
-                )
+            val (verifiers, webVerifiers) = buildOidcVerifierMaps(config)
             val accountAuthService =
                 AccountAuthService(
                     accountRepository = accountRepository,
@@ -132,10 +125,14 @@ data class AppDependencies(
                 )
             val accountLifecycleService =
                 AccountLifecycleService(
-                    accountRepository = accountRepository,
-                    deviceRepository = deviceRepository,
-                    linkedIdentityRepository = linkedIdentityRepository,
-                    verifiers = verifiers,
+                    stores =
+                        AccountLifecycleStores(
+                            databaseClient = databaseClient,
+                            accounts = accountRepository,
+                            devices = deviceRepository,
+                            linkedIdentities = linkedIdentityRepository,
+                        ),
+                    webVerifiers = webVerifiers,
                     hooks =
                         AccountLifecycleHooks(
                             deletionParticipants = deletionParticipants,
@@ -152,6 +149,32 @@ data class AppDependencies(
                 accountLinkingService = accountLinkingService,
                 accountLifecycleService = accountLifecycleService,
             )
+        }
+
+        private fun buildOidcVerifierMaps(
+            config: AppConfig,
+        ): Pair<Map<IdentityProvider, OidcTokenVerifier>, Map<IdentityProvider, OidcTokenVerifier>> {
+            val trimmedGoogleWebClientId = config.googleWebClientId.trim()
+            val allowedGoogleClientIds =
+                (config.googleOauthClientIds + trimmedGoogleWebClientId)
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+            val appleVerifier = AppleIdTokenVerifier()
+            val verifiers =
+                mapOf(
+                    IdentityProvider.GOOGLE to GoogleIdTokenVerifier(allowedGoogleClientIds),
+                    IdentityProvider.APPLE to appleVerifier,
+                )
+            // Pin public browser-based account deletion strictly to GOOGLE_WEB_CLIENT_ID.
+            val webVerifiers =
+                buildMap<IdentityProvider, OidcTokenVerifier> {
+                    if (trimmedGoogleWebClientId.isNotEmpty()) {
+                        put(IdentityProvider.GOOGLE, GoogleIdTokenVerifier(listOf(trimmedGoogleWebClientId)))
+                    }
+                    put(IdentityProvider.APPLE, appleVerifier)
+                }
+            return verifiers to webVerifiers
         }
     }
 }

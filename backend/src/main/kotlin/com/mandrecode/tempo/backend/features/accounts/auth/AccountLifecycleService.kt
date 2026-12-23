@@ -1,10 +1,13 @@
 package com.mandrecode.tempo.backend.features.accounts.auth
 
+import com.mandrecode.tempo.backend.core.db.AccountTransactionScope
+import com.mandrecode.tempo.backend.core.db.DatabaseClient
 import com.mandrecode.tempo.backend.core.http.ServiceUnavailableException
 import com.mandrecode.tempo.backend.core.http.UnauthorizedException
 import com.mandrecode.tempo.backend.features.accounts.domain.AccountDeletionParticipant
 import com.mandrecode.tempo.backend.features.accounts.domain.AccountExportBackupBuilder
 import com.mandrecode.tempo.backend.features.accounts.domain.AccountExportContributor
+import com.mandrecode.tempo.backend.features.accounts.domain.model.Account
 import com.mandrecode.tempo.backend.features.accounts.domain.model.IdentityProvider
 import com.mandrecode.tempo.backend.features.accounts.domain.repository.AccountRepository
 import com.mandrecode.tempo.backend.features.accounts.domain.repository.DeviceRepository
@@ -19,6 +22,16 @@ import kotlinx.serialization.json.JsonNull
 import java.util.UUID
 import kotlin.time.Clock
 import kotlin.time.Instant
+
+/**
+ * Persistence and transaction collaborators required by [AccountLifecycleService].
+ */
+data class AccountLifecycleStores(
+    val databaseClient: DatabaseClient,
+    val accounts: AccountRepository,
+    val devices: DeviceRepository,
+    val linkedIdentities: LinkedIdentityRepository,
+)
 
 /**
  * Grouped Phase 4/5 extension hooks invoked during account export and hard-deletion.
@@ -42,29 +55,53 @@ sealed interface WebAccountDeletionOutcome {
     data object ProviderUnavailable : WebAccountDeletionOutcome
 }
 
+private data class ExportSnapshot(
+    val account: Account,
+    val linkedProviders: List<String>,
+    val devices: List<AccountExportDeviceDto>,
+    val builder: AccountExportBackupBuilder,
+)
+
 /**
  * Orchestrates GDPR cloud data export (`GET /v1/account/export`), transactional hard-deletion
  * (`DELETE /v1/account`), and verified browser-based deletion (`POST /account/delete`).
+ *
+ * [webVerifiers] must contain only web-client-pinned verifiers (never mobile OAuth client IDs).
  */
 class AccountLifecycleService(
-    private val accountRepository: AccountRepository,
-    private val deviceRepository: DeviceRepository,
-    private val linkedIdentityRepository: LinkedIdentityRepository,
-    private val verifiers: Map<IdentityProvider, OidcTokenVerifier>,
+    private val stores: AccountLifecycleStores,
+    private val webVerifiers: Map<IdentityProvider, OidcTokenVerifier>,
     private val hooks: AccountLifecycleHooks = AccountLifecycleHooks(),
     private val clock: () -> Instant = { Clock.System.now() },
 ) {
     suspend fun exportAccount(principal: DevicePrincipal): AccountExportResponse {
-        requireActiveCallerDevice(principal)
+        val snapshot =
+            stores.databaseClient.inAccountTransaction(
+                accountId = principal.accountId,
+                readOnlySnapshot = true,
+            ) {
+                readExportSnapshot(this, principal.deviceId)
+            }
+        return buildExportResponse(snapshot, clock())
+    }
+
+    private fun readExportSnapshot(
+        scope: AccountTransactionScope,
+        callerDeviceId: UUID,
+    ): ExportSnapshot {
+        stores.devices.findById(
+            scope = scope,
+            deviceId = callerDeviceId,
+        ) ?: throw UnauthorizedException(detail = SESSION_REVOKED_DETAIL)
         val account =
-            accountRepository.findById(principal.accountId)
+            stores.accounts.findById(scope)
                 ?: throw UnauthorizedException(detail = SESSION_REVOKED_DETAIL)
         val linkedProviders =
-            linkedIdentityRepository
-                .listProvidersForAccount(principal.accountId)
+            stores.linkedIdentities
+                .listProvidersForAccount(scope)
                 .map { it.wireName }
         val devices =
-            deviceRepository.listForAccount(principal.accountId).map { device ->
+            stores.devices.listForAccount(scope).map { device ->
                 AccountExportDeviceDto(
                     id = device.id.toString(),
                     createdAt = device.createdAt.toString(),
@@ -73,35 +110,45 @@ class AccountLifecycleService(
             }
         val builder = AccountExportBackupBuilder()
         hooks.exportContributors.forEach { contributor ->
-            contributor.contribute(principal.accountId, builder)
+            contributor.contribute(scope, builder)
         }
-        val now = clock()
-        return AccountExportResponse(
+        return ExportSnapshot(
+            account = account,
+            linkedProviders = linkedProviders,
+            devices = devices,
+            builder = builder,
+        )
+    }
+
+    private fun buildExportResponse(
+        snapshot: ExportSnapshot,
+        now: Instant,
+    ): AccountExportResponse =
+        AccountExportResponse(
             exportVersion = AccountExportResponse.EXPORT_VERSION,
             exportedAt = now.toString(),
             account =
                 AccountExportAccountDto(
-                    accountId = account.id.toString(),
-                    createdAt = account.createdAt.toString(),
-                    linkedProviders = linkedProviders,
+                    accountId = snapshot.account.id.toString(),
+                    createdAt = snapshot.account.createdAt.toString(),
+                    linkedProviders = snapshot.linkedProviders,
                 ),
-            devices = devices,
+            devices = snapshot.devices,
             backup =
                 AccountExportBackupDto(
                     schemaVersion = AccountExportResponse.BACKUP_SCHEMA_VERSION,
                     appVersion = AccountExportResponse.BACKEND_APP_VERSION,
                     exportedAt = formatLocalDateTime(now),
-                    categories = builder.categories.toList(),
-                    taskSections = builder.taskSections.toList(),
-                    tasks = builder.tasks.toList(),
-                    habits = builder.habits.toList(),
-                    habitChains = builder.habitChains.toList(),
-                    habitChainMembers = builder.habitChainMembers.toList(),
-                    settings = builder.settings ?: JsonNull,
-                    focusSessions = builder.focusSessions.toList(),
+                    categories = snapshot.builder.categories.toList(),
+                    taskSections = snapshot.builder.taskSections.toList(),
+                    tasks = snapshot.builder.tasks.toList(),
+                    habits = snapshot.builder.habits.toList(),
+                    habitChains = snapshot.builder.habitChains.toList(),
+                    habitChainMembers = snapshot.builder.habitChainMembers.toList(),
+                    settings = snapshot.builder.settings ?: JsonNull,
+                    focusSessions = snapshot.builder.focusSessions.toList(),
                 ),
         )
-    }
 
     suspend fun deleteAccount(principal: DevicePrincipal) {
         requireActiveCallerDevice(principal)
@@ -114,24 +161,27 @@ class AccountLifecycleService(
     suspend fun deleteLinkedAccountByIdentity(
         providerRaw: String,
         idToken: String,
+        expectedNonce: String,
     ): WebAccountDeletionOutcome {
         val provider = IdentityProvider.parse(providerRaw)
-        val verifier = provider?.let { verifiers[it] }
+        val verifier = provider?.let { webVerifiers[it] }
         return when {
-            provider == null || idToken.isBlank() -> WebAccountDeletionOutcome.InvalidToken
+            provider == null || idToken.isBlank() || expectedNonce.isBlank() -> WebAccountDeletionOutcome.InvalidToken
             verifier == null -> WebAccountDeletionOutcome.ProviderUnavailable
-            else -> verifyAndDeleteByIdentity(verifier, idToken)
+            else -> verifyAndDeleteByIdentity(verifier, idToken, expectedNonce)
         }
     }
 
     private suspend fun verifyAndDeleteByIdentity(
         verifier: OidcTokenVerifier,
         idToken: String,
+        rawNonce: String,
     ): WebAccountDeletionOutcome =
         try {
-            val verified = verifier.verify(idToken)
+            val expectedNonceHash = AccountLinkingService.sha256Hex(rawNonce)
+            val verified = verifier.verify(idToken = idToken, expectedNonce = expectedNonceHash)
             val accountId =
-                linkedIdentityRepository.resolveAccountByLinkedIdentity(
+                stores.linkedIdentities.resolveAccountByLinkedIdentity(
                     provider = verified.provider,
                     providerSubject = verified.subject,
                 )
@@ -147,14 +197,14 @@ class AccountLifecycleService(
         }
 
     internal suspend fun deleteAccountById(accountId: UUID): Boolean =
-        accountRepository.deleteWithCleanup(accountId) { scope ->
+        stores.accounts.deleteWithCleanup(accountId) { scope ->
             hooks.deletionParticipants.forEach { participant ->
                 participant.onAccountDeleting(scope)
             }
         }
 
     private suspend fun requireActiveCallerDevice(principal: DevicePrincipal) {
-        deviceRepository.findById(
+        stores.devices.findById(
             accountId = principal.accountId,
             deviceId = principal.deviceId,
         ) ?: throw UnauthorizedException(detail = SESSION_REVOKED_DETAIL)
