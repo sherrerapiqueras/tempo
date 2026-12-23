@@ -6,6 +6,7 @@ import ch.qos.logback.core.read.ListAppender
 import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.backend.AppDependencies
 import com.mandrecode.tempo.backend.core.config.AppConfig
+import com.mandrecode.tempo.backend.core.db.AccountTransactionScope
 import com.mandrecode.tempo.backend.core.http.AccountRateLimiters
 import com.mandrecode.tempo.backend.core.http.ErrorCode
 import com.mandrecode.tempo.backend.core.http.ProblemDetails
@@ -72,7 +73,12 @@ class AccountRoutesTest {
 
         override suspend fun findById(accountId: UUID): Account? = accounts[accountId]
 
-        override suspend fun delete(accountId: UUID): Boolean {
+        override suspend fun delete(accountId: UUID): Boolean = deleteWithCleanup(accountId) {}
+
+        override suspend fun deleteWithCleanup(
+            accountId: UUID,
+            cleanup: (AccountTransactionScope) -> Unit,
+        ): Boolean {
             devices.entries.removeIf { it.value.accountId == accountId }
             return accounts.remove(accountId) != null
         }

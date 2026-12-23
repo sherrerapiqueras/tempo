@@ -1,5 +1,6 @@
 package com.mandrecode.tempo.backend.features.accounts.data.repository
 
+import com.mandrecode.tempo.backend.core.db.AccountTransactionScope
 import com.mandrecode.tempo.backend.core.db.DatabaseClient
 import com.mandrecode.tempo.backend.features.accounts.data.table.AccountsTable
 import com.mandrecode.tempo.backend.features.accounts.data.table.DevicesTable
@@ -96,8 +97,14 @@ class PostgresAccountRepository(
                 ?.toAccount()
         }
 
-    override suspend fun delete(accountId: UUID): Boolean =
+    override suspend fun delete(accountId: UUID): Boolean = deleteWithCleanup(accountId) {}
+
+    override suspend fun deleteWithCleanup(
+        accountId: UUID,
+        cleanup: (AccountTransactionScope) -> Unit,
+    ): Boolean =
         databaseClient.inAccountTransaction(accountId) {
+            cleanup(this)
             AccountsTable.deleteWhere { AccountsTable.id eq accountId } > 0
         }
 

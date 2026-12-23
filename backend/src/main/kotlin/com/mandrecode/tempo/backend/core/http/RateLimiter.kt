@@ -177,6 +177,21 @@ data class AccountRateLimiters(
             maxRequests = DEFAULT_AUTH_SIGN_IN_MAX,
             window = 1.minutes,
         ),
+    val accountExport: RateLimiter =
+        RollingWindowRateLimiter(
+            maxRequests = DEFAULT_ACCOUNT_EXPORT_MAX,
+            window = 1.minutes,
+        ),
+    val accountDelete: RateLimiter =
+        RollingWindowRateLimiter(
+            maxRequests = DEFAULT_ACCOUNT_DELETE_MAX,
+            window = 1.minutes,
+        ),
+    val webAccountDelete: RateLimiter =
+        RollingWindowRateLimiter(
+            maxRequests = DEFAULT_WEB_ACCOUNT_DELETE_MAX,
+            window = 1.minutes,
+        ),
     val ipHasher: ClientIpHasher = ClientIpHasher(),
 ) {
     companion object {
@@ -185,6 +200,9 @@ data class AccountRateLimiters(
         const val DEFAULT_DEVICE_REVOKE_MAX = 20
         const val DEFAULT_ACCOUNT_LINK_MAX = 10
         const val DEFAULT_AUTH_SIGN_IN_MAX = 10
+        const val DEFAULT_ACCOUNT_EXPORT_MAX = 5
+        const val DEFAULT_ACCOUNT_DELETE_MAX = 5
+        const val DEFAULT_WEB_ACCOUNT_DELETE_MAX = 5
 
         fun defaults(): AccountRateLimiters =
             AccountRateLimiters(
@@ -211,6 +229,21 @@ data class AccountRateLimiters(
                 authSignIn =
                     RollingWindowRateLimiter(
                         maxRequests = DEFAULT_AUTH_SIGN_IN_MAX,
+                        window = 1.minutes,
+                    ),
+                accountExport =
+                    RollingWindowRateLimiter(
+                        maxRequests = DEFAULT_ACCOUNT_EXPORT_MAX,
+                        window = 1.minutes,
+                    ),
+                accountDelete =
+                    RollingWindowRateLimiter(
+                        maxRequests = DEFAULT_ACCOUNT_DELETE_MAX,
+                        window = 1.minutes,
+                    ),
+                webAccountDelete =
+                    RollingWindowRateLimiter(
+                        maxRequests = DEFAULT_WEB_ACCOUNT_DELETE_MAX,
                         window = 1.minutes,
                     ),
             )

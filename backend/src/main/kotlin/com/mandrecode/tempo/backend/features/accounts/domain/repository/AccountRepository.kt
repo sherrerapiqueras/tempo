@@ -1,5 +1,6 @@
 package com.mandrecode.tempo.backend.features.accounts.domain.repository
 
+import com.mandrecode.tempo.backend.core.db.AccountTransactionScope
 import com.mandrecode.tempo.backend.features.accounts.domain.model.Account
 import com.mandrecode.tempo.backend.features.accounts.domain.model.Device
 import java.util.UUID
@@ -33,4 +34,14 @@ interface AccountRepository {
     suspend fun findById(accountId: UUID): Account?
 
     suspend fun delete(accountId: UUID): Boolean
+
+    /**
+     * Executes [cleanup] and hard-deletes the [accountId] row inside a single account-scoped
+     * transaction. If [cleanup] throws, PostgreSQL rolls back both participant writes and the
+     * account deletion.
+     */
+    suspend fun deleteWithCleanup(
+        accountId: UUID,
+        cleanup: (AccountTransactionScope) -> Unit,
+    ): Boolean
 }

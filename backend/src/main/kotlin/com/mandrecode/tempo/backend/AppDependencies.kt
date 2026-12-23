@@ -7,6 +7,8 @@ import com.mandrecode.tempo.backend.core.http.AccountRateLimiters
 import com.mandrecode.tempo.backend.core.observability.BackendMetrics
 import com.mandrecode.tempo.backend.core.observability.StructuredLogBackendMetrics
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountAuthService
+import com.mandrecode.tempo.backend.features.accounts.auth.AccountLifecycleHooks
+import com.mandrecode.tempo.backend.features.accounts.auth.AccountLifecycleService
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountLinkingService
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountMergeParticipant
 import com.mandrecode.tempo.backend.features.accounts.auth.AppleIdTokenVerifier
@@ -15,6 +17,8 @@ import com.mandrecode.tempo.backend.features.accounts.auth.TokenService
 import com.mandrecode.tempo.backend.features.accounts.data.repository.PostgresAccountRepository
 import com.mandrecode.tempo.backend.features.accounts.data.repository.PostgresDeviceRepository
 import com.mandrecode.tempo.backend.features.accounts.data.repository.PostgresLinkedIdentityRepository
+import com.mandrecode.tempo.backend.features.accounts.domain.AccountDeletionParticipant
+import com.mandrecode.tempo.backend.features.accounts.domain.AccountExportContributor
 import com.mandrecode.tempo.backend.features.accounts.domain.model.IdentityProvider
 import com.mandrecode.tempo.backend.features.health.ReadinessCheck
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -36,6 +40,7 @@ data class AppDependencies(
     val rateLimiters: AccountRateLimiters = AccountRateLimiters.defaults(),
     val accountAuthService: AccountAuthService? = null,
     val accountLinkingService: AccountLinkingService? = null,
+    val accountLifecycleService: AccountLifecycleService? = null,
 ) {
     companion object {
         @OptIn(ExperimentalSerializationApi::class)
@@ -54,6 +59,7 @@ data class AppDependencies(
             rateLimiters: AccountRateLimiters = AccountRateLimiters.defaults(),
             accountAuthService: AccountAuthService? = null,
             accountLinkingService: AccountLinkingService? = null,
+            accountLifecycleService: AccountLifecycleService? = null,
         ): AppDependencies =
             AppDependencies(
                 config = config,
@@ -64,6 +70,7 @@ data class AppDependencies(
                 rateLimiters = rateLimiters,
                 accountAuthService = accountAuthService,
                 accountLinkingService = accountLinkingService,
+                accountLifecycleService = accountLifecycleService,
             )
 
         fun withDatabase(
@@ -84,11 +91,23 @@ data class AppDependencies(
             metrics: BackendMetrics = StructuredLogBackendMetrics(),
             rateLimiters: AccountRateLimiters = AccountRateLimiters.defaults(),
             mergeParticipants: List<AccountMergeParticipant> = emptyList(),
+            deletionParticipants: List<AccountDeletionParticipant> = emptyList(),
+            exportContributors: List<AccountExportContributor> = emptyList(),
         ): AppDependencies {
             val tokenService = TokenService.fromConfig(config)
             val accountRepository = PostgresAccountRepository(databaseClient)
             val deviceRepository = PostgresDeviceRepository(databaseClient)
             val linkedIdentityRepository = PostgresLinkedIdentityRepository(databaseClient)
+            val allowedGoogleClientIds =
+                (config.googleOauthClientIds + config.googleWebClientId)
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+            val verifiers =
+                mapOf(
+                    IdentityProvider.GOOGLE to GoogleIdTokenVerifier(allowedGoogleClientIds),
+                    IdentityProvider.APPLE to AppleIdTokenVerifier(),
+                )
             val accountAuthService =
                 AccountAuthService(
                     accountRepository = accountRepository,
@@ -101,12 +120,20 @@ data class AppDependencies(
                     deviceRepository = deviceRepository,
                     linkedIdentityRepository = linkedIdentityRepository,
                     tokenService = tokenService,
-                    verifiers =
-                        mapOf(
-                            IdentityProvider.GOOGLE to GoogleIdTokenVerifier(config.googleOauthClientIds),
-                            IdentityProvider.APPLE to AppleIdTokenVerifier(),
-                        ),
+                    verifiers = verifiers,
                     mergeParticipants = mergeParticipants,
+                )
+            val accountLifecycleService =
+                AccountLifecycleService(
+                    accountRepository = accountRepository,
+                    deviceRepository = deviceRepository,
+                    linkedIdentityRepository = linkedIdentityRepository,
+                    verifiers = verifiers,
+                    hooks =
+                        AccountLifecycleHooks(
+                            deletionParticipants = deletionParticipants,
+                            exportContributors = exportContributors,
+                        ),
                 )
             return default(
                 config = config,
@@ -116,6 +143,7 @@ data class AppDependencies(
                 rateLimiters = rateLimiters,
                 accountAuthService = accountAuthService,
                 accountLinkingService = accountLinkingService,
+                accountLifecycleService = accountLifecycleService,
             )
         }
     }
