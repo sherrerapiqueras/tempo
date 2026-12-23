@@ -334,6 +334,15 @@ docker compose ps             # Verify postgres reports (healthy)
 docker compose down -v        # Stop and wipe local dev volume when resetting from scratch
 ```
 
+To point a debug Android emulator build at a local `:backend:run` instance on port `8080`:
+- **Default (`http://10.0.2.2:8080`):** Android 17 (`targetSdk = 37`) enforces
+  `ACCESS_LOCAL_NETWORK` for RFC 1918 addresses including `10.0.2.2`. Debug builds declare this
+  permission strictly in `app/src/debug/AndroidManifest.xml` and request it once when opening
+  **Settings › Accounts & sync › Tempo account** (release builds omit it completely).
+- **Loopback alternative:** Run `adb reverse tcp:8080 tcp:8080` and build with
+  `"-Ptempo.apiBaseUrl=http://localhost:8080"` (or `127.0.0.1`), which is exempt from the local
+  network permission prompt.
+
 Persistence, migration, and RLS isolation tests run against real `postgres:17-alpine` via
 Testcontainers 2.x (`@Tag("integration")`, never H2 or an in-memory substitute). Integration tests
 require a running Docker daemon and execute as part of `./gradlew :backend:test` /
