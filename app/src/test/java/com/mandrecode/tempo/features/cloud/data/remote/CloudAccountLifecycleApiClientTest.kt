@@ -13,6 +13,8 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import io.ktor.utils.io.writeFully
+import io.ktor.utils.io.writer
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Test
@@ -90,6 +92,8 @@ class CloudAccountLifecycleApiClientTest {
                             HttpHeaders.ContentType to listOf("application/problem+json"),
                             HttpHeaders.RetryAfter to listOf("30"),
                         )
+                    } else if (status == HttpStatusCode.OK) {
+                        jsonHeaders
                     } else {
                         problemHeaders
                     }
@@ -97,6 +101,87 @@ class CloudAccountLifecycleApiClientTest {
                 val result = CloudAccountApiClient(clientWith(engine), baseUrl).exportAccountData("access-1")
                 assertThat(result).isEqualTo(CloudResult.Failure(expected))
             }
+        }
+
+    @Test
+    fun givenNonJsonOrMissingContentType_whenExportAccountData_thenRejectsWithServerError502() =
+        runTest {
+            val cases =
+                listOf(
+                    headersOf(HttpHeaders.ContentType, ContentType.Text.Html.toString()) to
+                        "<html><body>Captive portal</body></html>",
+                    headersOf(HttpHeaders.ContentType, ContentType.Text.Plain.toString()) to
+                        """{"exportVersion":1}""",
+                    problemHeaders to """{"exportVersion":1}""",
+                    headersOf() to """{"exportVersion":1}""",
+                )
+            cases.forEach { (headers, body) ->
+                val engine =
+                    MockEngine {
+                        respond(content = body, status = HttpStatusCode.OK, headers = headers)
+                    }
+                val result = CloudAccountApiClient(clientWith(engine), baseUrl).exportAccountData("access-1")
+                assertThat(result).isEqualTo(CloudResult.Failure(CloudError.ServerError(statusCode = 502)))
+            }
+        }
+
+    @Test
+    fun givenJsonContentTypeWithCharset_whenExportAccountData_thenReturnsRawJsonVerbatim() =
+        runTest {
+            val rawExportJson = """{"exportVersion":1,"backup":{"ok":true}}"""
+            val headers = headersOf(HttpHeaders.ContentType, "application/json; charset=utf-8")
+            val engine =
+                MockEngine {
+                    respond(content = rawExportJson, status = HttpStatusCode.OK, headers = headers)
+                }
+
+            val result = CloudAccountApiClient(clientWith(engine), baseUrl).exportAccountData("access-1")
+
+            assertThat(result).isEqualTo(CloudResult.Success(rawExportJson))
+        }
+
+    @Test
+    fun givenOversizedExportResponse_whenExportAccountData_thenCancelsChannelAndReturnsServerError502() =
+        runTest {
+            var bytesWritten = 0L
+            val chunk = ByteArray(64 * 1024) { 'a'.code.toByte() }
+            val channel =
+                writer(coroutineContext) {
+                    var remaining = CloudAccountApiClient.MAX_EXPORT_BODY_BYTES.toLong() + 1024L
+                    while (remaining > 0L) {
+                        val toWrite = minOf(chunk.size.toLong(), remaining).toInt()
+                        this.channel.writeFully(chunk, 0, toWrite)
+                        bytesWritten += toWrite
+                        remaining -= toWrite
+                    }
+                }.channel
+            val engine =
+                MockEngine {
+                    respond(content = channel, status = HttpStatusCode.OK, headers = jsonHeaders)
+                }
+
+            val result = CloudAccountApiClient(clientWith(engine), baseUrl).exportAccountData("access-1")
+
+            assertThat(result).isEqualTo(CloudResult.Failure(CloudError.ServerError(statusCode = 502)))
+            assertThat(bytesWritten).isAtLeast(CloudAccountApiClient.MAX_EXPORT_BODY_BYTES.toLong())
+        }
+
+    @Test
+    fun givenExactLimitExportResponse_whenExportAccountData_thenSucceeds() =
+        runTest {
+            val payload = ByteArray(CloudAccountApiClient.MAX_EXPORT_BODY_BYTES) { 'x'.code.toByte() }
+            payload[0] = '"'.code.toByte()
+            payload[payload.lastIndex] = '"'.code.toByte()
+            val engine =
+                MockEngine {
+                    respond(content = payload, status = HttpStatusCode.OK, headers = jsonHeaders)
+                }
+
+            val result = CloudAccountApiClient(clientWith(engine), baseUrl).exportAccountData("access-1")
+
+            assertThat(result).isInstanceOf(CloudResult.Success::class.java)
+            assertThat((result as CloudResult.Success).data.length)
+                .isEqualTo(CloudAccountApiClient.MAX_EXPORT_BODY_BYTES)
         }
 
     @Test

@@ -77,7 +77,7 @@ class CloudAccountRepositoryImpl internal constructor(
         },
     )
 
-    private val refreshMutex = Mutex()
+    internal val refreshMutex = Mutex()
     private val restoreMutex = Mutex()
     private val pendingDeleteFlag = PendingBlockStoreDeleteFlag(pendingDeletePrefsProvider)
     internal val credentialGeneration = AtomicLong(0L)
@@ -117,7 +117,7 @@ class CloudAccountRepositoryImpl internal constructor(
             onProtectionStatusChanged = { _transferProtectionStatus.value = it },
         )
 
-    private val sessionExecutor =
+    internal val sessionExecutor =
         CloudSessionExecutor(
             apiClient = apiClient,
             credentialStore = credentialStore,
@@ -308,20 +308,16 @@ class CloudAccountRepositoryImpl internal constructor(
         }
     }
 
-    internal suspend fun saveCredential(credential: CloudCredential) {
-        refreshMutex.withLock { sessionExecutor.saveCredentialLocked(credential, clearPendingDelete = true) }
-    }
-
-    internal suspend fun clearCredentials() {
-        refreshMutex.withLock { sessionExecutor.clearCredentialsLocked() }
-    }
-
     companion object {
         internal const val KEY_PENDING_BLOCK_STORE_DELETE = "pending_cloud_block_store_delete"
     }
 }
 
-private class CloudSessionExecutor(
+internal suspend fun CloudAccountRepositoryImpl.saveCredential(credential: CloudCredential) {
+    refreshMutex.withLock { sessionExecutor.saveCredentialLocked(credential, clearPendingDelete = true) }
+}
+
+internal class CloudSessionExecutor(
     private val apiClient: CloudAccountApiClient,
     private val credentialStore: CloudCredentialStore,
     private val secretTransferStore: CloudSecretTransferStore,

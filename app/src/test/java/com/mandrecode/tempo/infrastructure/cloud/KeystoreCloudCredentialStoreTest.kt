@@ -338,6 +338,42 @@ class KeystoreCloudCredentialStoreTest {
     }
 
     @Test
+    fun givenStoredCloudCredentialEnvelope_whenFormattedAsString_thenRedactsSecretsAndIdentifiers() {
+        val envelopeClass =
+            Class.forName("com.mandrecode.tempo.infrastructure.cloud.StoredCloudCredentialEnvelope")
+        val ctor =
+            envelopeClass.getDeclaredConstructor(
+                String::class.java,
+                String::class.java,
+                String::class.java,
+                String::class.java,
+                String::class.java,
+                String::class.java,
+                String::class.java,
+            )
+        ctor.isAccessible = true
+        val envelope =
+            ctor.newInstance(
+                sampleCredential.accountId,
+                sampleCredential.deviceId,
+                sampleCredential.accessToken,
+                sampleCredential.refreshToken,
+                sampleCredential.tokenType,
+                sampleCredential.expiresAt.toString(),
+                "Sergio Secret Label",
+            )
+
+        val formatted = envelope.toString()
+
+        assertThat(formatted).doesNotContain(sampleCredential.accountId)
+        assertThat(formatted).doesNotContain(sampleCredential.deviceId)
+        assertThat(formatted).doesNotContain(sampleCredential.accessToken)
+        assertThat(formatted).doesNotContain(sampleCredential.refreshToken)
+        assertThat(formatted).doesNotContain("Sergio Secret Label")
+        assertThat(formatted).contains("[REDACTED]")
+    }
+
+    @Test
     fun givenLocalDisplayLabel_whenSavedAndRefreshed_thenPersistsOnlyForSameAccountAndClearsOnClear() {
         val prefs = InMemorySharedPreferences()
         val keyProvider = InMemoryKeyProvider()

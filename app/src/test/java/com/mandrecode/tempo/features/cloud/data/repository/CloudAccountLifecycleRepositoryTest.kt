@@ -299,4 +299,33 @@ class CloudAccountLifecycleRepositoryTest {
             assertThat(store.clearCalls).isEqualTo(0)
             assertThat(transferStore.deleteCredentialCalls).isEqualTo(0)
         }
+
+    @Test
+    fun givenAccountSwitchedDuringDeleteAccount_whenDeleteReturns204_thenDoesNotClearAccount2() =
+        runTest {
+            val account2 =
+                CloudCredential(
+                    accountId = "acc-2",
+                    deviceId = "dev-2",
+                    accessToken = "acc2-access",
+                    refreshToken = "acc2-refresh",
+                    expiresAt = Instant.parse("2026-12-22T22:00:00Z"),
+                )
+            val store = FakeStore(stored = initialCredential)
+            val transferStore = FakeCloudSecretTransferStore(storedCredential = account2)
+            val engine =
+                MockEngine {
+                    store.stored = account2
+                    respond("", HttpStatusCode.NoContent)
+                }
+            val repository = createRepository(engine, store, transferStore)
+
+            val result = repository.deleteAccount()
+
+            assertThat(result).isEqualTo(CloudResult.Success(Unit))
+            assertThat(store.stored).isEqualTo(account2)
+            assertThat(store.clearCalls).isEqualTo(0)
+            assertThat(transferStore.storedCredential).isEqualTo(account2)
+            assertThat(transferStore.deleteCredentialCalls).isEqualTo(0)
+        }
 }

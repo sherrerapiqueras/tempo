@@ -34,6 +34,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -475,7 +476,7 @@ class CloudAccountViewModelTest {
         }
 
     @Test
-    fun givenActiveAccount_whenExportingCloudData_thenLaunchesPickerWritesFileAndHandlesFailures() =
+    fun givenActiveAccount_whenExportingCloudDataCancelledOrWriteFails_thenClearsPendingExportJson() =
         runTest {
             accountFlow.value = sampleAccount
             val rawJson = """{"exportVersion":1}"""
@@ -500,7 +501,7 @@ class CloudAccountViewModelTest {
             assertThat(viewModel.uiState.value.errorMessageRes).isEqualTo(R.string.cloud_account_error_export_write)
             coVerify(exactly = 0) { backupFileDataSource.write(any(), any()) }
 
-            // Happy path + write error retry.
+            // Failed SAF write clears pending export JSON so stale data does not linger in heap.
             viewModel.uiEffect.test {
                 viewModel.onEvent(CloudAccountContract.UiEvent.ExportCloudDataClicked)
                 advanceUntilIdle()
@@ -515,7 +516,31 @@ class CloudAccountViewModelTest {
             assertThat(viewModel.uiState.value.isBusy).isFalse()
 
             coEvery { backupFileDataSource.write(uri, rawJson) } returns Unit
+            viewModel.onEvent(CloudAccountContract.UiEvent.ExportDestinationPicked(uri))
+            advanceUntilIdle()
+            assertThat(viewModel.uiState.value.errorMessageRes).isEqualTo(R.string.cloud_account_error_export_write)
+            coVerify(exactly = 1) { backupFileDataSource.write(uri, rawJson) }
+        }
+
+    @Test
+    fun givenActiveAccount_whenExportSucceedsOrFetchFails_thenClearsPendingExportJson() =
+        runTest {
+            accountFlow.value = sampleAccount
+            val rawJson = """{"exportVersion":1}"""
+            val uri = mockk<Uri>()
+            coEvery { listDevices() } returns CloudResult.Success(listOf(currentDevice))
+            coEvery { exportCloudData() } returns CloudResult.Success(rawJson)
+            coEvery { backupFileDataSource.write(uri, rawJson) } returns Unit
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+
+            // Fresh export succeeds and clears pending export JSON immediately after write.
             viewModel.uiEffect.test {
+                viewModel.onEvent(CloudAccountContract.UiEvent.ExportCloudDataClicked)
+                advanceUntilIdle()
+                assertThat(awaitItem()).isEqualTo(
+                    CloudAccountContract.UiEffect.LaunchCloudExportPicker("tempo-cloud-export.json"),
+                )
                 viewModel.onEvent(CloudAccountContract.UiEvent.ExportDestinationPicked(uri))
                 advanceUntilIdle()
                 assertThat(awaitItem()).isEqualTo(
@@ -523,12 +548,82 @@ class CloudAccountViewModelTest {
                 )
             }
             assertThat(viewModel.uiState.value.isBusy).isFalse()
+            viewModel.onEvent(CloudAccountContract.UiEvent.ExportDestinationPicked(uri))
+            advanceUntilIdle()
+            assertThat(viewModel.uiState.value.errorMessageRes).isEqualTo(R.string.cloud_account_error_export_write)
+            coVerify(exactly = 1) { backupFileDataSource.write(uri, rawJson) }
 
-            // Fetch failure surfaces error without launching picker.
+            // Failed ExportCloudDataClicked clears any previously fetched pendingExportJson.
+            viewModel.uiEffect.test {
+                viewModel.onEvent(CloudAccountContract.UiEvent.ExportCloudDataClicked)
+                advanceUntilIdle()
+                assertThat(awaitItem()).isEqualTo(
+                    CloudAccountContract.UiEffect.LaunchCloudExportPicker("tempo-cloud-export.json"),
+                )
+            }
             coEvery { exportCloudData() } returns CloudResult.Failure(CloudError.RateLimited(10))
             viewModel.onEvent(CloudAccountContract.UiEvent.ExportCloudDataClicked)
             advanceUntilIdle()
             assertThat(viewModel.uiState.value.errorMessageRes).isEqualTo(R.string.cloud_account_error_rate_limited)
+            viewModel.onEvent(CloudAccountContract.UiEvent.ExportDestinationPicked(uri))
+            advanceUntilIdle()
+            assertThat(viewModel.uiState.value.errorMessageRes).isEqualTo(R.string.cloud_account_error_export_write)
+            coVerify(exactly = 1) { backupFileDataSource.write(uri, rawJson) }
+        }
+
+    @Test
+    fun givenCancelledSafWrite_whenExportDestinationPicked_thenClearsPendingExportJsonAndBusyState() =
+        runTest {
+            accountFlow.value = sampleAccount
+            val rawJson = """{"exportVersion":1}"""
+            val uri = mockk<Uri>()
+            coEvery { listDevices() } returns CloudResult.Success(listOf(currentDevice))
+            coEvery { exportCloudData() } returns CloudResult.Success(rawJson)
+            coEvery { backupFileDataSource.write(uri, rawJson) } throws CancellationException("picker write cancelled")
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+
+            viewModel.uiEffect.test {
+                viewModel.onEvent(CloudAccountContract.UiEvent.ExportCloudDataClicked)
+                advanceUntilIdle()
+                assertThat(awaitItem()).isEqualTo(
+                    CloudAccountContract.UiEffect.LaunchCloudExportPicker("tempo-cloud-export.json"),
+                )
+            }
+
+            viewModel.onEvent(CloudAccountContract.UiEvent.ExportDestinationPicked(uri))
+            advanceUntilIdle()
+
+            assertThat(viewModel.uiState.value.isBusy).isFalse()
+            coEvery { backupFileDataSource.write(uri, rawJson) } returns Unit
+            viewModel.onEvent(CloudAccountContract.UiEvent.ExportDestinationPicked(uri))
+            advanceUntilIdle()
+            assertThat(viewModel.uiState.value.errorMessageRes).isEqualTo(R.string.cloud_account_error_export_write)
+            coVerify(exactly = 1) { backupFileDataSource.write(uri, rawJson) }
+        }
+
+    @Test
+    fun givenAccountClearedMidExportFetch_whenExportReturns_thenDoesNotRetainPendingExportJson() =
+        runTest {
+            accountFlow.value = sampleAccount
+            val rawJson = """{"exportVersion":1}"""
+            val uri = mockk<Uri>()
+            val exportGate = CompletableDeferred<CloudResult<String>>()
+            coEvery { listDevices() } returns CloudResult.Success(listOf(currentDevice))
+            coEvery { exportCloudData() } coAnswers { exportGate.await() }
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+
+            viewModel.onEvent(CloudAccountContract.UiEvent.ExportCloudDataClicked)
+            advanceUntilIdle()
+            accountFlow.value = null
+            exportGate.complete(CloudResult.Success(rawJson))
+            advanceUntilIdle()
+
+            viewModel.onEvent(CloudAccountContract.UiEvent.ExportDestinationPicked(uri))
+            advanceUntilIdle()
+            assertThat(viewModel.uiState.value.errorMessageRes).isEqualTo(R.string.cloud_account_error_export_write)
+            coVerify(exactly = 0) { backupFileDataSource.write(any(), any()) }
         }
 
     @Test
