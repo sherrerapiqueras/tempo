@@ -24,7 +24,6 @@ internal fun SettingsContract.UiEvent.toOnboardingEvent(): OnboardingContract.Ui
         is SettingsContract.UiEvent.VacationModeToggled,
         is SettingsContract.UiEvent.VacationEndDateChanged,
         is SettingsContract.UiEvent.ExportClicked,
-        is SettingsContract.UiEvent.ExportPassphraseConfirmed,
         is SettingsContract.UiEvent.ExportDestinationPicked,
         is SettingsContract.UiEvent.ExportCancelled,
         is SettingsContract.UiEvent.ImportClicked,

@@ -18,18 +18,17 @@ class ExportBackupUseCase
             val suggestedFileName: String,
         )
 
-        suspend operator fun invoke(passphrase: CharArray): Export {
+        suspend operator fun invoke(): Export {
             val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
             return Export(
-                json = backupRepository.exportEncrypted(passphrase),
+                json = backupRepository.exportJson(),
                 suggestedFileName = suggestedFileName(now),
             )
         }
 
         private fun suggestedFileName(now: LocalDateTime): String {
-            val date =
-                "%04d%02d%02d".format(now.year, now.month.number, now.day)
+            val date = "%04d%02d%02d".format(now.year, now.month.number, now.day)
             val time = "%02d%02d".format(now.hour, now.minute)
-            return "backup-$date-$time.tempo"
+            return "tempo-backup-$date-$time.json"
         }
     }

@@ -140,7 +140,6 @@ class SettingsViewModel
         fun onEvent(event: SettingsContract.UiEvent) {
             when (event) {
                 is SettingsContract.UiEvent.ExportClicked,
-                is SettingsContract.UiEvent.ExportPassphraseConfirmed,
                 is SettingsContract.UiEvent.ExportDestinationPicked,
                 is SettingsContract.UiEvent.ExportCancelled,
                 is SettingsContract.UiEvent.ImportClicked,

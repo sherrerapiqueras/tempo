@@ -117,8 +117,9 @@ The App requests the following permissions to function correctly:
 * **Local database:** Your tasks, habits, and routines are stored locally in a standard SQLite
   database protected at rest by Android File-Based Encryption (FBE), with Android Auto Backup on
   API 31+ strictly gated on end-to-end encryption (`disableIfNoEncryptionCapabilities="true"`).
-* **Backup exports:** Exported `.tempo` files are encrypted on your device with a passphrase you
-  choose. We never see or store your passphrase and cannot recover it.
+* **Backup exports:** Manual exports are saved as plain `.json` files to the location you choose
+  in the system file picker (legacy encrypted `.tempo` files remain decryptable on import with
+  their original passphrase).
 * **Shared Lists servers:** Protected with TLS in transit, encrypted storage at rest, hashed
   refresh tokens, strict EU data residency, and zero user content in operational logs.
 * Because local data lives on your device, its overall security also depends on your device's own
