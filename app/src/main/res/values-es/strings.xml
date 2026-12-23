@@ -434,7 +434,8 @@
     <string name="settings_language_subtitle">Idioma de la aplicación</string>
 
     <!-- BACKUP SECTION -->
-    <string name="settings_backup">Cuentas y sincronización</string>
+    <string name="settings_backup">Copia de seguridad y restauración</string>
+    <string name="settings_accounts_and_sync">Cuentas y sincronización</string>
     <string name="backup_export_title">Exportar datos</string>
     <string name="backup_export_description">Guarda tus tareas y rutinas en un archivo JSON</string>
     <string name="backup_import_title">Importar datos</string>

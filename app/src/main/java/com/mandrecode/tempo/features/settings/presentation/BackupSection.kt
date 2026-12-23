@@ -40,7 +40,13 @@ internal fun BackupSection(
     onEvent: (SettingsContract.UiEvent) -> Unit,
     onOpenCloudAccount: () -> Unit = {},
 ) {
-    SettingsSection(title = stringResource(R.string.settings_backup)) {
+    val sectionTitleRes =
+        if (uiState.isCloudAccountAvailable) {
+            R.string.settings_accounts_and_sync
+        } else {
+            R.string.settings_backup
+        }
+    SettingsSection(title = stringResource(sectionTitleRes)) {
         if (uiState.isCloudAccountAvailable) {
             cloudAccountEntry(
                 isActive = uiState.isCloudAccountActive,

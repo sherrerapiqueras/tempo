@@ -421,7 +421,8 @@
     <string name="settings_language_subtitle">App Language</string>
 
     <!-- BACKUP SECTION -->
-    <string name="settings_backup">Accounts &amp; sync</string>
+    <string name="settings_backup">Backup &amp; Restore</string>
+    <string name="settings_accounts_and_sync">Accounts &amp; sync</string>
     <string name="backup_export_title">Export data</string>
     <string name="backup_export_description">Save your tasks and routines as a JSON file</string>
     <string name="backup_import_title">Import data</string>
