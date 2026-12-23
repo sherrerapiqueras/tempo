@@ -167,12 +167,24 @@ data class AccountRateLimiters(
     val accountCreate: RateLimiter,
     val tokenRefresh: RateLimiter,
     val deviceRevoke: RateLimiter,
+    val accountLink: RateLimiter =
+        RollingWindowRateLimiter(
+            maxRequests = DEFAULT_ACCOUNT_LINK_MAX,
+            window = 1.minutes,
+        ),
+    val authSignIn: RateLimiter =
+        RollingWindowRateLimiter(
+            maxRequests = DEFAULT_AUTH_SIGN_IN_MAX,
+            window = 1.minutes,
+        ),
     val ipHasher: ClientIpHasher = ClientIpHasher(),
 ) {
     companion object {
         const val DEFAULT_ACCOUNT_CREATE_MAX = 10
         const val DEFAULT_TOKEN_REFRESH_MAX = 30
         const val DEFAULT_DEVICE_REVOKE_MAX = 20
+        const val DEFAULT_ACCOUNT_LINK_MAX = 10
+        const val DEFAULT_AUTH_SIGN_IN_MAX = 10
 
         fun defaults(): AccountRateLimiters =
             AccountRateLimiters(
@@ -189,6 +201,16 @@ data class AccountRateLimiters(
                 deviceRevoke =
                     RollingWindowRateLimiter(
                         maxRequests = DEFAULT_DEVICE_REVOKE_MAX,
+                        window = 1.minutes,
+                    ),
+                accountLink =
+                    RollingWindowRateLimiter(
+                        maxRequests = DEFAULT_ACCOUNT_LINK_MAX,
+                        window = 1.minutes,
+                    ),
+                authSignIn =
+                    RollingWindowRateLimiter(
+                        maxRequests = DEFAULT_AUTH_SIGN_IN_MAX,
                         window = 1.minutes,
                     ),
             )

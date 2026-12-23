@@ -51,6 +51,12 @@ enum class ErrorCode(
         title = "Conflict",
         retryable = false,
     ),
+    ACCOUNT_MERGE_REQUIRED(
+        httpStatus = HttpStatusCode.Conflict,
+        slug = "account-merge-required",
+        title = "Account Merge Required",
+        retryable = false,
+    ),
     SYNC_CURSOR_EXPIRED(
         httpStatus = HttpStatusCode.Gone,
         slug = "sync-cursor-expired",
