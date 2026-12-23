@@ -6,6 +6,7 @@ import ch.qos.logback.core.read.ListAppender
 import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.backend.AppDependencies
 import com.mandrecode.tempo.backend.core.config.AppConfig
+import com.mandrecode.tempo.backend.core.db.AccountTransactionScope
 import com.mandrecode.tempo.backend.core.db.DatabaseClient
 import com.mandrecode.tempo.backend.core.db.DatabaseHealthCheck
 import com.mandrecode.tempo.backend.core.http.AccountRateLimiters
@@ -90,7 +91,12 @@ class AccountLinkingRoutesTest {
 
         override suspend fun findById(accountId: UUID): Account? = accounts[accountId]
 
-        override suspend fun delete(accountId: UUID): Boolean {
+        override suspend fun delete(accountId: UUID): Boolean = deleteWithCleanup(accountId) {}
+
+        override suspend fun deleteWithCleanup(
+            accountId: UUID,
+            cleanup: (AccountTransactionScope) -> Unit,
+        ): Boolean {
             devices.entries.removeIf { it.value.accountId == accountId }
             identities.removeAll { it.accountId == accountId }
             return accounts.remove(accountId) != null

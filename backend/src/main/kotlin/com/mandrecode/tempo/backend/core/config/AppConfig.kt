@@ -94,6 +94,7 @@ data class AppConfig(
     val authTokenPepper: SecretValue,
     val authJwtIssuer: String = DEFAULT_AUTH_JWT_ISSUER,
     val googleOauthClientIds: List<String> = emptyList(),
+    val googleWebClientId: String = "",
 ) {
     val readinessTimeout: Duration
         get() = readinessTimeoutMs.milliseconds
@@ -104,7 +105,8 @@ data class AppConfig(
             "readinessTimeoutMs=$readinessTimeoutMs, databaseUrl=${SecretValue.REDACTED}, " +
             "authJwtSecret=${SecretValue.REDACTED}, authJwtPreviousSecret=$previousSecretStatus, " +
             "authTokenPepper=${SecretValue.REDACTED}, authJwtIssuer=$authJwtIssuer, " +
-            "googleOauthClientIdsCount=${googleOauthClientIds.size})"
+            "googleOauthClientIdsCount=${googleOauthClientIds.size}, " +
+            "googleWebClientIdConfigured=${googleWebClientId.isNotEmpty()})"
     }
 
     override fun toString(): String = toSafeSummary()
@@ -120,6 +122,7 @@ data class AppConfig(
         const val ENV_AUTH_TOKEN_PEPPER = "AUTH_TOKEN_PEPPER"
         const val ENV_AUTH_JWT_ISSUER = "AUTH_JWT_ISSUER"
         const val ENV_GOOGLE_OAUTH_CLIENT_IDS = "GOOGLE_OAUTH_CLIENT_IDS"
+        const val ENV_GOOGLE_WEB_CLIENT_ID = "GOOGLE_WEB_CLIENT_ID"
 
         const val DEFAULT_PORT = 8080
         const val MIN_PORT = 1
@@ -163,6 +166,7 @@ data class AppConfig(
                 )
             val authJwtIssuer = env[ENV_AUTH_JWT_ISSUER]?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_AUTH_JWT_ISSUER
             val googleOauthClientIds = parseCommaSeparatedList(env[ENV_GOOGLE_OAUTH_CLIENT_IDS])
+            val googleWebClientId = env[ENV_GOOGLE_WEB_CLIENT_ID]?.trim().orEmpty()
 
             if (errors.isNotEmpty()) {
                 throw AppConfigException(errors.toList())
@@ -179,6 +183,7 @@ data class AppConfig(
                 authTokenPepper = checkNotNull(authTokenPepper),
                 authJwtIssuer = authJwtIssuer,
                 googleOauthClientIds = googleOauthClientIds,
+                googleWebClientId = googleWebClientId,
             )
         }
 
