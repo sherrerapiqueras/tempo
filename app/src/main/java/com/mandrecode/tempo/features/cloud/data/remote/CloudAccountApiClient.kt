@@ -3,10 +3,14 @@ package com.mandrecode.tempo.features.cloud.data.remote
 import com.mandrecode.tempo.core.di.CloudApiBaseUrl
 import com.mandrecode.tempo.features.cloud.data.mapper.toCredential
 import com.mandrecode.tempo.features.cloud.data.mapper.toDomain
+import com.mandrecode.tempo.features.cloud.domain.model.AccountLinkResult
+import com.mandrecode.tempo.features.cloud.domain.model.CloudAccountSummary
 import com.mandrecode.tempo.features.cloud.domain.model.CloudCredential
 import com.mandrecode.tempo.features.cloud.domain.model.CloudDevice
 import com.mandrecode.tempo.features.cloud.domain.model.CloudError
 import com.mandrecode.tempo.features.cloud.domain.model.CloudResult
+import com.mandrecode.tempo.features.cloud.domain.model.IdentityProvider
+import com.mandrecode.tempo.features.cloud.domain.model.LinkOutcome
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.HttpRequestTimeoutException
@@ -32,7 +36,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Ktor HTTP client for the anonymous cloud account endpoints (#290).
+ * Ktor HTTP client for the anonymous cloud account endpoints (#290, #292).
  *
  * Performs zero network calls when [baseUrl] is blank. Branches strictly on HTTP status and
  * RFC 9457 `ProblemDetails.code`, never exposing raw error details or tokens.
@@ -62,7 +66,7 @@ class CloudAccountApiClient
                 if (response.status.isSuccess()) {
                     CloudResult.Success(response.body<AuthTokenResponseDto>().toCredential())
                 } else {
-                    CloudResult.Failure(mapError(response))
+                    CloudResult.Failure(mapError(response, json))
                 }
             }
 
@@ -76,7 +80,59 @@ class CloudAccountApiClient
                 if (response.status.isSuccess()) {
                     CloudResult.Success(response.body<AuthTokenResponseDto>().toCredential())
                 } else {
-                    CloudResult.Failure(mapError(response))
+                    CloudResult.Failure(mapError(response, json))
+                }
+            }
+
+        suspend fun getAccountSummary(accessToken: String): CloudResult<CloudAccountSummary> =
+            executeRequest {
+                val response =
+                    httpClient.get("$normalizedBaseUrl$ACCOUNT_PATH") {
+                        header(HttpHeaders.Authorization, "$BEARER_PREFIX$accessToken")
+                    }
+                if (response.status.isSuccess()) {
+                    CloudResult.Success(response.body<AccountSummaryResponseDto>().toDomain())
+                } else {
+                    CloudResult.Failure(mapError(response, json))
+                }
+            }
+
+        suspend fun linkIdentity(
+            accessToken: String,
+            provider: IdentityProvider,
+            idToken: String,
+            confirmMerge: Boolean = false,
+        ): CloudResult<AccountLinkResult> =
+            executeRequest {
+                val response =
+                    httpClient.post("$normalizedBaseUrl$ACCOUNT_LINK_PATH") {
+                        header(HttpHeaders.Authorization, "$BEARER_PREFIX$accessToken")
+                        contentType(ContentType.Application.Json)
+                        setBody(
+                            LinkIdentityRequestDto(
+                                provider = provider.wireName,
+                                idToken = idToken,
+                                confirmMerge = confirmMerge,
+                            ),
+                        )
+                    }
+                parseLinkResponse(response, json)
+            }
+
+        suspend fun signIn(
+            provider: IdentityProvider,
+            idToken: String,
+        ): CloudResult<CloudCredential> =
+            executeRequest {
+                val response =
+                    httpClient.post("$normalizedBaseUrl$SIGN_IN_PATH") {
+                        contentType(ContentType.Application.Json)
+                        setBody(SignInRequestDto(provider = provider.wireName, idToken = idToken))
+                    }
+                if (response.status.isSuccess()) {
+                    CloudResult.Success(response.body<AuthTokenResponseDto>().toCredential())
+                } else {
+                    CloudResult.Failure(mapSignInError(response, json))
                 }
             }
 
@@ -90,7 +146,7 @@ class CloudAccountApiClient
                     val payload = response.body<DevicesListResponseDto>()
                     CloudResult.Success(payload.devices.map { it.toDomain() })
                 } else {
-                    CloudResult.Failure(mapError(response))
+                    CloudResult.Failure(mapError(response, json))
                 }
             }
 
@@ -107,7 +163,7 @@ class CloudAccountApiClient
                 if (response.status.isSuccess()) {
                     CloudResult.Success(Unit)
                 } else {
-                    CloudResult.Failure(mapError(response))
+                    CloudResult.Failure(mapError(response, json))
                 }
             }
 
@@ -132,52 +188,121 @@ class CloudAccountApiClient
             }
         }
 
-        private suspend fun mapError(response: HttpResponse): CloudError {
-            val problem = parseProblemDetails(response)
-            val status = response.status
-            return when {
-                problem?.code == CODE_UNAUTHORIZED || status == HttpStatusCode.Unauthorized -> {
-                    CloudError.SessionRevoked
-                }
-
-                problem?.code == CODE_RATE_LIMITED || status == HttpStatusCode.TooManyRequests -> {
-                    val retryAfter = response.headers[HttpHeaders.RetryAfter]?.trim()?.toLongOrNull()
-                    CloudError.RateLimited(retryAfterSeconds = retryAfter)
-                }
-
-                problem?.code == CODE_NOT_FOUND || status == HttpStatusCode.NotFound -> {
-                    CloudError.DeviceNotFound
-                }
-
-                problem?.code == CODE_INVALID_REQUEST || status == HttpStatusCode.BadRequest -> {
-                    CloudError.InvalidRequest
-                }
-
-                else -> {
-                    CloudError.ServerError(
-                        statusCode = status.value,
-                        code = problem?.code,
-                    )
-                }
-            }
-        }
-
-        private suspend fun parseProblemDetails(response: HttpResponse): ProblemDetailsDto? =
-            runCatching {
-                val bodyText = response.bodyAsText()
-                if (bodyText.isBlank()) null else json.decodeFromString<ProblemDetailsDto>(bodyText)
-            }.getOrNull()
-
         companion object {
             const val ACCOUNTS_PATH = "/v1/accounts"
+            const val ACCOUNT_PATH = "/v1/account"
+            const val ACCOUNT_LINK_PATH = "/v1/account/link"
+            const val SIGN_IN_PATH = "/v1/auth/sign-in"
             const val REFRESH_PATH = "/v1/auth/refresh"
             const val DEVICES_PATH = "/v1/account/devices"
             private const val BEARER_PREFIX = "Bearer "
             private const val EMPTY_JSON_OBJECT = "{}"
-            private const val MALFORMED_RESPONSE_STATUS = 502
-            private const val CODE_UNAUTHORIZED = "UNAUTHORIZED"
-            private const val CODE_RATE_LIMITED = "RATE_LIMITED"
-            private const val CODE_NOT_FOUND = "NOT_FOUND"
-            private const val CODE_INVALID_REQUEST = "INVALID_REQUEST"
         }
     }
+
+private const val MALFORMED_RESPONSE_STATUS = 502
+private const val CODE_UNAUTHORIZED = "UNAUTHORIZED"
+private const val CODE_RATE_LIMITED = "RATE_LIMITED"
+private const val CODE_NOT_FOUND = "NOT_FOUND"
+private const val CODE_INVALID_REQUEST = "INVALID_REQUEST"
+private const val CODE_ACCOUNT_MERGE_REQUIRED = "ACCOUNT_MERGE_REQUIRED"
+private const val CODE_SERVICE_UNAVAILABLE = "SERVICE_UNAVAILABLE"
+
+private suspend fun parseLinkResponse(
+    response: HttpResponse,
+    json: Json,
+): CloudResult<AccountLinkResult> =
+    when {
+        response.status.isSuccess() -> {
+            val mapped = response.body<LinkIdentityResponseDto>().toDomain()
+            if (mapped != null) {
+                CloudResult.Success(mapped)
+            } else {
+                CloudResult.Failure(CloudError.ServerError(statusCode = MALFORMED_RESPONSE_STATUS))
+            }
+        }
+
+        response.status == HttpStatusCode.Conflict -> {
+            val problem = parseProblemDetails(response, json)
+            if (problem?.code == CODE_ACCOUNT_MERGE_REQUIRED) {
+                CloudResult.Success(AccountLinkResult(outcome = LinkOutcome.MERGE_REQUIRED))
+            } else {
+                CloudResult.Failure(mapProblemDetails(response, problem))
+            }
+        }
+
+        else -> {
+            CloudResult.Failure(mapError(response, json))
+        }
+    }
+
+private suspend fun mapError(
+    response: HttpResponse,
+    json: Json,
+): CloudError = mapProblemDetails(response, parseProblemDetails(response, json))
+
+private suspend fun mapSignInError(
+    response: HttpResponse,
+    json: Json,
+): CloudError {
+    val problem = parseProblemDetails(response, json)
+    val status = response.status
+    return when {
+        problem?.code == CODE_NOT_FOUND || status == HttpStatusCode.NotFound -> {
+            CloudError.AccountNotFound
+        }
+
+        problem?.code == CODE_UNAUTHORIZED || status == HttpStatusCode.Unauthorized -> {
+            CloudError.SignInFailed
+        }
+
+        else -> {
+            mapProblemDetails(response, problem)
+        }
+    }
+}
+
+private fun mapProblemDetails(
+    response: HttpResponse,
+    problem: ProblemDetailsDto?,
+): CloudError {
+    val status = response.status
+    return when {
+        problem?.code == CODE_UNAUTHORIZED || status == HttpStatusCode.Unauthorized -> {
+            CloudError.SessionRevoked
+        }
+
+        problem?.code == CODE_RATE_LIMITED || status == HttpStatusCode.TooManyRequests -> {
+            val retryAfter = response.headers[HttpHeaders.RetryAfter]?.trim()?.toLongOrNull()
+            CloudError.RateLimited(retryAfterSeconds = retryAfter)
+        }
+
+        problem?.code == CODE_NOT_FOUND || status == HttpStatusCode.NotFound -> {
+            CloudError.DeviceNotFound
+        }
+
+        problem?.code == CODE_INVALID_REQUEST || status == HttpStatusCode.BadRequest -> {
+            CloudError.InvalidRequest
+        }
+
+        problem?.code == CODE_SERVICE_UNAVAILABLE -> {
+            CloudError.ProviderUnavailable
+        }
+
+        else -> {
+            CloudError.ServerError(
+                statusCode = status.value,
+                code = problem?.code,
+            )
+        }
+    }
+}
+
+private suspend fun parseProblemDetails(
+    response: HttpResponse,
+    json: Json,
+): ProblemDetailsDto? =
+    runCatching {
+        val bodyText = response.bodyAsText()
+        if (bodyText.isBlank()) null else json.decodeFromString<ProblemDetailsDto>(bodyText)
+    }.getOrNull()

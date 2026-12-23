@@ -1,6 +1,8 @@
 package com.mandrecode.tempo.features.cloud.domain.repository
 
+import com.mandrecode.tempo.features.cloud.domain.model.AccountLinkResult
 import com.mandrecode.tempo.features.cloud.domain.model.CloudAccount
+import com.mandrecode.tempo.features.cloud.domain.model.CloudAccountSummary
 import com.mandrecode.tempo.features.cloud.domain.model.CloudDevice
 import com.mandrecode.tempo.features.cloud.domain.model.CloudRestoreState
 import com.mandrecode.tempo.features.cloud.domain.model.CloudResult
@@ -25,6 +27,32 @@ interface CloudAccountRepository {
 
     /** Explicitly creates a new anonymous cloud account and persists this device's credentials. */
     suspend fun createAnonymousAccount(): CloudResult<CloudAccount>
+
+    /** Fetches the privacy-preserving summary of the current cloud account (`GET /v1/account`, #292). */
+    suspend fun getAccountSummary(): CloudResult<CloudAccountSummary>
+
+    /**
+     * Links a Google ID token to the current cloud account (`POST /v1/account/link`, #292).
+     *
+     * [displayLabel] is cached strictly device-locally and never sent to the Tempo backend.
+     * When the server responds with `409 ACCOUNT_MERGE_REQUIRED`, returns `LinkOutcome.MERGE_REQUIRED`
+     * without mutating local or remote state.
+     */
+    suspend fun linkGoogleAccount(
+        idToken: String,
+        displayLabel: String? = null,
+        confirmMerge: Boolean = false,
+    ): CloudResult<AccountLinkResult>
+
+    /**
+     * Recovers an existing Google-linked account onto this device (`POST /v1/auth/sign-in`, #292).
+     *
+     * [displayLabel] is cached strictly device-locally and never sent to the Tempo backend.
+     */
+    suspend fun signInWithGoogle(
+        idToken: String,
+        displayLabel: String? = null,
+    ): CloudResult<CloudAccount>
 
     /** Lists all devices registered to the current account. */
     suspend fun listDevices(): CloudResult<List<CloudDevice>>

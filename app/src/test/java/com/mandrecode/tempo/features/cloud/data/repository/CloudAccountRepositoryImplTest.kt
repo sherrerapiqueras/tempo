@@ -53,6 +53,7 @@ class CloudAccountRepositoryImplTest {
 
     private class FakeCredentialStore(
         var stored: CloudCredential? = null,
+        var storedLabel: String? = null,
     ) : CloudCredentialStore {
         var clearCalls = 0
         var saveCalls = 0
@@ -63,12 +64,32 @@ class CloudAccountRepositoryImplTest {
         override fun save(credential: CloudCredential) {
             failSaveWith?.let { throw it }
             saveCalls++
+            if (stored?.accountId != credential.accountId) {
+                storedLabel = null
+            }
             stored = credential
+        }
+
+        override fun save(
+            credential: CloudCredential,
+            displayLabel: String?,
+        ) {
+            failSaveWith?.let { throw it }
+            saveCalls++
+            stored = credential
+            storedLabel = displayLabel?.trim()?.takeIf { it.isNotEmpty() }
+        }
+
+        override fun readDisplayLabel(): String? = storedLabel
+
+        override fun saveDisplayLabel(displayLabel: String?) {
+            storedLabel = displayLabel?.trim()?.takeIf { it.isNotEmpty() }
         }
 
         override fun clear() {
             clearCalls++
             stored = null
+            storedLabel = null
         }
     }
 
@@ -124,6 +145,9 @@ class CloudAccountRepositoryImplTest {
 
             assertThat(repository.currentAccount.value).isNull()
             assertThat(repository.createAnonymousAccount()).isEqualTo(CloudResult.Failure(CloudError.Disabled))
+            assertThat(repository.getAccountSummary()).isEqualTo(CloudResult.Failure(CloudError.Disabled))
+            assertThat(repository.linkGoogleAccount("tok")).isEqualTo(CloudResult.Failure(CloudError.Disabled))
+            assertThat(repository.signInWithGoogle("tok")).isEqualTo(CloudResult.Failure(CloudError.Disabled))
             assertThat(repository.listDevices()).isEqualTo(CloudResult.Failure(CloudError.Disabled))
             assertThat(repository.revokeDevice("dev-2")).isEqualTo(CloudResult.Failure(CloudError.Disabled))
             assertThat(repository.checkSecretRestore()).isEqualTo(CloudRestoreState.Unknown)
