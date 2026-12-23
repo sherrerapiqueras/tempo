@@ -21,7 +21,7 @@ data class AuthTokenResponseDto(
     val expiresAt: String,
 ) {
     override fun toString(): String =
-        "AuthTokenResponseDto(accountId=$accountId, deviceId=$deviceId, tokenType=$tokenType, " +
+        "AuthTokenResponseDto(accountId=[REDACTED], deviceId=[REDACTED], tokenType=$tokenType, " +
             "expiresAt=$expiresAt, accessToken=[REDACTED], refreshToken=[REDACTED])"
 }
 
@@ -47,7 +47,11 @@ data class AccountSummaryResponseDto(
     val createdAt: String,
     val linkedProviders: List<String> = emptyList(),
     val deviceCount: Int,
-)
+) {
+    override fun toString(): String =
+        "AccountSummaryResponseDto(accountId=[REDACTED], createdAt=$createdAt, " +
+            "linkedProviders=$linkedProviders, deviceCount=$deviceCount)"
+}
 
 /** Request body for `POST /v1/account/link` (#292). */
 @Serializable
@@ -55,7 +59,12 @@ data class LinkIdentityRequestDto(
     val provider: String,
     val idToken: String,
     val confirmMerge: Boolean = false,
-)
+    val nonce: String? = null,
+) {
+    override fun toString(): String =
+        "LinkIdentityRequestDto(provider=$provider, idToken=[REDACTED], " +
+            "confirmMerge=$confirmMerge, nonce=${nonce?.let { "[REDACTED]" }})"
+}
 
 /** Response body returned by `POST /v1/account/link` on HTTP 200 (#292). */
 @Serializable
@@ -68,14 +77,26 @@ data class LinkIdentityResponseDto(
     val refreshToken: String? = null,
     val tokenType: String? = null,
     val expiresAt: String? = null,
-)
+) {
+    override fun toString(): String =
+        "LinkIdentityResponseDto(outcome=$outcome, accountId=[REDACTED], " +
+            "linkedProviders=$linkedProviders, deviceId=${deviceId?.let { "[REDACTED]" }}, " +
+            "accessToken=${accessToken?.let { "[REDACTED]" }}, " +
+            "refreshToken=${refreshToken?.let { "[REDACTED]" }}, " +
+            "tokenType=$tokenType, expiresAt=$expiresAt)"
+}
 
 /** Request body for `POST /v1/auth/sign-in` (#292). */
 @Serializable
 data class SignInRequestDto(
     val provider: String,
     val idToken: String,
-)
+    val nonce: String? = null,
+) {
+    override fun toString(): String =
+        "SignInRequestDto(provider=$provider, idToken=[REDACTED], " +
+            "nonce=${nonce?.let { "[REDACTED]" }})"
+}
 
 /** Field-level validation error inside [ProblemDetailsDto]. */
 @Serializable
