@@ -167,6 +167,37 @@ class CloudAccountApiClient
                 }
             }
 
+        suspend fun exportAccountData(accessToken: String): CloudResult<String> =
+            executeRequest {
+                val response =
+                    httpClient.get("$normalizedBaseUrl$ACCOUNT_EXPORT_PATH") {
+                        header(HttpHeaders.Authorization, "$BEARER_PREFIX$accessToken")
+                    }
+                if (response.status.isSuccess()) {
+                    val body = response.bodyAsText()
+                    if (body.isBlank()) {
+                        CloudResult.Failure(CloudError.ServerError(statusCode = MALFORMED_RESPONSE_STATUS))
+                    } else {
+                        CloudResult.Success(body)
+                    }
+                } else {
+                    CloudResult.Failure(mapError(response, json))
+                }
+            }
+
+        suspend fun deleteAccount(accessToken: String): CloudResult<Unit> =
+            executeRequest {
+                val response =
+                    httpClient.delete("$normalizedBaseUrl$ACCOUNT_PATH") {
+                        header(HttpHeaders.Authorization, "$BEARER_PREFIX$accessToken")
+                    }
+                if (response.status.isSuccess()) {
+                    CloudResult.Success(Unit)
+                } else {
+                    CloudResult.Failure(mapError(response, json))
+                }
+            }
+
         private suspend fun <T> executeRequest(block: suspend () -> CloudResult<T>): CloudResult<T> {
             if (normalizedBaseUrl.isEmpty()) {
                 return CloudResult.Failure(CloudError.Disabled)
@@ -191,6 +222,7 @@ class CloudAccountApiClient
         companion object {
             const val ACCOUNTS_PATH = "/v1/accounts"
             const val ACCOUNT_PATH = "/v1/account"
+            const val ACCOUNT_EXPORT_PATH = "/v1/account/export"
             const val ACCOUNT_LINK_PATH = "/v1/account/link"
             const val SIGN_IN_PATH = "/v1/auth/sign-in"
             const val REFRESH_PATH = "/v1/auth/refresh"

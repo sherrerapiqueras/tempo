@@ -110,4 +110,22 @@ class CloudAccountUseCasesTest {
             assertThat(credFormatted).doesNotContain("super-secret-jwt")
             assertThat(credFormatted).contains("[REDACTED]")
         }
+
+    @Test
+    fun givenExportAndDeleteUseCases_whenInvoked_thenDelegateToRepository() =
+        runTest {
+            val rawJson = """{"exportVersion":1}"""
+            val repository =
+                mockk<CloudAccountRepository>(relaxed = true) {
+                    coEvery { exportAccountData() } returns CloudResult.Success(rawJson)
+                    coEvery { deleteAccount() } returns CloudResult.Success(Unit)
+                }
+
+            assertThat(ExportCloudDataUseCase(repository, dispatcher)())
+                .isEqualTo(CloudResult.Success(rawJson))
+            assertThat(DeleteCloudAccountUseCase(repository, dispatcher)())
+                .isEqualTo(CloudResult.Success(Unit))
+            coVerify(exactly = 1) { repository.exportAccountData() }
+            coVerify(exactly = 1) { repository.deleteAccount() }
+        }
 }

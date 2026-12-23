@@ -1,5 +1,6 @@
 package com.mandrecode.tempo.features.cloud.presentation
 
+import android.net.Uri
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.R
@@ -17,6 +18,8 @@ import com.mandrecode.tempo.features.cloud.domain.model.IdentityProvider
 import com.mandrecode.tempo.features.cloud.domain.model.LinkOutcome
 import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
 import com.mandrecode.tempo.features.cloud.domain.usecase.CreateAnonymousAccountUseCase
+import com.mandrecode.tempo.features.cloud.domain.usecase.DeleteCloudAccountUseCase
+import com.mandrecode.tempo.features.cloud.domain.usecase.ExportCloudDataUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.GetCloudAccountSummaryUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.LinkGoogleAccountUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ListCloudDevicesUseCase
@@ -26,6 +29,7 @@ import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveTransferProtect
 import com.mandrecode.tempo.features.cloud.domain.usecase.RefreshTransferProtectionStatusUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.RevokeCloudDeviceUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.SignInWithGoogleUseCase
+import com.mandrecode.tempo.infrastructure.backup.BackupFileDataSource
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -66,6 +70,9 @@ class CloudAccountViewModelTest {
     private lateinit var signInWithGoogle: SignInWithGoogleUseCase
     private lateinit var listDevices: ListCloudDevicesUseCase
     private lateinit var revokeDevice: RevokeCloudDeviceUseCase
+    private lateinit var exportCloudData: ExportCloudDataUseCase
+    private lateinit var deleteCloudAccount: DeleteCloudAccountUseCase
+    private lateinit var backupFileDataSource: BackupFileDataSource
 
     @Before
     fun setup() {
@@ -94,6 +101,9 @@ class CloudAccountViewModelTest {
         signInWithGoogle = mockk(relaxed = true)
         listDevices = mockk(relaxed = true)
         revokeDevice = mockk(relaxed = true)
+        exportCloudData = mockk(relaxed = true)
+        deleteCloudAccount = mockk(relaxed = true)
+        backupFileDataSource = mockk(relaxed = true)
     }
 
     @After
@@ -110,6 +120,9 @@ class CloudAccountViewModelTest {
             signInWithGoogle = signInWithGoogle,
             listCloudDevices = listDevices,
             revokeCloudDevice = revokeDevice,
+            exportCloudData = exportCloudData,
+            deleteCloudAccount = deleteCloudAccount,
+            backupFileDataSource = backupFileDataSource,
             observeCloudRestoreState = observeRestoreState,
             observeTransferProtectionStatus = observeProtectionStatus,
             refreshTransferProtectionStatus = refreshProtectionStatus,
@@ -457,5 +470,109 @@ class CloudAccountViewModelTest {
             advanceUntilIdle()
             assertThat(viewModel.uiState.value.errorMessageRes)
                 .isEqualTo(R.string.cloud_account_error_provider_unavailable)
+        }
+
+    @Test
+    fun givenActiveAccount_whenExportingCloudData_thenLaunchesPickerWritesFileAndHandlesFailures() =
+        runTest {
+            accountFlow.value = sampleAccount
+            val rawJson = """{"exportVersion":1}"""
+            val uri = mockk<Uri>()
+            coEvery { listDevices() } returns CloudResult.Success(listOf(currentDevice))
+            coEvery { exportCloudData() } returns CloudResult.Success(rawJson)
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+
+            // Cancel flow clears pending export payload.
+            viewModel.uiEffect.test {
+                viewModel.onEvent(CloudAccountContract.UiEvent.ExportCloudDataClicked)
+                advanceUntilIdle()
+
+                assertThat(awaitItem()).isEqualTo(
+                    CloudAccountContract.UiEffect.LaunchCloudExportPicker("tempo-cloud-export.json"),
+                )
+            }
+            viewModel.onEvent(CloudAccountContract.UiEvent.ExportCancelled)
+            viewModel.onEvent(CloudAccountContract.UiEvent.ExportDestinationPicked(uri))
+            advanceUntilIdle()
+            assertThat(viewModel.uiState.value.errorMessageRes).isEqualTo(R.string.cloud_account_error_export_write)
+            coVerify(exactly = 0) { backupFileDataSource.write(any(), any()) }
+
+            // Happy path + write error retry.
+            viewModel.uiEffect.test {
+                viewModel.onEvent(CloudAccountContract.UiEvent.ExportCloudDataClicked)
+                advanceUntilIdle()
+                assertThat(awaitItem()).isEqualTo(
+                    CloudAccountContract.UiEffect.LaunchCloudExportPicker("tempo-cloud-export.json"),
+                )
+            }
+            coEvery { backupFileDataSource.write(uri, rawJson) } throws java.io.IOException("disk full")
+            viewModel.onEvent(CloudAccountContract.UiEvent.ExportDestinationPicked(uri))
+            advanceUntilIdle()
+            assertThat(viewModel.uiState.value.errorMessageRes).isEqualTo(R.string.cloud_account_error_export_write)
+            assertThat(viewModel.uiState.value.isBusy).isFalse()
+
+            coEvery { backupFileDataSource.write(uri, rawJson) } returns Unit
+            viewModel.uiEffect.test {
+                viewModel.onEvent(CloudAccountContract.UiEvent.ExportDestinationPicked(uri))
+                advanceUntilIdle()
+                assertThat(awaitItem()).isEqualTo(
+                    CloudAccountContract.UiEffect.ShowMessage(R.string.cloud_account_export_success),
+                )
+            }
+            assertThat(viewModel.uiState.value.isBusy).isFalse()
+
+            // Fetch failure surfaces error without launching picker.
+            coEvery { exportCloudData() } returns CloudResult.Failure(CloudError.RateLimited(10))
+            viewModel.onEvent(CloudAccountContract.UiEvent.ExportCloudDataClicked)
+            advanceUntilIdle()
+            assertThat(viewModel.uiState.value.errorMessageRes).isEqualTo(R.string.cloud_account_error_rate_limited)
+        }
+
+    @Test
+    fun givenActiveAccount_whenDeletingAccount_thenHandlesCancelErrorAndSuccessToLocalOnly() =
+        runTest {
+            accountFlow.value = sampleAccount
+            coEvery { listDevices() } returns CloudResult.Success(listOf(currentDevice))
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+
+            // Open and cancel dialog.
+            viewModel.onEvent(CloudAccountContract.UiEvent.DeleteAccountClicked)
+            assertThat(viewModel.uiState.value.showDeleteConfirmDialog).isTrue()
+            viewModel.onEvent(CloudAccountContract.UiEvent.DeleteAccountDismissed)
+            assertThat(viewModel.uiState.value.showDeleteConfirmDialog).isFalse()
+            coVerify(exactly = 0) { deleteCloudAccount() }
+
+            // Failure preserves account so user can retry.
+            coEvery { deleteCloudAccount() } returns CloudResult.Failure(CloudError.NetworkError)
+            viewModel.onEvent(CloudAccountContract.UiEvent.DeleteAccountClicked)
+            viewModel.onEvent(CloudAccountContract.UiEvent.DeleteAccountConfirmed)
+            advanceUntilIdle()
+            assertThat(viewModel.uiState.value.showDeleteConfirmDialog).isFalse()
+            assertThat(viewModel.uiState.value.isDeletingAccount).isFalse()
+            assertThat(viewModel.uiState.value.isBusy).isFalse()
+            assertThat(viewModel.uiState.value.account).isEqualTo(sampleAccount)
+            assertThat(viewModel.uiState.value.errorMessageRes).isEqualTo(R.string.cloud_account_error_network)
+
+            // Success returns cleanly to local-only mode.
+            coEvery { deleteCloudAccount() } coAnswers {
+                accountFlow.value = null
+                CloudResult.Success(Unit)
+            }
+            viewModel.onEvent(CloudAccountContract.UiEvent.DeleteAccountClicked)
+            viewModel.uiEffect.test {
+                viewModel.onEvent(CloudAccountContract.UiEvent.DeleteAccountConfirmed)
+                advanceUntilIdle()
+                assertThat(awaitItem()).isEqualTo(
+                    CloudAccountContract.UiEffect.ShowMessage(R.string.cloud_account_delete_success),
+                )
+            }
+            assertThat(viewModel.uiState.value.account).isNull()
+            assertThat(viewModel.uiState.value.devices).isEmpty()
+            assertThat(viewModel.uiState.value.linkedProviders).isEmpty()
+            assertThat(viewModel.uiState.value.showDeleteConfirmDialog).isFalse()
+            assertThat(viewModel.uiState.value.isDeletingAccount).isFalse()
+            assertThat(viewModel.uiState.value.isBusy).isFalse()
         }
 }

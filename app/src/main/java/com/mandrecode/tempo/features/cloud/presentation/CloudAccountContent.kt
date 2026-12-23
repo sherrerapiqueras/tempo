@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -37,8 +36,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.R
-import com.mandrecode.tempo.core.ui.glass.DialogWindowGlass
-import com.mandrecode.tempo.core.ui.theme.dialogTitle
 import com.mandrecode.tempo.features.cloud.domain.model.CloudAccount
 import com.mandrecode.tempo.features.cloud.domain.model.CloudDevice
 import com.mandrecode.tempo.features.cloud.domain.model.CloudRestoreState
@@ -128,35 +125,41 @@ fun CloudAccountContent(
                 onSignInWithGoogleClick = { onEvent(CloudAccountContract.UiEvent.SignInWithGoogleClicked) },
             )
         } else {
-            CloudAccountDetailsSection(account = account)
-            CloudAccountLinkingSection(
-                isGoogleLinked = uiState.isGoogleLinked,
-                localDisplayLabel = uiState.localDisplayLabel,
-                isBusy = uiState.isBusy,
-                onLinkGoogleClick = { onEvent(CloudAccountContract.UiEvent.LinkGoogleClicked) },
-            )
-            CloudTransferProtectionSection(status = uiState.transferProtectionStatus)
-            CloudAccountDevicesSection(
+            CloudAccountSignedInSections(
+                account = account,
                 uiState = uiState,
                 onEvent = onEvent,
             )
         }
     }
 
-    if (uiState.showMergeConfirmDialog) {
-        MergeAccountsDialog(
-            onConfirm = { onEvent(CloudAccountContract.UiEvent.MergeConfirmed) },
-            onDismiss = { onEvent(CloudAccountContract.UiEvent.MergeDismissed) },
-        )
-    }
+    CloudAccountDialogs(uiState = uiState, onEvent = onEvent)
+}
 
-    uiState.pendingRevokeDeviceId?.let { deviceId ->
-        RevokeDeviceDialog(
-            deviceId = deviceId,
-            onConfirm = { onEvent(CloudAccountContract.UiEvent.RevokeDeviceConfirmed) },
-            onDismiss = { onEvent(CloudAccountContract.UiEvent.RevokeDeviceDismissed) },
-        )
-    }
+@Composable
+private fun CloudAccountSignedInSections(
+    account: CloudAccount,
+    uiState: CloudAccountContract.UiState,
+    onEvent: (CloudAccountContract.UiEvent) -> Unit,
+) {
+    CloudAccountDetailsSection(account = account)
+    CloudAccountLinkingSection(
+        isGoogleLinked = uiState.isGoogleLinked,
+        localDisplayLabel = uiState.localDisplayLabel,
+        isBusy = uiState.isBusy,
+        onLinkGoogleClick = { onEvent(CloudAccountContract.UiEvent.LinkGoogleClicked) },
+    )
+    CloudTransferProtectionSection(status = uiState.transferProtectionStatus)
+    CloudAccountDevicesSection(
+        uiState = uiState,
+        onEvent = onEvent,
+    )
+    CloudAccountDataSection(
+        isBusy = uiState.isBusy,
+        isDeletingAccount = uiState.isDeletingAccount,
+        onExportClick = { onEvent(CloudAccountContract.UiEvent.ExportCloudDataClicked) },
+        onDeleteClick = { onEvent(CloudAccountContract.UiEvent.DeleteAccountClicked) },
+    )
 }
 
 @Composable
@@ -407,43 +410,6 @@ private fun CloudAccountErrorCard(
             }
         }
     }
-}
-
-@Composable
-private fun RevokeDeviceDialog(
-    deviceId: String,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            DialogWindowGlass()
-            Text(
-                text = stringResource(R.string.cloud_account_revoke_dialog_title),
-                style = MaterialTheme.typography.dialogTitle,
-            )
-        },
-        text = {
-            Text(
-                text = stringResource(R.string.cloud_account_revoke_dialog_message, deviceId.shortenedId()),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(
-                    text = stringResource(R.string.cloud_account_revoke_confirm),
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = stringResource(R.string.cloud_account_cancel))
-            }
-        },
-    )
 }
 
 @Composable

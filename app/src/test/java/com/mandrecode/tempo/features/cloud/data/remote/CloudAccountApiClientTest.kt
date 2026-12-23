@@ -199,6 +199,8 @@ class CloudAccountApiClientTest {
             assertThat(apiClient.refresh("rt")).isEqualTo(CloudResult.Failure(CloudError.Disabled))
             assertThat(apiClient.listDevices("at")).isEqualTo(CloudResult.Failure(CloudError.Disabled))
             assertThat(apiClient.revokeDevice("at", "d")).isEqualTo(CloudResult.Failure(CloudError.Disabled))
+            assertThat(apiClient.exportAccountData("at")).isEqualTo(CloudResult.Failure(CloudError.Disabled))
+            assertThat(apiClient.deleteAccount("at")).isEqualTo(CloudResult.Failure(CloudError.Disabled))
             assertThat(requestCount).isEqualTo(0)
         }
 

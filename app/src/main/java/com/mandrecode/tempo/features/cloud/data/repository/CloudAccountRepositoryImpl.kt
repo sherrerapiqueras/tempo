@@ -72,7 +72,14 @@ class CloudAccountRepositoryImpl
             if (!featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)) return CloudResult.Failure(CloudError.Disabled)
             return when (val result = apiClient.createAccount()) {
                 is CloudResult.Success -> {
-                    saveCredential(result.data, preserveExistingLabel = true)
+                    saveCredentialAndMirror(
+                        credential = result.data,
+                        credentialStore = credentialStore,
+                        secretTransferStore = secretTransferStore,
+                        preserveExistingLabel = true,
+                        onAccountChanged = { _currentAccount.value = it },
+                        onProtectionStatus = { _transferProtectionStatus.value = it },
+                    )
                     _restoreState.value = CloudRestoreState.Active
                     CloudResult.Success(result.data.toAccount())
                 }
@@ -84,9 +91,16 @@ class CloudAccountRepositoryImpl
         }
 
         override suspend fun getAccountSummary(): CloudResult<CloudAccountSummary> =
-            executeAuthenticated { accessToken ->
-                apiClient.getAccountSummary(accessToken)
-            }
+            executeAuthenticatedCall(
+                enabled = featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT),
+                credentialStore = credentialStore,
+                refreshMutex = refreshMutex,
+                apiClient = apiClient,
+                onSaveCredential = saveRefreshedCredential,
+                onClearCredentials = { clearCloudAccount() },
+                onAccountCleared = { _currentAccount.value = null },
+                block = { accessToken -> apiClient.getAccountSummary(accessToken) },
+            )
 
         override suspend fun linkGoogleAccount(
             idToken: String,
@@ -95,19 +109,35 @@ class CloudAccountRepositoryImpl
         ): CloudResult<AccountLinkResult> =
             handleLinkGoogleResult(
                 result =
-                    executeAuthenticated { accessToken ->
-                        apiClient.linkIdentity(
-                            accessToken = accessToken,
-                            provider = IdentityProvider.GOOGLE,
-                            idToken = idToken,
-                            confirmMerge = confirmMerge,
-                        )
-                    },
+                    executeAuthenticatedCall(
+                        enabled = featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT),
+                        credentialStore = credentialStore,
+                        refreshMutex = refreshMutex,
+                        apiClient = apiClient,
+                        onSaveCredential = saveRefreshedCredential,
+                        onClearCredentials = { clearCloudAccount() },
+                        onAccountCleared = { _currentAccount.value = null },
+                        block = { accessToken ->
+                            apiClient.linkIdentity(
+                                accessToken = accessToken,
+                                provider = IdentityProvider.GOOGLE,
+                                idToken = idToken,
+                                confirmMerge = confirmMerge,
+                            )
+                        },
+                    ),
                 displayLabel = displayLabel,
                 credentialStore = credentialStore,
                 onAccountChanged = { _currentAccount.value = it },
                 onSaveNewCredential = { credential, label ->
-                    saveCredential(credential, displayLabel = label)
+                    saveCredentialAndMirror(
+                        credential = credential,
+                        credentialStore = credentialStore,
+                        secretTransferStore = secretTransferStore,
+                        displayLabel = label,
+                        onAccountChanged = { _currentAccount.value = it },
+                        onProtectionStatus = { _transferProtectionStatus.value = it },
+                    )
                     _restoreState.value = CloudRestoreState.Active
                 },
             )
@@ -120,7 +150,14 @@ class CloudAccountRepositoryImpl
             val normalizedLabel = displayLabel?.trim()?.takeIf { it.isNotEmpty() }
             return when (val result = apiClient.signIn(provider = IdentityProvider.GOOGLE, idToken = idToken)) {
                 is CloudResult.Success -> {
-                    saveCredential(result.data, displayLabel = normalizedLabel)
+                    saveCredentialAndMirror(
+                        credential = result.data,
+                        credentialStore = credentialStore,
+                        secretTransferStore = secretTransferStore,
+                        displayLabel = normalizedLabel,
+                        onAccountChanged = { _currentAccount.value = it },
+                        onProtectionStatus = { _transferProtectionStatus.value = it },
+                    )
                     _restoreState.value = CloudRestoreState.Active
                     CloudResult.Success(result.data.toAccount(localDisplayLabel = normalizedLabel))
                 }
@@ -132,9 +169,16 @@ class CloudAccountRepositoryImpl
         }
 
         override suspend fun listDevices(): CloudResult<List<CloudDevice>> =
-            executeAuthenticated { accessToken ->
-                apiClient.listDevices(accessToken)
-            }
+            executeAuthenticatedCall(
+                enabled = featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT),
+                credentialStore = credentialStore,
+                refreshMutex = refreshMutex,
+                apiClient = apiClient,
+                onSaveCredential = saveRefreshedCredential,
+                onClearCredentials = { clearCloudAccount() },
+                onAccountCleared = { _currentAccount.value = null },
+                block = { accessToken -> apiClient.listDevices(accessToken) },
+            )
 
         override suspend fun revokeDevice(deviceId: String): CloudResult<Unit> {
             val enabled = featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)
@@ -150,15 +194,54 @@ class CloudAccountRepositoryImpl
 
                 else -> {
                     val result =
-                        executeAuthenticated { accessToken ->
-                            apiClient.revokeDevice(accessToken = accessToken, deviceId = deviceId)
-                        }
+                        executeAuthenticatedCall(
+                            enabled = true,
+                            credentialStore = credentialStore,
+                            refreshMutex = refreshMutex,
+                            apiClient = apiClient,
+                            onSaveCredential = saveRefreshedCredential,
+                            onClearCredentials = { clearCloudAccount() },
+                            onAccountCleared = { _currentAccount.value = null },
+                            block = { accessToken ->
+                                apiClient.revokeDevice(accessToken = accessToken, deviceId = deviceId)
+                            },
+                        )
                     if (result is CloudResult.Success && deviceId == currentDeviceId) {
                         clearCloudAccount()
                     }
                     result
                 }
             }
+        }
+
+        override suspend fun exportAccountData(): CloudResult<String> =
+            executeAuthenticatedCall(
+                enabled = featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT),
+                credentialStore = credentialStore,
+                refreshMutex = refreshMutex,
+                apiClient = apiClient,
+                onSaveCredential = saveRefreshedCredential,
+                onClearCredentials = { clearCloudAccount() },
+                onAccountCleared = { _currentAccount.value = null },
+                block = { accessToken -> apiClient.exportAccountData(accessToken) },
+            )
+
+        override suspend fun deleteAccount(): CloudResult<Unit> {
+            val result =
+                executeAuthenticatedCall(
+                    enabled = featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT),
+                    credentialStore = credentialStore,
+                    refreshMutex = refreshMutex,
+                    apiClient = apiClient,
+                    onSaveCredential = saveRefreshedCredential,
+                    onClearCredentials = { clearCloudAccount() },
+                    onAccountCleared = { _currentAccount.value = null },
+                    block = { accessToken -> apiClient.deleteAccount(accessToken) },
+                )
+            if (result is CloudResult.Success) {
+                clearCloudAccount()
+            }
+            return result
         }
 
         override suspend fun clearCloudAccount() {
@@ -203,33 +286,37 @@ class CloudAccountRepositoryImpl
             }
         }
 
-        private suspend fun <T> executeAuthenticated(block: suspend (String) -> CloudResult<T>): CloudResult<T> =
-            executeAuthenticatedCall(
-                enabled = featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT),
+        private val saveRefreshedCredential: suspend (CloudCredential) -> Unit = { credential ->
+            saveCredentialAndMirror(
+                credential = credential,
                 credentialStore = credentialStore,
-                refreshMutex = refreshMutex,
-                apiClient = apiClient,
-                onSaveCredential = { saveCredential(it, preserveExistingLabel = true) },
-                onClearCredentials = { clearCloudAccount() },
-                onAccountCleared = { _currentAccount.value = null },
-                block = block,
+                secretTransferStore = secretTransferStore,
+                preserveExistingLabel = true,
+                onAccountChanged = { _currentAccount.value = it },
+                onProtectionStatus = { _transferProtectionStatus.value = it },
             )
-
-        private suspend fun saveCredential(
-            credential: CloudCredential,
-            displayLabel: String? = null,
-            preserveExistingLabel: Boolean = false,
-        ) {
-            if (preserveExistingLabel) {
-                credentialStore.save(credential)
-            } else {
-                credentialStore.save(credential, displayLabel = displayLabel)
-            }
-            _currentAccount.value = credential.toAccount(localDisplayLabel = credentialStore.readDisplayLabel())
-            // Best-effort mirror of credentials only (never displayLabel) to E2EE Block Store.
-            _transferProtectionStatus.value = secretTransferStore.saveCloudCredential(credential)
         }
     }
+
+@Suppress("LongParameterList")
+private suspend fun saveCredentialAndMirror(
+    credential: CloudCredential,
+    credentialStore: CloudCredentialStore,
+    secretTransferStore: CloudSecretTransferStore,
+    displayLabel: String? = null,
+    preserveExistingLabel: Boolean = false,
+    onAccountChanged: (CloudAccount) -> Unit,
+    onProtectionStatus: (TransferProtectionStatus) -> Unit,
+) {
+    if (preserveExistingLabel) {
+        credentialStore.save(credential)
+    } else {
+        credentialStore.save(credential, displayLabel = displayLabel)
+    }
+    onAccountChanged(credential.toAccount(localDisplayLabel = credentialStore.readDisplayLabel()))
+    // Best-effort mirror of credentials only (never displayLabel) to E2EE Block Store.
+    onProtectionStatus(secretTransferStore.saveCloudCredential(credential))
+}
 
 @Suppress("LongParameterList")
 private suspend fun <T> executeAuthenticatedCall(

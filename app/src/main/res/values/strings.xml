@@ -892,4 +892,20 @@
     <string name="cloud_account_error_sign_in_no_credential">No Google account is available on this device.</string>
     <string name="cloud_account_error_sign_in_not_configured">Google Sign-In is not configured in this build.</string>
     <string name="cloud_account_error_sign_in_failed">Couldn\'t verify your Google sign-in. Try again.</string>
+    <string name="cloud_account_data_section_title">Cloud data</string>
+    <string name="cloud_account_export_title">Export cloud data</string>
+    <string name="cloud_account_export_description">Save a JSON copy of everything stored for your cloud account</string>
+    <string name="cloud_account_export_success">Cloud data exported</string>
+    <string name="cloud_account_error_export_write">Couldn\'t save the export file. Try choosing another location.</string>
+    <string name="cloud_account_delete_title">Delete cloud account</string>
+    <string name="cloud_account_delete_description">Permanently remove your cloud account from Tempo\'s servers</string>
+    <string name="cloud_account_delete_dialog_title">Delete cloud account?</string>
+    <string name="cloud_account_delete_dialog_intro">This permanently deletes your cloud account from Tempo\'s servers:</string>
+    <string name="cloud_account_delete_disclosure_local">Local data on this device stays untouched, including your local categories, tasks, and Drive backup passphrase.</string>
+    <string name="cloud_account_delete_disclosure_sole_lists">Shared lists only you belong to will be permanently removed from Tempo\'s servers.</string>
+    <string name="cloud_account_delete_disclosure_shared_lists">Shared lists with other members will stay active and ownership will transfer to another member.</string>
+    <string name="cloud_account_delete_disclosure_contributed_tasks">Tasks you added to other people\'s shared lists remain in those lists without your account attached.</string>
+    <string name="cloud_account_delete_confirm">Delete account</string>
+    <string name="cloud_account_delete_success">Cloud account deleted. Your local data is untouched.</string>
+    <string name="cloud_account_deleting">Deleting cloud account…</string>
 </resources>

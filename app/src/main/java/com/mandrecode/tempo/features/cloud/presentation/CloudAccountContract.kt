@@ -1,5 +1,6 @@
 package com.mandrecode.tempo.features.cloud.presentation
 
+import android.net.Uri
 import androidx.annotation.StringRes
 import com.mandrecode.tempo.features.cloud.domain.model.CloudAccount
 import com.mandrecode.tempo.features.cloud.domain.model.CloudDevice
@@ -24,6 +25,8 @@ object CloudAccountContract {
         val devices: ImmutableList<CloudDevice> = persistentListOf(),
         val pendingRevokeDeviceId: String? = null,
         val showMergeConfirmDialog: Boolean = false,
+        val showDeleteConfirmDialog: Boolean = false,
+        val isDeletingAccount: Boolean = false,
         @param:StringRes val errorMessageRes: Int? = null,
         val isSessionExpired: Boolean = false,
         val transferProtectionStatus: TransferProtectionStatus = TransferProtectionStatus.UNAVAILABLE,
@@ -66,6 +69,20 @@ object CloudAccountContract {
         data object DismissError : UiEvent
 
         data object OpenDriveRestoreClicked : UiEvent
+
+        data object ExportCloudDataClicked : UiEvent
+
+        data class ExportDestinationPicked(
+            val uri: Uri,
+        ) : UiEvent
+
+        data object ExportCancelled : UiEvent
+
+        data object DeleteAccountClicked : UiEvent
+
+        data object DeleteAccountConfirmed : UiEvent
+
+        data object DeleteAccountDismissed : UiEvent
     }
 
     sealed interface UiEffect {
@@ -75,6 +92,10 @@ object CloudAccountContract {
 
         data class RequestGoogleIdToken(
             val purpose: GoogleSignInPurpose,
+        ) : UiEffect
+
+        data class LaunchCloudExportPicker(
+            val suggestedFileName: String,
         ) : UiEffect
 
         data object NavigateToDriveBackup : UiEffect
