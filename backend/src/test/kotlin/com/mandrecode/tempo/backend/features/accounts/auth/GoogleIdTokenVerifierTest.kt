@@ -44,6 +44,7 @@ class GoogleIdTokenVerifierTest {
         subject: String? = "11223344556677889900",
         issuedAt: Instant? = now - 1.minutes,
         expiresAt: Instant? = now + 10.minutes,
+        notBefore: Instant? = null,
         extraClaims: Map<String, Any> = mapOf("email" to "alice@example.com", "name" to "Alice"),
     ): String {
         val builder = JWTClaimsSet.Builder()
@@ -54,6 +55,7 @@ class GoogleIdTokenVerifierTest {
         subject?.let(builder::subject)
         issuedAt?.let { builder.issueTime(Date(it.toEpochMilliseconds())) }
         expiresAt?.let { builder.expirationTime(Date(it.toEpochMilliseconds())) }
+        notBefore?.let { builder.notBeforeTime(Date(it.toEpochMilliseconds())) }
         extraClaims.forEach { (k, v) -> builder.claim(k, v) }
 
         val jwt =
@@ -207,6 +209,85 @@ class GoogleIdTokenVerifierTest {
             } finally {
                 logger.detachAppender(appender)
                 appender.stop()
+            }
+        }
+
+    @Test
+    fun `verify enforces nbf with clock skew and azp for multi-audience tokens`() =
+        runTest {
+            val jwkSource = ImmutableJWKSet<SecurityContext>(JWKSet(rsaKey1.toPublicJWK()))
+            val verifier =
+                GoogleIdTokenVerifier(
+                    allowedClientIds = listOf(clientId),
+                    jwkSource = jwkSource,
+                    clock = { now },
+                )
+
+            // nbf within 60-second clock skew is accepted; beyond skew is rejected.
+            val nbfWithinSkew = signToken(notBefore = now + 30.seconds, subject = "sub-nbf-ok")
+            assertThat(verifier.verify(nbfWithinSkew).subject).isEqualTo("sub-nbf-ok")
+            val nbfTooEarly = signToken(notBefore = now + 2.minutes)
+            assertThat(assertThrows<UnauthorizedException> { verifier.verify(nbfTooEarly) }.errorCode)
+                .isEqualTo(ErrorCode.UNAUTHORIZED)
+
+            // Multi-audience token requires azp matching an allowed client ID.
+            val multiAudValid =
+                signToken(
+                    audience = listOf(clientId, "other-client.apps.googleusercontent.com"),
+                    extraClaims = mapOf("azp" to clientId),
+                    subject = "sub-azp-ok",
+                )
+            assertThat(verifier.verify(multiAudValid).subject).isEqualTo("sub-azp-ok")
+
+            val multiAudMissingAzp =
+                signToken(
+                    audience = listOf(clientId, "other-client.apps.googleusercontent.com"),
+                    extraClaims = emptyMap(),
+                )
+            val multiAudWrongAzp =
+                signToken(
+                    audience = listOf(clientId, "other-client.apps.googleusercontent.com"),
+                    extraClaims = mapOf("azp" to "evil-client.apps.googleusercontent.com"),
+                )
+            val multiAudNonStringAzp =
+                signToken(
+                    audience = listOf(clientId, "other-client.apps.googleusercontent.com"),
+                    extraClaims = mapOf("azp" to 12345),
+                )
+            for (token in listOf(multiAudMissingAzp, multiAudWrongAzp, multiAudNonStringAzp)) {
+                assertThat(assertThrows<UnauthorizedException> { verifier.verify(token) }.errorCode)
+                    .isEqualTo(ErrorCode.UNAUTHORIZED)
+            }
+        }
+
+    @Test
+    fun `verify enforces constant-time nonce match when expectedNonce is supplied`() =
+        runTest {
+            val jwkSource = ImmutableJWKSet<SecurityContext>(JWKSet(rsaKey1.toPublicJWK()))
+            val verifier =
+                GoogleIdTokenVerifier(
+                    allowedClientIds = listOf(clientId),
+                    jwkSource = jwkSource,
+                    clock = { now },
+                )
+            val expectedHash = "a".repeat(64)
+
+            val matching = signToken(subject = "sub-nonce", extraClaims = mapOf("nonce" to expectedHash))
+            assertThat(verifier.verify(matching, expectedNonce = expectedHash).subject).isEqualTo("sub-nonce")
+            // Optional when caller does not specify expectedNonce.
+            assertThat(verifier.verify(matching, expectedNonce = null).subject).isEqualTo("sub-nonce")
+
+            val badCases =
+                listOf(
+                    signToken(extraClaims = emptyMap()) to expectedHash,
+                    signToken(extraClaims = mapOf("nonce" to "   ")) to expectedHash,
+                    signToken(extraClaims = mapOf("nonce" to "b".repeat(64))) to expectedHash,
+                    signToken(extraClaims = mapOf("nonce" to 42)) to expectedHash,
+                    matching to "   ",
+                )
+            for ((token, nonce) in badCases) {
+                assertThat(assertThrows<UnauthorizedException> { verifier.verify(token, nonce) }.errorCode)
+                    .isEqualTo(ErrorCode.UNAUTHORIZED)
             }
         }
 }

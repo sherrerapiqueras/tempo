@@ -144,41 +144,21 @@ data class AppConfig(
             val logFormat = parseLogFormat(env[ENV_LOG_FORMAT], environment, errors)
             val readinessTimeoutMs =
                 parsePositiveInt(
-                    key = ENV_READINESS_TIMEOUT_MS,
-                    raw = env[ENV_READINESS_TIMEOUT_MS],
-                    defaultValue = DEFAULT_READINESS_TIMEOUT_MS,
-                    errors = errors,
+                    ENV_READINESS_TIMEOUT_MS,
+                    env[ENV_READINESS_TIMEOUT_MS],
+                    DEFAULT_READINESS_TIMEOUT_MS,
+                    errors,
                 )
             val trustedProxyHops =
                 parsePositiveInt(
-                    key = ENV_TRUSTED_PROXY_HOPS,
-                    raw = env[ENV_TRUSTED_PROXY_HOPS],
-                    defaultValue = DEFAULT_TRUSTED_PROXY_HOPS,
-                    errors = errors,
+                    ENV_TRUSTED_PROXY_HOPS,
+                    env[ENV_TRUSTED_PROXY_HOPS],
+                    DEFAULT_TRUSTED_PROXY_HOPS,
+                    errors,
                 )
-            val authJwtSecret =
-                parseRequiredSecret(
-                    key = ENV_AUTH_JWT_SECRET,
-                    raw = env[ENV_AUTH_JWT_SECRET],
-                    environment = environment,
-                    localDefault = LOCAL_DEFAULT_AUTH_JWT_SECRET,
-                    errors = errors,
-                )
-            val authJwtPreviousSecret =
-                parseOptionalSecret(
-                    key = ENV_AUTH_JWT_PREVIOUS_SECRET,
-                    raw = env[ENV_AUTH_JWT_PREVIOUS_SECRET],
-                    errors = errors,
-                )
-            val authTokenPepper =
-                parseRequiredSecret(
-                    key = ENV_AUTH_TOKEN_PEPPER,
-                    raw = env[ENV_AUTH_TOKEN_PEPPER],
-                    environment = environment,
-                    localDefault = LOCAL_DEFAULT_AUTH_TOKEN_PEPPER,
-                    errors = errors,
-                )
-            val authJwtIssuer = env[ENV_AUTH_JWT_ISSUER]?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_AUTH_JWT_ISSUER
+            val authSecrets = parseAuthSecrets(env, environment, errors)
+            val authJwtIssuer =
+                env[ENV_AUTH_JWT_ISSUER]?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_AUTH_JWT_ISSUER
             val googleOauthClientIds = parseCommaSeparatedList(env[ENV_GOOGLE_OAUTH_CLIENT_IDS])
 
             if (errors.isNotEmpty()) {
@@ -191,14 +171,50 @@ data class AppConfig(
                 databaseUrl = checkNotNull(databaseUrl),
                 logFormat = checkNotNull(logFormat),
                 readinessTimeoutMs = checkNotNull(readinessTimeoutMs),
-                authJwtSecret = checkNotNull(authJwtSecret),
-                authJwtPreviousSecret = authJwtPreviousSecret,
-                authTokenPepper = checkNotNull(authTokenPepper),
+                authJwtSecret = checkNotNull(authSecrets.jwtSecret),
+                authJwtPreviousSecret = authSecrets.jwtPreviousSecret,
+                authTokenPepper = checkNotNull(authSecrets.tokenPepper),
                 authJwtIssuer = authJwtIssuer,
                 googleOauthClientIds = googleOauthClientIds,
                 trustedProxyHops = checkNotNull(trustedProxyHops),
             )
         }
+
+        private data class ParsedAuthSecrets(
+            val jwtSecret: SecretValue?,
+            val jwtPreviousSecret: SecretValue?,
+            val tokenPepper: SecretValue?,
+        )
+
+        private fun parseAuthSecrets(
+            env: Map<String, String>,
+            environment: AppEnvironment?,
+            errors: MutableList<String>,
+        ): ParsedAuthSecrets =
+            ParsedAuthSecrets(
+                jwtSecret =
+                    parseRequiredSecret(
+                        key = ENV_AUTH_JWT_SECRET,
+                        raw = env[ENV_AUTH_JWT_SECRET],
+                        environment = environment,
+                        localDefault = LOCAL_DEFAULT_AUTH_JWT_SECRET,
+                        errors = errors,
+                    ),
+                jwtPreviousSecret =
+                    parseOptionalSecret(
+                        key = ENV_AUTH_JWT_PREVIOUS_SECRET,
+                        raw = env[ENV_AUTH_JWT_PREVIOUS_SECRET],
+                        errors = errors,
+                    ),
+                tokenPepper =
+                    parseRequiredSecret(
+                        key = ENV_AUTH_TOKEN_PEPPER,
+                        raw = env[ENV_AUTH_TOKEN_PEPPER],
+                        environment = environment,
+                        localDefault = LOCAL_DEFAULT_AUTH_TOKEN_PEPPER,
+                        errors = errors,
+                    ),
+            )
 
         fun localDefaults(): AppConfig = fromEnv(mapOf(ENV_TEMPO_ENV to AppEnvironment.LOCAL.envValue))
 
@@ -335,14 +351,6 @@ data class AppConfig(
             return validateSecretLength(key, trimmed, errors)
         }
 
-        private fun parseCommaSeparatedList(raw: String?): List<String> =
-            raw
-                ?.split(',')
-                ?.map { it.trim() }
-                ?.filter { it.isNotEmpty() }
-                ?.distinct()
-                .orEmpty()
-
         private fun validateSecretLength(
             key: String,
             trimmed: String,
@@ -357,3 +365,11 @@ data class AppConfig(
             }
     }
 }
+
+private fun parseCommaSeparatedList(raw: String?): List<String> =
+    raw
+        ?.split(',')
+        ?.map { it.trim() }
+        ?.filter { it.isNotEmpty() }
+        ?.distinct()
+        .orEmpty()

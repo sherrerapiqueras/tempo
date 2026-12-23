@@ -8,6 +8,7 @@ import com.mandrecode.tempo.backend.core.observability.BackendMetrics
 import com.mandrecode.tempo.backend.core.observability.StructuredLogBackendMetrics
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountAuthService
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountLinkingService
+import com.mandrecode.tempo.backend.features.accounts.auth.AccountLinkingStores
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountMergeParticipant
 import com.mandrecode.tempo.backend.features.accounts.auth.AppleIdTokenVerifier
 import com.mandrecode.tempo.backend.features.accounts.auth.GoogleIdTokenVerifier
@@ -99,9 +100,13 @@ data class AppDependencies(
                 )
             val accountLinkingService =
                 AccountLinkingService(
-                    accountRepository = accountRepository,
-                    deviceRepository = deviceRepository,
-                    linkedIdentityRepository = linkedIdentityRepository,
+                    stores =
+                        AccountLinkingStores(
+                            databaseClient = databaseClient,
+                            accounts = accountRepository,
+                            devices = deviceRepository,
+                            linkedIdentities = linkedIdentityRepository,
+                        ),
                     tokenService = tokenService,
                     verifiers =
                         mapOf(

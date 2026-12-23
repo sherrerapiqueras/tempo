@@ -27,5 +27,8 @@ data class VerifiedOidcIdentity(
 interface OidcTokenVerifier {
     val provider: IdentityProvider
 
-    suspend fun verify(idToken: String): VerifiedOidcIdentity
+    suspend fun verify(
+        idToken: String,
+        expectedNonce: String? = null,
+    ): VerifiedOidcIdentity
 }

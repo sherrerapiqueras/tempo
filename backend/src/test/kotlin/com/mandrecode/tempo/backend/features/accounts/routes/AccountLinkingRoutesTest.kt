@@ -6,8 +6,10 @@ import ch.qos.logback.core.read.ListAppender
 import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.backend.AppDependencies
 import com.mandrecode.tempo.backend.core.config.AppConfig
+import com.mandrecode.tempo.backend.core.db.AccountTransactionScope
 import com.mandrecode.tempo.backend.core.db.DatabaseClient
 import com.mandrecode.tempo.backend.core.db.DatabaseHealthCheck
+import com.mandrecode.tempo.backend.core.db.SystemTransactionScope
 import com.mandrecode.tempo.backend.core.http.AccountRateLimiters
 import com.mandrecode.tempo.backend.core.http.ErrorCode
 import com.mandrecode.tempo.backend.core.http.ProblemDetails
@@ -15,6 +17,7 @@ import com.mandrecode.tempo.backend.core.http.RollingWindowRateLimiter
 import com.mandrecode.tempo.backend.core.http.UnauthorizedException
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountAuthService
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountLinkingService
+import com.mandrecode.tempo.backend.features.accounts.auth.AccountLinkingStores
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountMergeParticipant
 import com.mandrecode.tempo.backend.features.accounts.auth.AppleIdTokenVerifier
 import com.mandrecode.tempo.backend.features.accounts.auth.OidcTokenVerifier
@@ -52,6 +55,7 @@ import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
 import io.mockk.mockk
 import kotlinx.serialization.json.Json
+import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import org.junit.jupiter.api.Test
 import org.slf4j.LoggerFactory
 import java.sql.SQLException
@@ -62,6 +66,20 @@ import kotlin.time.Instant
 class AccountLinkingRoutesTest {
     private val config = AppConfig.localDefaults()
 
+    private class FakeDatabaseClient : DatabaseClient {
+        override suspend fun <T> inAccountTransaction(
+            accountId: UUID,
+            block: AccountTransactionScope.() -> T,
+        ): T = AccountTransactionScope(accountId, mockk<JdbcTransaction>(relaxed = true)).block()
+
+        override suspend fun <T> inSystemTransaction(block: SystemTransactionScope.() -> T): T =
+            SystemTransactionScope(mockk<JdbcTransaction>(relaxed = true)).block()
+
+        override suspend fun isHealthy(): Boolean = true
+
+        override fun close() = Unit
+    }
+
     private class InMemoryLinkingStore :
         AccountRepository,
         DeviceRepository,
@@ -70,6 +88,8 @@ class AccountLinkingRoutesTest {
         val devices = mutableMapOf<UUID, Device>()
         val identities = mutableListOf<LinkedIdentity>()
         var failNextLinkWithSqlState: String? = null
+        var failNextRegisterWithSqlState: String? = null
+        var failNextMergeWithSqlException: SQLException? = null
         var injectIdentityOnConflict: LinkedIdentity? = null
 
         override suspend fun create(
@@ -101,8 +121,12 @@ class AccountLinkingRoutesTest {
             refreshTokenHash: String,
             deviceId: UUID,
             now: Instant,
-        ): Device =
-            Device(
+        ): Device {
+            failNextRegisterWithSqlState?.let { sqlState ->
+                failNextRegisterWithSqlState = null
+                throw SQLException("Simulated register failure", sqlState)
+            }
+            return Device(
                 id = deviceId,
                 accountId = accountId,
                 refreshTokenHash = refreshTokenHash,
@@ -110,11 +134,17 @@ class AccountLinkingRoutesTest {
                 createdAt = now,
                 updatedAt = now,
             ).also { devices[deviceId] = it }
+        }
 
         override suspend fun findById(
             accountId: UUID,
             deviceId: UUID,
         ): Device? = devices[deviceId]?.takeIf { it.accountId == accountId }
+
+        override fun findById(
+            scope: AccountTransactionScope,
+            deviceId: UUID,
+        ): Device? = devices[deviceId]?.takeIf { it.accountId == scope.accountId }
 
         override suspend fun listForAccount(accountId: UUID): List<Device> =
             devices.values.filter { it.accountId == accountId }.sortedBy { it.createdAt }
@@ -124,11 +154,34 @@ class AccountLinkingRoutesTest {
             deviceId: UUID,
             refreshTokenHash: String,
             lastSeenAt: Instant,
+            clearPreviousToken: Boolean,
         ): Device? {
             val existing = findById(accountId, deviceId) ?: return null
             return existing
                 .copy(
                     refreshTokenHash = refreshTokenHash,
+                    previousRefreshTokenHash = if (clearPreviousToken) null else existing.previousRefreshTokenHash,
+                    previousRefreshTokenExpiresAt =
+                        if (clearPreviousToken) null else existing.previousRefreshTokenExpiresAt,
+                    lastSeenAt = lastSeenAt,
+                    updatedAt = lastSeenAt,
+                ).also { devices[deviceId] = it }
+        }
+
+        override fun updateRefreshTokenAndLastSeen(
+            scope: AccountTransactionScope,
+            deviceId: UUID,
+            refreshTokenHash: String,
+            lastSeenAt: Instant,
+            clearPreviousToken: Boolean,
+        ): Device? {
+            val existing = findById(scope, deviceId) ?: return null
+            return existing
+                .copy(
+                    refreshTokenHash = refreshTokenHash,
+                    previousRefreshTokenHash = if (clearPreviousToken) null else existing.previousRefreshTokenHash,
+                    previousRefreshTokenExpiresAt =
+                        if (clearPreviousToken) null else existing.previousRefreshTokenExpiresAt,
                     lastSeenAt = lastSeenAt,
                     updatedAt = lastSeenAt,
                 ).also { devices[deviceId] = it }
@@ -169,6 +222,22 @@ class AccountLinkingRoutesTest {
             providerSubject: String,
             id: UUID,
             now: Instant,
+        ): LinkedIdentity = insertIdentity(accountId, provider, providerSubject, id, now)
+
+        override fun link(
+            scope: AccountTransactionScope,
+            provider: IdentityProvider,
+            providerSubject: String,
+            id: UUID,
+            now: Instant,
+        ): LinkedIdentity = insertIdentity(scope.accountId, provider, providerSubject, id, now)
+
+        private fun insertIdentity(
+            accountId: UUID,
+            provider: IdentityProvider,
+            providerSubject: String,
+            id: UUID,
+            now: Instant,
         ): LinkedIdentity {
             failNextLinkWithSqlState?.let { sqlState ->
                 failNextLinkWithSqlState = null
@@ -190,7 +259,14 @@ class AccountLinkingRoutesTest {
             return identity
         }
 
-        override suspend fun listProvidersForAccount(accountId: UUID): List<IdentityProvider> =
+        override suspend fun listProvidersForAccount(accountId: UUID): List<IdentityProvider> = listProviders(accountId)
+
+        override fun listProvidersForAccount(scope: AccountTransactionScope): List<IdentityProvider> =
+            listProviders(
+                accountId = scope.accountId,
+            )
+
+        private fun listProviders(accountId: UUID): List<IdentityProvider> =
             identities
                 .filter { it.accountId == accountId }
                 .map { it.provider }
@@ -207,12 +283,38 @@ class AccountLinkingRoutesTest {
         override suspend fun mergeAccountCore(
             sourceAccountId: UUID,
             targetAccountId: UUID,
+            callerDeviceId: UUID,
         ) {
-            devices.entries.forEach { (id, device) ->
-                if (device.accountId == sourceAccountId) {
-                    devices[id] = device.copy(accountId = targetAccountId)
-                }
+            performMerge(sourceAccountId, targetAccountId, callerDeviceId)
+        }
+
+        override fun mergeAccountCore(
+            scope: AccountTransactionScope,
+            targetAccountId: UUID,
+            callerDeviceId: UUID,
+        ) {
+            performMerge(scope.accountId, targetAccountId, callerDeviceId)
+        }
+
+        private fun performMerge(
+            sourceAccountId: UUID,
+            targetAccountId: UUID,
+            callerDeviceId: UUID,
+        ) {
+            failNextMergeWithSqlException?.let { sqlException ->
+                failNextMergeWithSqlException = null
+                throw sqlException
             }
+            val caller =
+                devices[callerDeviceId]?.takeIf { it.accountId == sourceAccountId }
+                    ?: throw SQLException("Caller device not found for source account", "P0002")
+            devices[callerDeviceId] =
+                caller.copy(
+                    accountId = targetAccountId,
+                    previousRefreshTokenHash = null,
+                    previousRefreshTokenExpiresAt = null,
+                )
+            devices.entries.removeIf { it.value.accountId == sourceAccountId && it.key != callerDeviceId }
             val targetProviders = identities.filter { it.accountId == targetAccountId }.map { it.provider }.toSet()
             val updated =
                 identities.mapNotNull { identity ->
@@ -230,10 +332,17 @@ class AccountLinkingRoutesTest {
 
     private class FakeGoogleVerifier(
         private val subjectsByToken: Map<String, String>,
+        private val onVerify: (() -> Unit)? = null,
     ) : OidcTokenVerifier {
         override val provider: IdentityProvider = IdentityProvider.GOOGLE
+        val seenExpectedNonces = mutableListOf<String?>()
 
-        override suspend fun verify(idToken: String): VerifiedOidcIdentity {
+        override suspend fun verify(
+            idToken: String,
+            expectedNonce: String?,
+        ): VerifiedOidcIdentity {
+            seenExpectedNonces += expectedNonce
+            onVerify?.invoke()
             val subject = subjectsByToken[idToken] ?: throw UnauthorizedException("Invalid identity token.")
             return VerifiedOidcIdentity(provider = IdentityProvider.GOOGLE, subject = subject)
         }
@@ -243,14 +352,14 @@ class AccountLinkingRoutesTest {
         val accountsWithData = mutableSetOf<UUID>()
         val mergedCalls = mutableListOf<Pair<UUID, UUID>>()
 
-        override suspend fun hasCloudData(accountId: UUID): Boolean = accountId in accountsWithData
+        override fun hasCloudData(scope: AccountTransactionScope): Boolean = scope.accountId in accountsWithData
 
-        override suspend fun mergeInto(
-            sourceAccountId: UUID,
+        override fun mergeInto(
+            scope: AccountTransactionScope,
             targetAccountId: UUID,
         ) {
-            mergedCalls += sourceAccountId to targetAccountId
-            if (accountsWithData.remove(sourceAccountId)) {
+            mergedCalls += scope.accountId to targetAccountId
+            if (accountsWithData.remove(scope.accountId)) {
                 accountsWithData += targetAccountId
             }
         }
@@ -261,6 +370,7 @@ class AccountLinkingRoutesTest {
         rateLimiters: AccountRateLimiters = AccountRateLimiters.defaults(),
         includeLinkingService: Boolean = true,
         mergeParticipant: FakeMergeParticipant = FakeMergeParticipant(),
+        googleVerifier: FakeGoogleVerifier = FakeGoogleVerifier(subjectsByToken),
     ): Triple<AppDependencies, InMemoryLinkingStore, FakeMergeParticipant> {
         val store = InMemoryLinkingStore()
         val now = Instant.parse("2026-06-01T12:00:00Z")
@@ -269,13 +379,11 @@ class AccountLinkingRoutesTest {
         val linkingService =
             if (includeLinkingService) {
                 AccountLinkingService(
-                    accountRepository = store,
-                    deviceRepository = store,
-                    linkedIdentityRepository = store,
+                    stores = AccountLinkingStores(FakeDatabaseClient(), store, store, store),
                     tokenService = tokenService,
                     verifiers =
                         mapOf(
-                            IdentityProvider.GOOGLE to FakeGoogleVerifier(subjectsByToken),
+                            IdentityProvider.GOOGLE to googleVerifier,
                             IdentityProvider.APPLE to AppleIdTokenVerifier(),
                         ),
                     mergeParticipants = listOf(mergeParticipant),
@@ -471,7 +579,7 @@ class AccountLinkingRoutesTest {
         }
 
     @Test
-    fun `link and sign-in enforce rate limiting and unconfigured service returns 503`() =
+    fun `link, sign-in, and GET account enforce rate limiting and unconfigured service returns 503`() =
         testApplication {
             val now = Instant.parse("2026-06-01T12:00:00Z")
             val tightLimiters =
@@ -479,6 +587,7 @@ class AccountLinkingRoutesTest {
                     accountCreate = RollingWindowRateLimiter(10, 60.seconds, nowProvider = { now }),
                     tokenRefresh = RollingWindowRateLimiter(10, 60.seconds, nowProvider = { now }),
                     deviceRevoke = RollingWindowRateLimiter(10, 60.seconds, nowProvider = { now }),
+                    accountSummary = RollingWindowRateLimiter(1, 60.seconds, nowProvider = { now }),
                     accountLink = RollingWindowRateLimiter(1, 60.seconds, nowProvider = { now }),
                     authSignIn = RollingWindowRateLimiter(1, 60.seconds, nowProvider = { now }),
                 )
@@ -486,6 +595,11 @@ class AccountLinkingRoutesTest {
             application { module(deps) }
 
             val account = createAccount(client, deps.json)
+            assertThat(getAccount(client, account.accessToken).status).isEqualTo(HttpStatusCode.OK)
+            val summaryLimited = getAccount(client, account.accessToken)
+            assertThat(summaryLimited.status).isEqualTo(HttpStatusCode.TooManyRequests)
+            assertThat(summaryLimited.headers[HttpHeaders.RetryAfter]).isEqualTo("60")
+
             assertThat(postLink(client, deps.json, account.accessToken, "google", "tok-google-1").status)
                 .isEqualTo(HttpStatusCode.OK)
             val linkLimited = postLink(client, deps.json, account.accessToken, "google", "tok-google-1")
@@ -500,6 +614,121 @@ class AccountLinkingRoutesTest {
         }
 
     @Test
+    fun `post-JWKS revoked caller device is rejected across link, already-linked, and cross-account merge`() =
+        testApplication {
+            var onVerifyHook: (() -> Unit)? = null
+            val verifier =
+                FakeGoogleVerifier(
+                    subjectsByToken = mapOf("tok-google-1" to "sub-1"),
+                    onVerify = { onVerifyHook?.invoke() },
+                )
+            val (deps, store, _) = testDependencies(googleVerifier = verifier)
+            application { module(deps) }
+
+            // Unclaimed branch: revoke caller device during remote JWKS verification.
+            val account1 = createAccount(client, deps.json)
+            onVerifyHook = { store.devices.remove(UUID.fromString(account1.deviceId)) }
+            val unclaimedRevoked = postLink(client, deps.json, account1.accessToken, "google", "tok-google-1")
+            assertThat(unclaimedRevoked.status).isEqualTo(HttpStatusCode.Unauthorized)
+            assertThat(store.identities).isEmpty()
+
+            // Already-linked branch: revoke caller device during remote JWKS verification.
+            onVerifyHook = null
+            val owner = createAccount(client, deps.json)
+            assertThat(postLink(client, deps.json, owner.accessToken, "google", "tok-google-1").status)
+                .isEqualTo(HttpStatusCode.OK)
+            onVerifyHook = { store.devices.remove(UUID.fromString(owner.deviceId)) }
+            val alreadyLinkedRevoked = postLink(client, deps.json, owner.accessToken, "google", "tok-google-1")
+            assertThat(alreadyLinkedRevoked.status).isEqualTo(HttpStatusCode.Unauthorized)
+
+            // Cross-account conflict branch: revoke caller device during remote JWKS verification.
+            onVerifyHook = null
+            val source = createAccount(client, deps.json)
+            onVerifyHook = { store.devices.remove(UUID.fromString(source.deviceId)) }
+            val crossAccountRevoked = postLink(client, deps.json, source.accessToken, "google", "tok-google-1")
+            assertThat(crossAccountRevoked.status).isEqualTo(HttpStatusCode.Unauthorized)
+            assertThat(store.accounts.containsKey(UUID.fromString(source.accountId))).isTrue()
+        }
+
+    @Test
+    fun `concurrent delete SQL states P0002 and 23503 map cleanly without returning 500`() =
+        testApplication {
+            val (deps, store, _) = testDependencies(subjectsByToken = mapOf("tok-google-1" to "sub-1"))
+            application { module(deps) }
+
+            val target = createAccount(client, deps.json)
+            // Link fails with 23503 (caller account deleted concurrently) -> 401.
+            store.failNextLinkWithSqlState = "23503"
+            val linkFkResp = postLink(client, deps.json, target.accessToken, "google", "tok-google-1")
+            assertThat(linkFkResp.status).isEqualTo(HttpStatusCode.Unauthorized)
+
+            assertThat(postLink(client, deps.json, target.accessToken, "google", "tok-google-1").status)
+                .isEqualTo(HttpStatusCode.OK)
+
+            // Sign-in fails with 23503 (account deleted concurrently) -> 404.
+            store.failNextRegisterWithSqlState = "23503"
+            val signInFkResp = postSignIn(client, deps.json, "google", "tok-google-1")
+            assertThat(signInFkResp.status).isEqualTo(HttpStatusCode.NotFound)
+
+            // Merge fails with P0002 for source/device -> 401; target -> 409; 23503 -> 409.
+            val source = createAccount(client, deps.json)
+            store.failNextMergeWithSqlException = SQLException("Source account not found", "P0002")
+            assertThat(postLink(client, deps.json, source.accessToken, "google", "tok-google-1").status)
+                .isEqualTo(HttpStatusCode.Unauthorized)
+
+            store.failNextMergeWithSqlException = SQLException("Caller device not found for source account", "P0002")
+            assertThat(postLink(client, deps.json, source.accessToken, "google", "tok-google-1").status)
+                .isEqualTo(HttpStatusCode.Unauthorized)
+
+            store.failNextMergeWithSqlException = SQLException("Target account not found", "P0002")
+            assertThat(postLink(client, deps.json, source.accessToken, "google", "tok-google-1").status)
+                .isEqualTo(HttpStatusCode.Conflict)
+
+            store.failNextMergeWithSqlException = SQLException("FK violation", "23503")
+            assertThat(postLink(client, deps.json, source.accessToken, "google", "tok-google-1").status)
+                .isEqualTo(HttpStatusCode.Conflict)
+        }
+
+    @Test
+    fun `nonce is validated, hashed with lowercase SHA-256 before verifier check, and redacted in toString`() =
+        testApplication {
+            val verifier = FakeGoogleVerifier(mapOf("tok-google-1" to "sub-1"))
+            val (deps, _, _) = testDependencies(googleVerifier = verifier)
+            application { module(deps) }
+
+            val account = createAccount(client, deps.json)
+            val rawNonce = "raw-nonce-for-binding-1234567890"
+            val expectedHash = AccountLinkingService.sha256Hex(rawNonce)
+
+            assertThat(postLink(client, deps.json, account.accessToken, "google", "tok-google-1", nonce = "   ").status)
+                .isEqualTo(HttpStatusCode.BadRequest)
+            assertThat(
+                postLink(
+                    client,
+                    deps.json,
+                    account.accessToken,
+                    "google",
+                    "tok-google-1",
+                    nonce = "x".repeat(AccountLinkingService.MAX_NONCE_LENGTH + 1),
+                ).status,
+            ).isEqualTo(HttpStatusCode.BadRequest)
+            assertThat(postSignIn(client, deps.json, "google", "tok-google-1", nonce = "").status)
+                .isEqualTo(HttpStatusCode.BadRequest)
+
+            val linkRes =
+                postLink(client, deps.json, account.accessToken, "google", "tok-google-1", nonce = rawNonce)
+            assertThat(linkRes.status).isEqualTo(HttpStatusCode.OK)
+            val signInRes = postSignIn(client, deps.json, "google", "tok-google-1", nonce = rawNonce)
+            assertThat(signInRes.status).isEqualTo(HttpStatusCode.OK)
+            assertThat(verifier.seenExpectedNonces).containsExactly(expectedHash, expectedHash).inOrder()
+
+            assertThat(AccountLinkRequest("google", "secret-id-token", true, rawNonce).toString())
+                .doesNotContain(rawNonce)
+            assertThat(SignInRequest("google", "secret-id-token", rawNonce).toString())
+                .doesNotContain(rawNonce)
+        }
+
+    @Test
     fun `unconfigured accountLinkingService returns 503 and DTO toString redacts secrets`() =
         testApplication {
             val (deps, _, _) = testDependencies(includeLinkingService = false)
@@ -508,10 +737,14 @@ class AccountLinkingRoutesTest {
             val signInRes = postSignIn(client, deps.json, "google", "secret-id-token")
             assertThat(signInRes.status).isEqualTo(HttpStatusCode.ServiceUnavailable)
 
-            assertThat(AccountLinkRequest("google", "secret-id-token", true).toString())
+            assertThat(AccountLinkRequest("google", "secret-id-token", true, "secret-nonce").toString())
                 .doesNotContain("secret-id-token")
-            assertThat(SignInRequest("google", "secret-id-token").toString())
+            assertThat(AccountLinkRequest("google", "secret-id-token", true, "secret-nonce").toString())
+                .doesNotContain("secret-nonce")
+            assertThat(SignInRequest("google", "secret-id-token", "secret-nonce").toString())
                 .doesNotContain("secret-id-token")
+            assertThat(SignInRequest("google", "secret-id-token", "secret-nonce").toString())
+                .doesNotContain("secret-nonce")
 
             val dbClient = mockk<DatabaseClient>(relaxed = true)
             val wired = AppDependencies.withDatabase(config, dbClient, DatabaseHealthCheck(dbClient))
@@ -538,6 +771,7 @@ class AccountLinkingRoutesTest {
         provider: String,
         idToken: String,
         confirmMerge: Boolean = false,
+        nonce: String? = null,
     ): HttpResponse =
         httpClient.post("/v1/account/link") {
             header(HttpHeaders.Authorization, "Bearer $accessToken")
@@ -545,7 +779,12 @@ class AccountLinkingRoutesTest {
             setBody(
                 json.encodeToString(
                     AccountLinkRequest.serializer(),
-                    AccountLinkRequest(provider = provider, idToken = idToken, confirmMerge = confirmMerge),
+                    AccountLinkRequest(
+                        provider = provider,
+                        idToken = idToken,
+                        confirmMerge = confirmMerge,
+                        nonce = nonce,
+                    ),
                 ),
             )
         }
@@ -556,11 +795,12 @@ class AccountLinkingRoutesTest {
         provider: String,
         idToken: String,
         forwardedFor: String? = null,
+        nonce: String? = null,
     ): HttpResponse =
         httpClient.post("/v1/auth/sign-in") {
             forwardedFor?.let { header(HttpHeaders.XForwardedFor, it) }
             contentType(ContentType.Application.Json)
-            setBody(json.encodeToString(SignInRequest.serializer(), SignInRequest(provider, idToken)))
+            setBody(json.encodeToString(SignInRequest.serializer(), SignInRequest(provider, idToken, nonce)))
         }
 
     private suspend fun postRefresh(

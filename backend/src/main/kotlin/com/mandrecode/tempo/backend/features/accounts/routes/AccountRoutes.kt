@@ -57,7 +57,12 @@ fun Route.accountRoutes(
         enforceRateLimit(rateLimiters.authSignIn, ipKey)
         val service = requireLinkingService(accountLinkingService)
         val request = call.receive<SignInRequest>()
-        val response = service.signIn(providerRaw = request.provider, idToken = request.idToken)
+        val response =
+            service.signIn(
+                providerRaw = request.provider,
+                idToken = request.idToken,
+                nonce = request.nonce,
+            )
         call.respond(HttpStatusCode.OK, response)
     }
 
@@ -77,6 +82,7 @@ private fun Route.authenticatedAccountRoutes(
 ) {
     get("/v1/account") {
         val principal = call.requireDevicePrincipal()
+        enforceRateLimit(rateLimiters.accountSummary, principal.accountId.toString())
         val service = requireLinkingService(accountLinkingService)
         val response = service.getAccountSummary(principal)
         call.respond(HttpStatusCode.OK, response)
@@ -93,6 +99,7 @@ private fun Route.authenticatedAccountRoutes(
                 providerRaw = request.provider,
                 idToken = request.idToken,
                 confirmMerge = request.confirmMerge,
+                nonce = request.nonce,
             )
         call.respond(HttpStatusCode.OK, response)
     }

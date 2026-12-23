@@ -6,6 +6,7 @@ import ch.qos.logback.core.read.ListAppender
 import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.backend.AppDependencies
 import com.mandrecode.tempo.backend.core.config.AppConfig
+import com.mandrecode.tempo.backend.core.db.AccountTransactionScope
 import com.mandrecode.tempo.backend.core.http.AccountRateLimiters
 import com.mandrecode.tempo.backend.core.http.ErrorCode
 import com.mandrecode.tempo.backend.core.http.ProblemDetails
@@ -97,6 +98,11 @@ class AccountRoutesTest {
             deviceId: UUID,
         ): Device? = devices[deviceId]?.takeIf { it.accountId == accountId }
 
+        override fun findById(
+            scope: AccountTransactionScope,
+            deviceId: UUID,
+        ): Device? = devices[deviceId]?.takeIf { it.accountId == scope.accountId }
+
         override suspend fun listForAccount(accountId: UUID): List<Device> =
             devices.values.filter { it.accountId == accountId }.sortedBy { it.createdAt }
 
@@ -105,11 +111,34 @@ class AccountRoutesTest {
             deviceId: UUID,
             refreshTokenHash: String,
             lastSeenAt: Instant,
+            clearPreviousToken: Boolean,
         ): Device? {
             val current = findById(accountId, deviceId) ?: return null
             return current
                 .copy(
                     refreshTokenHash = refreshTokenHash,
+                    previousRefreshTokenHash = if (clearPreviousToken) null else current.previousRefreshTokenHash,
+                    previousRefreshTokenExpiresAt =
+                        if (clearPreviousToken) null else current.previousRefreshTokenExpiresAt,
+                    lastSeenAt = lastSeenAt,
+                    updatedAt = lastSeenAt,
+                ).also { devices[deviceId] = it }
+        }
+
+        override fun updateRefreshTokenAndLastSeen(
+            scope: AccountTransactionScope,
+            deviceId: UUID,
+            refreshTokenHash: String,
+            lastSeenAt: Instant,
+            clearPreviousToken: Boolean,
+        ): Device? {
+            val current = findById(scope, deviceId) ?: return null
+            return current
+                .copy(
+                    refreshTokenHash = refreshTokenHash,
+                    previousRefreshTokenHash = if (clearPreviousToken) null else current.previousRefreshTokenHash,
+                    previousRefreshTokenExpiresAt =
+                        if (clearPreviousToken) null else current.previousRefreshTokenExpiresAt,
                     lastSeenAt = lastSeenAt,
                     updatedAt = lastSeenAt,
                 ).also { devices[deviceId] = it }
