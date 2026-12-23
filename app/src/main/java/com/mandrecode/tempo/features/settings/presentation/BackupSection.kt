@@ -42,7 +42,10 @@ internal fun BackupSection(
 ) {
     SettingsSection(title = stringResource(R.string.settings_backup)) {
         if (uiState.isCloudAccountAvailable) {
-            cloudAccountEntry(onOpenCloudAccount = onOpenCloudAccount)
+            cloudAccountEntry(
+                isActive = uiState.isCloudAccountActive,
+                onOpenCloudAccount = onOpenCloudAccount,
+            )
         }
         item {
             SettingsItem(

@@ -22,6 +22,7 @@ import com.mandrecode.tempo.infrastructure.cloud.CredentialManagerGoogleSignInGa
 @Composable
 fun CloudAccountScreen(
     modifier: Modifier = Modifier,
+    onOpenDevices: () -> Unit = {},
     viewModel: CloudAccountViewModel = viewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -61,6 +62,7 @@ fun CloudAccountScreen(
         uiState = uiState,
         onEvent = viewModel::onEvent,
         modifier = modifier,
+        onOpenDevices = onOpenDevices,
     )
 }
 

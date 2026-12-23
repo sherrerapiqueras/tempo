@@ -348,4 +348,31 @@ class CloudAccountRepositoryRestoreSecurityTest {
             assertThat(repository.currentAccount.value).isNull()
             assertThat(repository.restoreState.value).isEqualTo(CloudRestoreState.LocalOnly)
         }
+
+    @Test
+    fun givenRestoredWithoutLocalData_whenCheckSecretRestoreRunsAgain_thenKeepsBannerUntilLocalDataExists() =
+        runTest {
+            val engine = MockEngine { respond("", HttpStatusCode.OK) }
+            val store = FakeCredentialStore(stored = null)
+            val transferStore = FakeCloudSecretTransferStore(storedCredential = initialCredential)
+            var hasData = false
+            val backupRepository =
+                mockk<BackupRepository> {
+                    coEvery { hasUserData() } coAnswers { hasData }
+                }
+            val repository = testCloudAccountRepository(engine, store, transferStore, backupRepository)
+
+            val firstState = repository.checkSecretRestore()
+            assertThat(firstState).isEqualTo(CloudRestoreState.RestoredWithoutLocalData(initialCredential.toAccount()))
+
+            val secondState = repository.checkSecretRestore()
+            assertThat(secondState).isEqualTo(CloudRestoreState.RestoredWithoutLocalData(initialCredential.toAccount()))
+            assertThat(repository.restoreState.value)
+                .isEqualTo(CloudRestoreState.RestoredWithoutLocalData(initialCredential.toAccount()))
+
+            hasData = true
+            val thirdState = repository.checkSecretRestore()
+            assertThat(thirdState).isEqualTo(CloudRestoreState.Active)
+            assertThat(repository.restoreState.value).isEqualTo(CloudRestoreState.Active)
+        }
 }

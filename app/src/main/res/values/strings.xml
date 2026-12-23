@@ -739,21 +739,30 @@
 
     <!-- Anonymous cloud account (#290) -->
     <string name="cloud_account_title">Tempo account</string>
-    <string name="cloud_account_entry_disconnected">Optional · sync and share across devices</string>
-    <string name="cloud_account_intro">Set up an optional Tempo account to sync shared lists across your devices. No email, phone number, or password required — your data stays local-first on this device.</string>
+    <string name="cloud_account_entry_active">Active</string>
+    <string name="cloud_account_entry_inactive">Inactive</string>
+    <string name="cloud_account_intro">Set up a Tempo account to sync shared lists across your devices. No email, phone number, or password required — your data stays local-first on this device.</string>
     <string name="cloud_account_get_started_section">Get started</string>
     <string name="cloud_account_create_action">Start syncing</string>
     <string name="cloud_account_create_description">Create an anonymous account — no email or password</string>
     <string name="cloud_account_creating">Creating account…</string>
     <string name="cloud_account_details_section">Account</string>
     <string name="cloud_account_id_label">Account ID</string>
+    <string name="cloud_account_device_id_label">Device ID</string>
+    <string name="cloud_account_id_copied">Account ID copied</string>
+    <string name="cloud_account_device_id_copied">Device ID copied</string>
+    <string name="cloud_account_devices_title">Connected devices</string>
     <string name="cloud_account_devices_section">Registered devices</string>
-    <string name="cloud_account_refresh_devices">Refresh devices</string>
-    <string name="cloud_account_refresh_devices_description">Check the latest list of connected devices</string>
+    <plurals name="cloud_account_devices_count">
+        <item quantity="one">%d connected device</item>
+        <item quantity="other">%d connected devices</item>
+    </plurals>
+    <string name="cloud_account_devices_loading">Checking connected devices…</string>
+    <string name="cloud_account_refresh_devices_action">Refresh devices</string>
     <string name="cloud_account_device_current">This device</string>
     <string name="cloud_account_device_other">Linked device</string>
-    <string name="cloud_account_device_last_seen">Last seen %1$s</string>
-    <string name="cloud_account_just_now">Just now</string>
+    <string name="cloud_account_device_last_seen">Synced %1$s</string>
+    <string name="cloud_account_just_now">just now</string>
     <string name="cloud_account_device_revoke_description">Revoke device %1$s</string>
     <string name="cloud_account_revoke_dialog_title">Revoke this device?</string>
     <string name="cloud_account_revoke_dialog_message">Device %1$s will lose access to your anonymous cloud account and must link again to reconnect.</string>
@@ -771,13 +780,12 @@
     <string name="cloud_account_cancel">Cancel</string>
 
     <!-- Block Store cloud secret transfer (#291) -->
-    <string name="cloud_transfer_section_title">Device transfer recovery</string>
     <string name="cloud_transfer_status_e2ee_title">End-to-end encrypted</string>
-    <string name="cloud_transfer_status_e2ee_description">Your anonymous cloud account transfers securely to a new device via Google Play Services Block Store.</string>
+    <string name="cloud_transfer_status_e2ee_description">Your account transfers encrypted when switching to another Android device using Android\'s secure backup.</string>
     <string name="cloud_transfer_status_no_lock_title">Device-local only</string>
-    <string name="cloud_transfer_status_no_lock_description">Set a screen lock to enable end-to-end encrypted cloud transfer, or link a Google account when available. Your cloud credentials stay protected on this device only.</string>
+    <string name="cloud_transfer_status_no_lock_description">Set a screen lock to turn on encrypted transfer to a new Android device, or link a Google account.</string>
     <string name="cloud_transfer_status_unavailable_title">Transfer protection unavailable</string>
-    <string name="cloud_transfer_status_unavailable_description">Google Play Services Block Store is unavailable on this device. Tempo works normally and keeps your cloud credentials on this device only.</string>
+    <string name="cloud_transfer_status_unavailable_description">Encrypted device transfer isn\'t available on this device. Tempo works normally and keeps your credentials on this device only.</string>
     <string name="cloud_restore_banner_title">Account restored</string>
     <string name="cloud_restore_banner_message">Your anonymous cloud account transferred to this device, but no local data was found yet.</string>
 
@@ -785,7 +793,7 @@
     <string name="cloud_account_sign_in_google_action">Sign in with Google</string>
     <string name="cloud_account_sign_in_google_hint">Recover a Tempo account already linked on another device</string>
     <string name="cloud_account_linking_section_title">Account recovery</string>
-    <string name="cloud_account_link_google_description">Optional. Recover your cloud account on a new device without losing access. Tempo never stores your email address.</string>
+    <string name="cloud_account_link_google_description">Recover your cloud account on another device without losing access. Tempo never stores your email.</string>
     <string name="cloud_account_link_google_action">Link Google account</string>
     <string name="cloud_account_linked_google_title">Linked with Google</string>
     <string name="cloud_account_linked_google_description">Your cloud account can be recovered with Google on another device. Tempo does not store your email address.</string>

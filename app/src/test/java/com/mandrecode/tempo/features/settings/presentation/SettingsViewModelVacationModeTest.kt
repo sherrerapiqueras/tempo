@@ -14,6 +14,7 @@ import com.mandrecode.tempo.core.domain.repository.VacationModeRepository
 import com.mandrecode.tempo.features.backup.domain.repository.BackupRepository
 import com.mandrecode.tempo.features.backup.domain.usecase.ExportBackupUseCase
 import com.mandrecode.tempo.features.backup.domain.usecase.ImportBackupUseCase
+import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveCloudAccountUseCase
 import com.mandrecode.tempo.features.focus.domain.repository.FocusSessionRepository
 import com.mandrecode.tempo.features.tasks.domain.repository.CompletedTaskRetentionPreferences
 import com.mandrecode.tempo.features.tasks.domain.repository.MissedReminderPreferences
@@ -196,6 +197,9 @@ class SettingsViewModelVacationModeTest {
             },
             mockk<TodayWidgetRefresher>(relaxed = true),
             FeatureFlags.of(),
+            mockk<ObserveCloudAccountUseCase> {
+                every { this@mockk.invoke() } returns MutableStateFlow(null)
+            },
         )
     }
 

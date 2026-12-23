@@ -763,21 +763,30 @@
 
     <!-- Anonymous cloud account (#290) -->
     <string name="cloud_account_title">Cuenta de Tempo</string>
-    <string name="cloud_account_entry_disconnected">Opcional · sincroniza y comparte entre dispositivos</string>
-    <string name="cloud_account_intro">Configura una cuenta opcional de Tempo para sincronizar listas compartidas entre tus dispositivos. Sin correo electrónico, teléfono ni contraseña — tus datos siguen siendo locales en este dispositivo.</string>
+    <string name="cloud_account_entry_active">Activa</string>
+    <string name="cloud_account_entry_inactive">Inactiva</string>
+    <string name="cloud_account_intro">Configura una cuenta de Tempo para sincronizar listas compartidas entre tus dispositivos. Sin correo electrónico, teléfono ni contraseña — tus datos siguen siendo locales en este dispositivo.</string>
     <string name="cloud_account_get_started_section">Primeros pasos</string>
     <string name="cloud_account_create_action">Activar sincronización</string>
     <string name="cloud_account_create_description">Crea una cuenta anónima sin correo ni contraseña</string>
     <string name="cloud_account_creating">Creando cuenta…</string>
     <string name="cloud_account_details_section">Cuenta</string>
     <string name="cloud_account_id_label">ID de cuenta</string>
+    <string name="cloud_account_device_id_label">ID de dispositivo</string>
+    <string name="cloud_account_id_copied">ID de cuenta copiado</string>
+    <string name="cloud_account_device_id_copied">ID de dispositivo copiado</string>
+    <string name="cloud_account_devices_title">Dispositivos conectados</string>
     <string name="cloud_account_devices_section">Dispositivos registrados</string>
-    <string name="cloud_account_refresh_devices">Actualizar dispositivos</string>
-    <string name="cloud_account_refresh_devices_description">Comprueba la lista más reciente de dispositivos conectados</string>
+    <plurals name="cloud_account_devices_count">
+        <item quantity="one">%d dispositivo conectado</item>
+        <item quantity="other">%d dispositivos conectados</item>
+    </plurals>
+    <string name="cloud_account_devices_loading">Comprobando dispositivos conectados…</string>
+    <string name="cloud_account_refresh_devices_action">Actualizar dispositivos</string>
     <string name="cloud_account_device_current">Este dispositivo</string>
     <string name="cloud_account_device_other">Dispositivo vinculado</string>
-    <string name="cloud_account_device_last_seen">Visto por última vez %1$s</string>
-    <string name="cloud_account_just_now">Hace un momento</string>
+    <string name="cloud_account_device_last_seen">Sincronizado %1$s</string>
+    <string name="cloud_account_just_now">hace un momento</string>
     <string name="cloud_account_device_revoke_description">Revocar el dispositivo %1$s</string>
     <string name="cloud_account_revoke_dialog_title">¿Revocar este dispositivo?</string>
     <string name="cloud_account_revoke_dialog_message">El dispositivo %1$s perderá el acceso a tu cuenta anónima en la nube y tendrá que volver a vincularse para conectarse.</string>
@@ -795,13 +804,12 @@
     <string name="cloud_account_cancel">Cancelar</string>
 
     <!-- Block Store cloud secret transfer (#291) -->
-    <string name="cloud_transfer_section_title">Recuperación al cambiar de dispositivo</string>
     <string name="cloud_transfer_status_e2ee_title">Cifrado de extremo a extremo</string>
-    <string name="cloud_transfer_status_e2ee_description">Tu cuenta anónima en la nube se transfiere de forma segura a un dispositivo nuevo mediante Google Play Services Block Store.</string>
+    <string name="cloud_transfer_status_e2ee_description">Tu cuenta se transfiere de forma cifrada al cambiar a otro dispositivo Android mediante la copia de seguridad segura de Android.</string>
     <string name="cloud_transfer_status_no_lock_title">Solo en este dispositivo</string>
-    <string name="cloud_transfer_status_no_lock_description">Configura un bloqueo de pantalla para activar la transferencia cifrada de extremo a extremo en la nube, o vincula una cuenta de Google cuando esté disponible. Tus credenciales siguen protegidas solo en este dispositivo.</string>
+    <string name="cloud_transfer_status_no_lock_description">Configura un bloqueo de pantalla para activar la transferencia cifrada a otro dispositivo Android, o vincula una cuenta de Google.</string>
     <string name="cloud_transfer_status_unavailable_title">Protección de transferencia no disponible</string>
-    <string name="cloud_transfer_status_unavailable_description">Google Play Services Block Store no está disponible en este dispositivo. Tempo funciona con normalidad y guarda tus credenciales solo en este dispositivo.</string>
+    <string name="cloud_transfer_status_unavailable_description">La transferencia cifrada entre dispositivos no está disponible en este teléfono. Tempo funciona con normalidad y guarda tus credenciales solo en este dispositivo.</string>
     <string name="cloud_restore_banner_title">Cuenta restaurada</string>
     <string name="cloud_restore_banner_message">Tu cuenta anónima en la nube se transfirió a este dispositivo, pero aún no hay datos locales.</string>
 
@@ -809,7 +817,7 @@
     <string name="cloud_account_sign_in_google_action">Iniciar sesión con Google</string>
     <string name="cloud_account_sign_in_google_hint">Recupera una cuenta de Tempo ya vinculada en otro teléfono</string>
     <string name="cloud_account_linking_section_title">Recuperación de la cuenta</string>
-    <string name="cloud_account_link_google_description">Opcional. Recupera tu cuenta en la nube en otro dispositivo sin perder el acceso. Tempo nunca guarda tu correo electrónico.</string>
+    <string name="cloud_account_link_google_description">Recupera tu cuenta en la nube en otro dispositivo sin perder el acceso. Tempo nunca guarda tu correo electrónico.</string>
     <string name="cloud_account_link_google_action">Vincular cuenta de Google</string>
     <string name="cloud_account_linked_google_title">Vinculada con Google</string>
     <string name="cloud_account_linked_google_description">Puedes recuperar tu cuenta en la nube con Google en otro dispositivo. Tempo no guarda tu correo electrónico.</string>

@@ -44,6 +44,8 @@ object SettingsContract {
         val backupDialog: BackupDialog? = null,
         /** Whether this build offers anonymous cloud accounts ([FeatureFlag.CLOUD_ACCOUNT]). */
         val isCloudAccountAvailable: Boolean = false,
+        /** Whether an anonymous cloud account is currently active on this device. */
+        val isCloudAccountActive: Boolean = false,
         /** Build-time feature flags and their debug overrides. */
         val featureFlags: ImmutableList<FeatureFlagItemUiState> = persistentListOf(),
         /** Whether the hidden Developer › Feature flags menu is unlocked and visible. */

@@ -108,12 +108,32 @@ internal class CloudSecretReconciler(
 
             currentLocal != null -> {
                 // Never overwrite an existing local credential with a potentially stale Block Store copy.
-                onAccountChanged(currentLocal.toAccount(localDisplayLabel = credentialStore.readDisplayLabel()))
-                onRestoreStateChanged(CloudRestoreState.Active)
-                if (!pendingDelete && shouldMirrorLocalToBlockStore(currentLocal, transferred, status)) {
-                    ReconciliationDecision.MirrorLocalToBlockStore(currentLocal, currentGen)
+                val account = currentLocal.toAccount(localDisplayLabel = credentialStore.readDisplayLabel())
+                onAccountChanged(account)
+                val existingRestore = getRestoreState()
+                val stillPendingRestoredCheck =
+                    existingRestore is CloudRestoreState.RestoredWithoutLocalData &&
+                        existingRestore.account.accountId == currentLocal.accountId &&
+                        existingRestore.account.deviceId == currentLocal.deviceId
+                val mirrorSnapshot =
+                    if (!pendingDelete && shouldMirrorLocalToBlockStore(currentLocal, transferred, status)) {
+                        currentLocal
+                    } else {
+                        null
+                    }
+                if (stillPendingRestoredCheck) {
+                    ReconciliationDecision.VerifyRestoredLocalData(
+                        account = account,
+                        generationSnapshot = currentGen,
+                        mirrorSnapshot = mirrorSnapshot,
+                    )
                 } else {
-                    ReconciliationDecision.Settled(CloudRestoreState.Active)
+                    onRestoreStateChanged(CloudRestoreState.Active)
+                    if (mirrorSnapshot != null) {
+                        ReconciliationDecision.MirrorLocalToBlockStore(mirrorSnapshot, currentGen)
+                    } else {
+                        ReconciliationDecision.Settled(CloudRestoreState.Active)
+                    }
                 }
             }
 
@@ -173,9 +193,35 @@ internal class CloudSecretReconciler(
                 refreshMutex.withLock { commitMirrorRestoreStateLocked(decision.generationSnapshot) }
             }
 
+            is ReconciliationDecision.VerifyRestoredLocalData -> {
+                if (decision.mirrorSnapshot != null) {
+                    mirrorWithConsistencyCheck(
+                        ReconciliationDecision.MirrorLocalToBlockStore(
+                            localSnapshot = decision.mirrorSnapshot,
+                            generationSnapshot = decision.generationSnapshot,
+                        ),
+                        status,
+                    )
+                }
+                val hasData = hasLocalData()
+                refreshMutex.withLock {
+                    commitHydrationRestoreStateLocked(
+                        account = decision.account,
+                        generationSnapshot = decision.generationSnapshot,
+                        hasData = hasData,
+                    )
+                }
+            }
+
             is ReconciliationDecision.HydrateFromBlockStore -> {
                 val hasData = hasLocalData()
-                refreshMutex.withLock { commitHydrationRestoreStateLocked(decision, hasData) }
+                refreshMutex.withLock {
+                    commitHydrationRestoreStateLocked(
+                        account = decision.account,
+                        generationSnapshot = decision.generationSnapshot,
+                        hasData = hasData,
+                    )
+                }
             }
         }
 
@@ -260,10 +306,11 @@ internal class CloudSecretReconciler(
         }
 
     private fun commitHydrationRestoreStateLocked(
-        decision: ReconciliationDecision.HydrateFromBlockStore,
+        account: CloudAccount,
+        generationSnapshot: Long,
         hasData: Boolean,
     ): CloudRestoreState =
-        if (credentialGeneration.get() != decision.generationSnapshot || credentialStore.read() == null) {
+        if (credentialGeneration.get() != generationSnapshot || credentialStore.read() == null) {
             getRestoreState()
         } else {
             val state =
@@ -271,7 +318,7 @@ internal class CloudSecretReconciler(
                     CloudRestoreState.Active
                 } else {
                     CloudRestoreState.RestoredWithoutLocalData(
-                        account = decision.account,
+                        account = account,
                     )
                 }
             onRestoreStateChanged(state)
@@ -287,6 +334,12 @@ private sealed interface ReconciliationDecision {
     data class MirrorLocalToBlockStore(
         val localSnapshot: CloudCredential,
         val generationSnapshot: Long,
+    ) : ReconciliationDecision
+
+    data class VerifyRestoredLocalData(
+        val account: CloudAccount,
+        val generationSnapshot: Long,
+        val mirrorSnapshot: CloudCredential?,
     ) : ReconciliationDecision
 
     data class HydrateFromBlockStore(

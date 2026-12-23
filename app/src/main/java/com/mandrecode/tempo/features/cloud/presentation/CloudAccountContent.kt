@@ -1,7 +1,8 @@
 package com.mandrecode.tempo.features.cloud.presentation
 
-import android.text.format.DateUtils
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,58 +12,66 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.R
-import com.mandrecode.tempo.core.ui.components.glassCardElevation
-import com.mandrecode.tempo.core.ui.glass.glassCardColor
 import com.mandrecode.tempo.features.cloud.domain.model.CloudAccount
-import com.mandrecode.tempo.features.cloud.domain.model.CloudDevice
 import com.mandrecode.tempo.features.cloud.domain.model.CloudRestoreState
+import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
 import com.mandrecode.tempo.features.settings.presentation.SettingsGroupScope
 import com.mandrecode.tempo.features.settings.presentation.SettingsIcon
 import com.mandrecode.tempo.features.settings.presentation.SettingsItem
 import com.mandrecode.tempo.features.settings.presentation.SettingsItemPadding
 import com.mandrecode.tempo.features.settings.presentation.SettingsRowMinHeight
 import com.mandrecode.tempo.features.settings.presentation.SettingsSection
-import kotlin.time.Instant
 
 internal const val CLOUD_ACCOUNT_ENTRY_TEST_TAG = "cloud_account_entry"
 internal const val CLOUD_ACCOUNT_CREATE_BUTTON_TEST_TAG = "cloud_account_create_button"
 internal const val CLOUD_ACCOUNT_SIGN_IN_GOOGLE_BUTTON_TEST_TAG = "cloud_account_sign_in_google_button"
 internal const val CLOUD_ACCOUNT_DEVICES_LIST_TEST_TAG = "cloud_account_devices_list"
-private const val SHORT_ID_LENGTH = 8
+internal const val CLOUD_ACCOUNT_ID_ROW_TEST_TAG = "cloud_account_id_row"
+private const val DISABLED_ROW_ALPHA = 0.38f
 
 /**
  * Row shown inside the unified Accounts & Sync Settings section when `FeatureFlag.CLOUD_ACCOUNT`
  * is enabled (#290).
  */
-internal fun SettingsGroupScope.cloudAccountEntry(onOpenCloudAccount: () -> Unit) {
+internal fun SettingsGroupScope.cloudAccountEntry(
+    isActive: Boolean,
+    onOpenCloudAccount: () -> Unit,
+) {
     item {
         SettingsItem(
             icon = R.drawable.ic_cloud,
             title = stringResource(R.string.cloud_account_title),
-            subtitle = stringResource(R.string.cloud_account_entry_disconnected),
+            subtitle =
+                stringResource(
+                    if (isActive) R.string.cloud_account_entry_active else R.string.cloud_account_entry_inactive,
+                ),
             trailingIcon = R.drawable.ic_chevron_right,
             onClick = onOpenCloudAccount,
             modifier = Modifier.testTag(CLOUD_ACCOUNT_ENTRY_TEST_TAG),
@@ -82,43 +91,57 @@ fun CloudAccountContent(
     uiState: CloudAccountContract.UiState,
     onEvent: (CloudAccountContract.UiEvent) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenDevices: () -> Unit = {},
 ) {
-    Column(
-        modifier =
-            modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(WindowInsets.navigationBars.asPaddingValues())
-                .padding(horizontal = 16.dp)
-                .padding(top = 24.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
-    ) {
-        uiState.errorMessageRes?.let { errorRes ->
-            CloudAccountErrorCard(
-                message = stringResource(errorRes),
-                onDismiss = { onEvent(CloudAccountContract.UiEvent.DismissError) },
-            )
-        }
+    val scrollState = rememberScrollState()
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(uiState.account == null) {
+        scrollState.scrollTo(0)
+    }
+    CloudErrorSnackbarEffect(
+        errorMessageRes = uiState.errorMessageRes,
+        snackbarHostState = snackbarHostState,
+        onDismiss = { onEvent(CloudAccountContract.UiEvent.DismissError) },
+    )
 
-        val restoreState = uiState.restoreState
-        if (restoreState is CloudRestoreState.RestoredWithoutLocalData) {
-            CloudRestoredWithoutLocalDataCard()
-        }
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(WindowInsets.navigationBars.asPaddingValues())
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 24.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            if (uiState.restoreState is CloudRestoreState.RestoredWithoutLocalData) {
+                CloudRestoredWithoutLocalDataCard()
+            }
 
-        val account = uiState.account
-        if (account == null) {
-            CloudAccountOptInCard(
-                isBusy = uiState.isBusy,
-                onCreateClick = { onEvent(CloudAccountContract.UiEvent.CreateAccountClicked) },
-                onSignInWithGoogleClick = { onEvent(CloudAccountContract.UiEvent.SignInWithGoogleClicked) },
-            )
-        } else {
-            CloudAccountSignedInSections(
-                account = account,
-                uiState = uiState,
-                onEvent = onEvent,
-            )
+            val account = uiState.account
+            if (account == null) {
+                CloudAccountOptInCard(
+                    isBusy = uiState.isBusy,
+                    onCreateClick = { onEvent(CloudAccountContract.UiEvent.CreateAccountClicked) },
+                    onSignInWithGoogleClick = { onEvent(CloudAccountContract.UiEvent.SignInWithGoogleClicked) },
+                )
+            } else {
+                CloudAccountSignedInSections(
+                    account = account,
+                    uiState = uiState,
+                    onEvent = onEvent,
+                    onOpenDevices = onOpenDevices,
+                )
+            }
         }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier =
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding(),
+        )
     }
 
     CloudAccountDialogs(uiState = uiState, onEvent = onEvent)
@@ -129,21 +152,24 @@ private fun CloudAccountSignedInSections(
     account: CloudAccount,
     uiState: CloudAccountContract.UiState,
     onEvent: (CloudAccountContract.UiEvent) -> Unit,
+    onOpenDevices: () -> Unit,
 ) {
-    CloudAccountDetailsSection(account = account)
+    CloudAccountDetailsSection(
+        account = account,
+        deviceCount = uiState.devices.size,
+        isLoadingDevices = uiState.isLoading,
+        transferProtectionStatus = uiState.transferProtectionStatus,
+        onOpenDevices = onOpenDevices,
+    )
     CloudAccountLinkingSection(
         isGoogleLinked = uiState.isGoogleLinked,
         localDisplayLabel = uiState.localDisplayLabel,
         isBusy = uiState.isBusy,
         onLinkGoogleClick = { onEvent(CloudAccountContract.UiEvent.LinkGoogleClicked) },
     )
-    CloudTransferProtectionSection(status = uiState.transferProtectionStatus)
-    CloudAccountDevicesSection(
-        uiState = uiState,
-        onEvent = onEvent,
-    )
     CloudAccountDataSection(
         isBusy = uiState.isBusy,
+        isExportingData = uiState.isExportingData,
         isDeletingAccount = uiState.isDeletingAccount,
         onExportClick = { onEvent(CloudAccountContract.UiEvent.ExportCloudDataClicked) },
         onDeleteClick = { onEvent(CloudAccountContract.UiEvent.DeleteAccountClicked) },
@@ -164,25 +190,10 @@ private fun CloudAccountOptInCard(
             modifier = Modifier.padding(horizontal = 4.dp),
         )
         SettingsSection(title = stringResource(R.string.cloud_account_get_started_section)) {
-            if (isBusy) {
-                item {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                    )
-                }
-            }
             item {
-                SettingsItem(
-                    icon = R.drawable.ic_cloud,
-                    title =
-                        stringResource(
-                            if (isBusy) R.string.cloud_account_creating else R.string.cloud_account_create_action,
-                        ),
-                    subtitle = stringResource(R.string.cloud_account_create_description),
-                    trailingIcon = R.drawable.ic_chevron_right,
+                CreateAccountActionRow(
+                    isBusy = isBusy,
                     onClick = onCreateClick,
-                    enabled = !isBusy,
-                    modifier = Modifier.testTag(CLOUD_ACCOUNT_CREATE_BUTTON_TEST_TAG),
                 )
             }
             item {
@@ -201,211 +212,141 @@ private fun CloudAccountOptInCard(
 }
 
 @Composable
-private fun CloudAccountDetailsSection(account: CloudAccount) {
-    SettingsSection(title = stringResource(R.string.cloud_account_details_section)) {
-        item {
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = SettingsRowMinHeight)
-                        .padding(SettingsItemPadding),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SettingsIcon(icon = R.drawable.ic_cloud)
-                Spacer(modifier = Modifier.width(16.dp))
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.cloud_account_id_label),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = account.accountId.shortenedId(),
-                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CloudAccountDevicesSection(
-    uiState: CloudAccountContract.UiState,
-    onEvent: (CloudAccountContract.UiEvent) -> Unit,
-) {
-    SettingsSection(
-        title = stringResource(R.string.cloud_account_devices_section),
-        modifier = Modifier.testTag(CLOUD_ACCOUNT_DEVICES_LIST_TEST_TAG),
-    ) {
-        if (uiState.isLoading || uiState.isBusy) {
-            item {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                )
-            }
-        }
-        if (uiState.devices.isEmpty() && !uiState.isLoading) {
-            item {
-                Text(
-                    text = stringResource(R.string.cloud_account_no_devices),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(SettingsItemPadding),
-                )
-            }
-        } else {
-            deviceRows(devices = uiState.devices, isBusy = uiState.isBusy, onEvent = onEvent)
-        }
-        item {
-            SettingsItem(
-                icon = R.drawable.ic_sync,
-                title = stringResource(R.string.cloud_account_refresh_devices),
-                subtitle = stringResource(R.string.cloud_account_refresh_devices_description),
-                onClick = { onEvent(CloudAccountContract.UiEvent.RefreshDevicesClicked) },
-                enabled = !uiState.isLoading && !uiState.isBusy,
-            )
-        }
-    }
-}
-
-private fun SettingsGroupScope.deviceRows(
-    devices: List<CloudDevice>,
+private fun CreateAccountActionRow(
     isBusy: Boolean,
-    onEvent: (CloudAccountContract.UiEvent) -> Unit,
+    onClick: () -> Unit,
 ) {
-    devices.forEach { device ->
-        item {
-            CloudDeviceRow(
-                device = device,
-                enabled = !isBusy,
-                onRevokeClick = { onEvent(CloudAccountContract.UiEvent.RevokeDeviceClicked(device.id)) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun CloudDeviceRow(
-    device: CloudDevice,
-    enabled: Boolean,
-    onRevokeClick: () -> Unit,
-) {
-    val label =
-        if (device.isCurrent) {
-            stringResource(R.string.cloud_account_device_current)
-        } else {
-            stringResource(R.string.cloud_account_device_other)
-        }
-    val shortId = device.id.shortenedId()
-    val lastSeen = formatLastSeen(device.lastSeenAt)
-
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = SettingsRowMinHeight)
-                .padding(SettingsItemPadding),
+                .clickable(enabled = !isBusy, onClick = onClick)
+                .alpha(if (isBusy) DISABLED_ROW_ALPHA else 1f)
+                .padding(SettingsItemPadding)
+                .testTag(CLOUD_ACCOUNT_CREATE_BUTTON_TEST_TAG),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SettingsIcon(icon = if (device.isCurrent) R.drawable.ic_check_circle else R.drawable.ic_info)
+        SettingsIcon(icon = R.drawable.ic_cloud)
         Spacer(modifier = Modifier.width(16.dp))
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
-                text = label,
+                text =
+                    stringResource(
+                        if (isBusy) R.string.cloud_account_creating else R.string.cloud_account_create_action,
+                    ),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                text = shortId,
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = stringResource(R.string.cloud_account_device_last_seen, lastSeen),
-                style = MaterialTheme.typography.bodySmall,
+                text = stringResource(R.string.cloud_account_create_description),
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (!device.isCurrent) {
-            IconButton(
-                onClick = onRevokeClick,
-                enabled = enabled,
-                modifier = Modifier.size(48.dp),
-            ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_delete_forever),
-                    contentDescription = stringResource(R.string.cloud_account_device_revoke_description, shortId),
-                    tint = MaterialTheme.colorScheme.error,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CloudAccountErrorCard(
-    message: String,
-    onDismiss: () -> Unit,
-) {
-    Card(
-        shape = MaterialTheme.shapes.extraLarge,
-        colors =
-            CardDefaults.cardColors(
-                containerColor = glassCardColor(MaterialTheme.colorScheme.surfaceContainerHigh),
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            ),
-        elevation = glassCardElevation(),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        Spacer(modifier = Modifier.width(8.dp))
+        if (isBusy) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 2.dp,
+            )
+        } else {
             Icon(
-                painter = painterResource(id = R.drawable.ic_warning),
+                painter = painterResource(id = R.drawable.ic_chevron_right),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),
             )
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = onDismiss) {
-                Text(
-                    text = stringResource(R.string.cloud_account_dismiss),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
     }
 }
 
 @Composable
-private fun formatLastSeen(instant: Instant): String {
-    val millis = instant.toEpochMilliseconds()
-    val now = System.currentTimeMillis()
-    return if (now - millis < DateUtils.MINUTE_IN_MILLIS) {
-        stringResource(R.string.cloud_account_just_now)
-    } else {
-        DateUtils.getRelativeTimeSpanString(millis, now, DateUtils.MINUTE_IN_MILLIS).toString()
+private fun CloudAccountDetailsSection(
+    account: CloudAccount,
+    deviceCount: Int,
+    isLoadingDevices: Boolean,
+    transferProtectionStatus: TransferProtectionStatus,
+    onOpenDevices: () -> Unit,
+) {
+    val context = LocalContext.current
+    val accountIdLabel = stringResource(R.string.cloud_account_id_label)
+    val accountCopiedMessage = stringResource(R.string.cloud_account_id_copied)
+    val devicesSubtitle =
+        when {
+            deviceCount == 0 && isLoadingDevices -> stringResource(R.string.cloud_account_devices_loading)
+            deviceCount == 0 -> stringResource(R.string.cloud_account_no_devices)
+            else -> pluralStringResource(R.plurals.cloud_account_devices_count, deviceCount, deviceCount)
+        }
+
+    SettingsSection(title = stringResource(R.string.cloud_account_details_section)) {
+        item {
+            CopyableIdRow(
+                iconRes = R.drawable.ic_cloud,
+                label = accountIdLabel,
+                displayValue = account.accountId.shortenedId(),
+                onClick = {
+                    copyTextToClipboard(
+                        context = context,
+                        label = accountIdLabel,
+                        value = account.accountId,
+                        copiedToastMessage = accountCopiedMessage,
+                    )
+                },
+                modifier = Modifier.testTag(CLOUD_ACCOUNT_ID_ROW_TEST_TAG),
+            )
+        }
+        item {
+            SettingsItem(
+                icon = R.drawable.ic_smartphone,
+                title = stringResource(R.string.cloud_account_devices_title),
+                subtitle = devicesSubtitle,
+                trailingIcon = R.drawable.ic_chevron_right,
+                onClick = onOpenDevices,
+                modifier = Modifier.testTag(CLOUD_ACCOUNT_DEVICES_LIST_TEST_TAG),
+            )
+        }
+        item {
+            CloudTransferProtectionRow(status = transferProtectionStatus)
+        }
     }
 }
 
-private fun String.shortenedId(): String = if (length > SHORT_ID_LENGTH) take(SHORT_ID_LENGTH) else this
+@Composable
+private fun CopyableIdRow(
+    iconRes: Int,
+    label: String,
+    displayValue: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .heightIn(min = SettingsRowMinHeight)
+                .clickable(onClick = onClick)
+                .padding(SettingsItemPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SettingsIcon(icon = iconRes)
+        Spacer(modifier = Modifier.width(16.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = displayValue,
+            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}

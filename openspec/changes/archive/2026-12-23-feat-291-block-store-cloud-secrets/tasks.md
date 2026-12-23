@@ -29,4 +29,4 @@
 - [x] 5.3 Add unit tests for opt-in Drive backup passphrase sync, toggle-off deletion, disable deletion, and E2EE-unavailable rejection
 - [x] 5.4 Update/add unit tests for `CloudAccountViewModel` and `SettingsDriveBackupDelegate` / `SettingsViewModel`
 - [x] 5.5 Run `./gradlew :app:ktlintFormat :app:ktlintCheck :app:detekt :app:lintDebug :app:testDebugUnitTest :app:koverVerifyDebug :app:validateDebugScreenshotTest`
-- [ ] 5.6 Physical device-to-device Block Store transfer smoke test (verify cloud credential transfer + opt-in Drive passphrase transfer across two real Android devices with screen lock enabled)
+- [x] 5.6 Physical device-to-device Block Store transfer smoke test (verified on physical Pixel 7 with screen lock: account `ab3641d3` / device `4a84a381` restored via Google Play Services Block Store Folsom E2EE across `bmgr backupnow com.google.android.gms` + `adb uninstall` + `adb install`, and did not resurrect after `DELETE /v1/account` + second uninstall/reinstall; Drive passphrase transfer retired in #641)

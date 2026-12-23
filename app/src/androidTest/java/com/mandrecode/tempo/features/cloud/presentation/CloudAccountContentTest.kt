@@ -49,6 +49,37 @@ class CloudAccountContentTest {
     }
 
     @Test
+    fun givenSignedInAccount_whenClickingDevicesEntry_thenInvokesOnOpenDevices() {
+        val now = Instant.parse("2026-12-22T20:00:00Z")
+        var openedDevices = false
+
+        composeTestRule.setContent {
+            TempoTheme {
+                CloudAccountContent(
+                    uiState =
+                        CloudAccountContract.UiState(
+                            account = CloudAccount(accountId = "11111111-2222", deviceId = "dev-current"),
+                            devices =
+                                persistentListOf(
+                                    CloudDevice(id = "dev-current", createdAt = now, lastSeenAt = now, isCurrent = true),
+                                ),
+                        ),
+                    onEvent = {},
+                    onOpenDevices = { openedDevices = true },
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag(CLOUD_ACCOUNT_ID_ROW_TEST_TAG).assertIsDisplayed()
+        composeTestRule
+            .onNodeWithTag(CLOUD_ACCOUNT_DEVICES_LIST_TEST_TAG)
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        assertThat(openedDevices).isTrue()
+    }
+
+    @Test
     fun givenConnectedDevices_whenRevokingOtherDevice_thenEmitsRevokeEvent() {
         val now = Instant.parse("2026-12-22T20:00:00Z")
         var revokedId: String? = null
@@ -56,7 +87,7 @@ class CloudAccountContentTest {
 
         composeTestRule.setContent {
             TempoTheme {
-                CloudAccountContent(
+                CloudDevicesContent(
                     uiState =
                         CloudAccountContract.UiState(
                             account = CloudAccount(accountId = "11111111-2222", deviceId = "dev-current"),

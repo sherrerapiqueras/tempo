@@ -27,6 +27,7 @@ object CloudAccountContract {
         val showMergeConfirmDialog: Boolean = false,
         val showDeleteConfirmDialog: Boolean = false,
         val isDeletingAccount: Boolean = false,
+        val isExportingData: Boolean = false,
         @param:StringRes val errorMessageRes: Int? = null,
         val isSessionExpired: Boolean = false,
         val transferProtectionStatus: TransferProtectionStatus = TransferProtectionStatus.UNAVAILABLE,

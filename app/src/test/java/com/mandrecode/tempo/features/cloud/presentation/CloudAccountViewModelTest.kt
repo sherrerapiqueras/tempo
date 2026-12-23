@@ -484,7 +484,7 @@ class CloudAccountViewModelTest {
                 advanceUntilIdle()
 
                 assertThat(awaitItem()).isEqualTo(
-                    CloudAccountContract.UiEffect.LaunchCloudExportPicker("tempo-cloud-export.json"),
+                    CloudAccountContract.UiEffect.LaunchCloudExportPicker("tempo-cloud-account-export.json"),
                 )
             }
             viewModel.onEvent(CloudAccountContract.UiEvent.ExportCancelled)
@@ -498,7 +498,7 @@ class CloudAccountViewModelTest {
                 viewModel.onEvent(CloudAccountContract.UiEvent.ExportCloudDataClicked)
                 advanceUntilIdle()
                 assertThat(awaitItem()).isEqualTo(
-                    CloudAccountContract.UiEffect.LaunchCloudExportPicker("tempo-cloud-export.json"),
+                    CloudAccountContract.UiEffect.LaunchCloudExportPicker("tempo-cloud-account-export.json"),
                 )
             }
             coEvery { backupFileDataSource.write(uri, rawJson) } throws java.io.IOException("disk full")
@@ -531,7 +531,7 @@ class CloudAccountViewModelTest {
                 viewModel.onEvent(CloudAccountContract.UiEvent.ExportCloudDataClicked)
                 advanceUntilIdle()
                 assertThat(awaitItem()).isEqualTo(
-                    CloudAccountContract.UiEffect.LaunchCloudExportPicker("tempo-cloud-export.json"),
+                    CloudAccountContract.UiEffect.LaunchCloudExportPicker("tempo-cloud-account-export.json"),
                 )
                 viewModel.onEvent(CloudAccountContract.UiEvent.ExportDestinationPicked(uri))
                 advanceUntilIdle()
@@ -540,6 +540,7 @@ class CloudAccountViewModelTest {
                 )
             }
             assertThat(viewModel.uiState.value.isBusy).isFalse()
+            assertThat(viewModel.uiState.value.isExportingData).isFalse()
             viewModel.onEvent(CloudAccountContract.UiEvent.ExportDestinationPicked(uri))
             advanceUntilIdle()
             assertThat(viewModel.uiState.value.errorMessageRes).isEqualTo(R.string.cloud_account_error_export_write)
@@ -550,7 +551,7 @@ class CloudAccountViewModelTest {
                 viewModel.onEvent(CloudAccountContract.UiEvent.ExportCloudDataClicked)
                 advanceUntilIdle()
                 assertThat(awaitItem()).isEqualTo(
-                    CloudAccountContract.UiEffect.LaunchCloudExportPicker("tempo-cloud-export.json"),
+                    CloudAccountContract.UiEffect.LaunchCloudExportPicker("tempo-cloud-account-export.json"),
                 )
             }
             coEvery { exportCloudData() } returns CloudResult.Failure(CloudError.RateLimited(10))
@@ -579,7 +580,7 @@ class CloudAccountViewModelTest {
                 viewModel.onEvent(CloudAccountContract.UiEvent.ExportCloudDataClicked)
                 advanceUntilIdle()
                 assertThat(awaitItem()).isEqualTo(
-                    CloudAccountContract.UiEffect.LaunchCloudExportPicker("tempo-cloud-export.json"),
+                    CloudAccountContract.UiEffect.LaunchCloudExportPicker("tempo-cloud-account-export.json"),
                 )
             }
 
@@ -587,6 +588,7 @@ class CloudAccountViewModelTest {
             advanceUntilIdle()
 
             assertThat(viewModel.uiState.value.isBusy).isFalse()
+            assertThat(viewModel.uiState.value.isExportingData).isFalse()
             coEvery { backupFileDataSource.write(uri, rawJson) } returns Unit
             viewModel.onEvent(CloudAccountContract.UiEvent.ExportDestinationPicked(uri))
             advanceUntilIdle()

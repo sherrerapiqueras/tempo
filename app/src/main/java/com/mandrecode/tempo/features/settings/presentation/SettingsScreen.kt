@@ -8,59 +8,35 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.windowInsetsTopHeight
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.TopAppBarScrollBehavior
-import androidx.compose.material3.TwoRowsTopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.ui.glass.ambientBackground
-import com.mandrecode.tempo.core.ui.navigation.adaptiveScreenContentLayout
-import com.mandrecode.tempo.core.ui.navigation.floatingRailContentClearance
-import com.mandrecode.tempo.core.ui.navigation.isFloatingNavigationRailLayout
 import com.mandrecode.tempo.core.ui.theme.TempoMotionTokens
-import com.mandrecode.tempo.core.ui.theme.settingsTopBarTitleCollapsed
-import com.mandrecode.tempo.core.ui.theme.settingsTopBarTitleExpanded
+import com.mandrecode.tempo.features.cloud.presentation.CloudAccountContract
 import com.mandrecode.tempo.features.cloud.presentation.CloudAccountScreen
+import com.mandrecode.tempo.features.cloud.presentation.CloudAccountViewModel
+import com.mandrecode.tempo.features.cloud.presentation.CloudDevicesContent
+import com.mandrecode.tempo.features.cloud.presentation.CloudDevicesRefreshButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(
@@ -120,7 +96,7 @@ fun SettingsScreen(
 }
 
 /** The pages Settings shows inside its own overlay. */
-internal enum class SettingsPage { MAIN, CLOUD_ACCOUNT, FEATURE_FLAGS }
+internal enum class SettingsPage { MAIN, CLOUD_ACCOUNT, CLOUD_DEVICES, FEATURE_FLAGS }
 
 /**
  * Settings and its inner pages. An inner page slides in over the main one inside the Settings
@@ -137,8 +113,6 @@ internal fun SettingsScaffold(
     showTitle: Boolean = true,
 ) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.MAIN) }
-    // Keeps each page's saved state (its scroll position above all) while another page is shown,
-    // so coming back from an inner page lands where the user left the main one.
     val pageStates = rememberSaveableStateHolder()
     val scope = rememberCoroutineScope()
     val widthPx =
@@ -146,34 +120,28 @@ internal fun SettingsScaffold(
             LocalWindowInfo.current.containerSize.width
                 .toFloat()
         }
-    val innerOffsetX = remember { Animatable(if (page == SettingsPage.MAIN) widthPx else 0f) }
-    var activeInnerPage by remember { mutableStateOf(page.takeIf { it != SettingsPage.MAIN }) }
-
-    LaunchedEffect(page, widthPx) {
-        if (page != SettingsPage.MAIN) {
-            if (activeInnerPage == null) innerOffsetX.snapTo(widthPx)
-            activeInnerPage = page
-            innerOffsetX.animateTo(0f, animationSpec = tween(TempoMotionTokens.DURATION_STANDARD_MILLIS))
-        } else if (activeInnerPage != null) {
-            innerOffsetX.animateTo(widthPx, animationSpec = tween(TempoMotionTokens.DURATION_STANDARD_MILLIS))
-            activeInnerPage = null
-        } else {
-            innerOffsetX.snapTo(widthPx)
-        }
-    }
+    val targetInner = page.levelOnePage()
+    val targetSub = page.takeIf { it == SettingsPage.CLOUD_DEVICES }
+    val (activeInnerPage, innerOffsetX) = rememberOverlaySlidePage(targetInner, widthPx)
+    val (activeSubPage, subOffsetX) = rememberOverlaySlidePage(targetSub, widthPx)
 
     InnerPagePredictiveBackHandler(
-        enabled = page != SettingsPage.MAIN,
+        enabled = targetInner != null && targetSub == null,
         widthPx = widthPx,
         innerOffsetX = innerOffsetX,
         scope = scope,
         onNavigateBack = { page = SettingsPage.MAIN },
     )
+    InnerPagePredictiveBackHandler(
+        enabled = targetSub != null,
+        widthPx = widthPx,
+        innerOffsetX = subOffsetX,
+        scope = scope,
+        onNavigateBack = { page = SettingsPage.CLOUD_ACCOUNT },
+    )
 
     SettingsPagesStack(
-        activeInnerPage = activeInnerPage,
-        innerOffsetX = innerOffsetX,
-        widthPx = widthPx,
+        stackState = SettingsPagesStackState(activeInnerPage, activeSubPage, innerOffsetX, subOffsetX, widthPx),
         pageStates = pageStates,
         uiState = uiState,
         onEvent = onEvent,
@@ -186,13 +154,26 @@ internal fun SettingsScaffold(
     )
 }
 
+private fun SettingsPage.levelOnePage(): SettingsPage? =
+    when (this) {
+        SettingsPage.MAIN -> null
+        SettingsPage.CLOUD_ACCOUNT, SettingsPage.CLOUD_DEVICES -> SettingsPage.CLOUD_ACCOUNT
+        SettingsPage.FEATURE_FLAGS -> SettingsPage.FEATURE_FLAGS
+    }
+
+private data class SettingsPagesStackState(
+    val activeInnerPage: SettingsPage?,
+    val activeSubPage: SettingsPage?,
+    val innerOffsetX: Animatable<Float, *>,
+    val subOffsetX: Animatable<Float, *>,
+    val widthPx: Float,
+)
+
 @Suppress("LongParameterList")
 @Composable
 private fun SettingsPagesStack(
-    activeInnerPage: SettingsPage?,
-    innerOffsetX: Animatable<Float, *>,
-    widthPx: Float,
-    pageStates: androidx.compose.runtime.saveable.SaveableStateHolder,
+    stackState: SettingsPagesStackState,
+    pageStates: SaveableStateHolder,
     uiState: SettingsContract.UiState,
     onEvent: (SettingsContract.UiEvent) -> Unit,
     showBackButton: Boolean,
@@ -202,10 +183,10 @@ private fun SettingsPagesStack(
     onPageChange: (SettingsPage) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier = modifier.fillMaxSize().ambientBackground()) {
-        pageStates.SaveableStateProvider(SettingsPage.MAIN) {
+    val renderPage: @Composable (SettingsPage, Modifier) -> Unit = { page, pageModifier ->
+        pageStates.SaveableStateProvider(page) {
             SettingsPageContent(
-                page = SettingsPage.MAIN,
+                page = page,
                 uiState = uiState,
                 onEvent = onEvent,
                 showBackButton = showBackButton,
@@ -213,50 +194,31 @@ private fun SettingsPagesStack(
                 onBackClick = onBackClick,
                 onOnboardingClick = onOnboardingClick,
                 onPageChange = onPageChange,
-                modifier = mainUnderlayModifier(activeInnerPage, innerOffsetX, widthPx),
+                modifier = pageModifier,
             )
         }
-        activeInnerPage?.let { shownInner ->
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .offset { IntOffset(x = innerOffsetX.value.roundToInt(), y = 0) }
-                        .ambientBackground(),
-            ) {
-                pageStates.SaveableStateProvider(shownInner) {
-                    SettingsPageContent(
-                        page = shownInner,
-                        uiState = uiState,
-                        onEvent = onEvent,
-                        showBackButton = showBackButton,
-                        showTitle = showTitle,
-                        onBackClick = onBackClick,
-                        onOnboardingClick = onOnboardingClick,
-                        onPageChange = onPageChange,
-                    )
-                }
+    }
+
+    Box(modifier = modifier.fillMaxSize().ambientBackground()) {
+        renderPage(
+            SettingsPage.MAIN,
+            underlayModifier(stackState.activeInnerPage, stackState.innerOffsetX, stackState.widthPx),
+        )
+        stackState.activeInnerPage?.let { shownInner ->
+            SlidingOverlayLayer(offsetX = stackState.innerOffsetX) {
+                renderPage(
+                    shownInner,
+                    underlayModifier(stackState.activeSubPage, stackState.subOffsetX, stackState.widthPx),
+                )
+            }
+        }
+        stackState.activeSubPage?.let { shownSub ->
+            SlidingOverlayLayer(offsetX = stackState.subOffsetX) {
+                renderPage(shownSub, Modifier)
             }
         }
     }
 }
-
-private fun mainUnderlayModifier(
-    activeInnerPage: SettingsPage?,
-    innerOffsetX: Animatable<Float, *>,
-    widthPx: Float,
-): Modifier =
-    if (activeInnerPage != null && widthPx > 0f) {
-        val reveal = (innerOffsetX.value / widthPx).coerceIn(0f, 1f)
-        Modifier.offset {
-            IntOffset(
-                x = (-(1f - reveal) * widthPx / UNDERLAY_SLIDE_DIVISOR).roundToInt(),
-                y = 0,
-            )
-        }
-    } else {
-        Modifier
-    }
 
 @OptIn(ExperimentalActivityApi::class)
 @Composable
@@ -282,6 +244,7 @@ private fun InnerPagePredictiveBackHandler(
     }
 }
 
+@Suppress("LongParameterList")
 @Composable
 private fun SettingsPageContent(
     page: SettingsPage,
@@ -326,6 +289,14 @@ private fun SettingsPageContent(
             )
         }
 
+        SettingsPage.CLOUD_DEVICES -> {
+            CloudDevicesSettingsPage(
+                uiState = uiState,
+                onPageChange = onPageChange,
+                modifier = modifier,
+            )
+        }
+
         SettingsPage.FEATURE_FLAGS -> {
             FeatureFlagsSettingsPage(
                 uiState = uiState,
@@ -349,15 +320,70 @@ private fun CloudAccountSettingsPage(
             showBackButton = true,
             showTitle = true,
             onBackClick = { onPageChange(SettingsPage.MAIN) },
+            resetScrollKey = uiState.isCloudAccountActive,
             modifier = modifier,
         ) { padding ->
             CloudAccountScreen(
+                onOpenDevices = { onPageChange(SettingsPage.CLOUD_DEVICES) },
                 modifier = Modifier.padding(padding),
             )
         }
     } else {
         val currentOnPageChange by rememberUpdatedState(onPageChange)
         LaunchedEffect(Unit) { currentOnPageChange(SettingsPage.MAIN) }
+    }
+}
+
+@Composable
+private fun CloudDevicesSettingsPage(
+    uiState: SettingsContract.UiState,
+    onPageChange: (SettingsPage) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (uiState.isCloudAccountAvailable && uiState.isCloudAccountActive) {
+        CloudDevicesSettingsPageContent(
+            onBackClick = { onPageChange(SettingsPage.CLOUD_ACCOUNT) },
+            modifier = modifier,
+        )
+    } else {
+        val currentOnPageChange by rememberUpdatedState(onPageChange)
+        LaunchedEffect(uiState.isCloudAccountAvailable) {
+            currentOnPageChange(
+                if (uiState.isCloudAccountAvailable) SettingsPage.CLOUD_ACCOUNT else SettingsPage.MAIN,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CloudDevicesSettingsPageContent(
+    onBackClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    cloudViewModel: CloudAccountViewModel = viewModel(),
+) {
+    val cloudUiState by cloudViewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(cloudViewModel) {
+        cloudViewModel.onEvent(CloudAccountContract.UiEvent.RefreshDevicesClicked)
+    }
+    SettingsPageScaffold(
+        title = stringResource(R.string.cloud_account_devices_title),
+        showBackButton = true,
+        showTitle = true,
+        onBackClick = onBackClick,
+        actions = {
+            CloudDevicesRefreshButton(
+                isLoading = cloudUiState.isLoading,
+                enabled = !cloudUiState.isLoading && !cloudUiState.isBusy,
+                onClick = { cloudViewModel.onEvent(CloudAccountContract.UiEvent.RefreshDevicesClicked) },
+            )
+        },
+        modifier = modifier,
+    ) { padding ->
+        CloudDevicesContent(
+            uiState = cloudUiState,
+            onEvent = cloudViewModel::onEvent,
+            modifier = Modifier.padding(padding),
+        )
     }
 }
 
@@ -387,122 +413,3 @@ private fun FeatureFlagsSettingsPage(
         LaunchedEffect(Unit) { currentOnPageChange(SettingsPage.MAIN) }
     }
 }
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun SettingsPageScaffold(
-    title: String,
-    showBackButton: Boolean,
-    showTitle: Boolean,
-    onBackClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable (PaddingValues) -> Unit,
-) {
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    // The ambient backdrop is painted on the Scaffold itself (Settings slides in over a tab and
-    // must cover it), so the Scaffold and its top bar are transparent over it.
-    val settingsContainerColor = Color.Transparent
-    val isRailLayout = isFloatingNavigationRailLayout()
-
-    Scaffold(
-        containerColor = settingsContainerColor,
-        contentWindowInsets = WindowInsets(0),
-        modifier =
-            modifier
-                .adaptiveScreenContentLayout(railClearance = floatingRailContentClearance())
-                .ambientBackground()
-                .let {
-                    if (isRailLayout) it else it.nestedScroll(scrollBehavior.nestedScrollConnection)
-                },
-        topBar = {
-            SettingsTopBar(
-                title = title,
-                showTitle = showTitle,
-                showBackButton = showBackButton,
-                isRailLayout = isRailLayout,
-                onBackClick = onBackClick,
-                settingsContainerColor = settingsContainerColor,
-                scrollBehavior = scrollBehavior,
-            )
-        },
-        content = content,
-    )
-}
-
-/**
- * Deliberately does not match the Tasks/Routines root-tab title treatment. Those tabs use the
- * bold [com.mandrecode.tempo.core.ui.theme.topBarTitle] typography token *and* separately apply
- * a primary title color via [com.mandrecode.tempo.core.ui.components.TempoTopBar]'s
- * `topAppBarColors`. Settings is a pushed detail screen using the M3 large-collapsing-title
- * pattern instead, so its title stays normal-weight and onSurface-colored per that pattern
- * rather than competing with the tab title's brand emphasis.
- */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun SettingsTopBar(
-    title: String,
-    showTitle: Boolean,
-    showBackButton: Boolean,
-    isRailLayout: Boolean,
-    onBackClick: () -> Unit,
-    settingsContainerColor: Color,
-    scrollBehavior: TopAppBarScrollBehavior,
-) {
-    if (!showTitle) {
-        Spacer(modifier = Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
-        return
-    }
-
-    val navigationIcon: @Composable () -> Unit = {
-        if (showBackButton) {
-            IconButton(onClick = onBackClick) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(R.string.back),
-                )
-            }
-        }
-    }
-    val topAppBarColors =
-        TopAppBarDefaults.topAppBarColors(
-            containerColor = settingsContainerColor,
-            scrolledContainerColor = settingsContainerColor,
-        )
-
-    // Medium/expanded windows keep a fixed-size rail alongside this screen, so the large
-    // display-style title has no scroll gesture to expand from and would just waste space.
-    if (isRailLayout) {
-        TopAppBar(
-            title = {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.settingsTopBarTitleCollapsed,
-                )
-            },
-            navigationIcon = navigationIcon,
-            colors = topAppBarColors,
-        )
-    } else {
-        TwoRowsTopAppBar(
-            title = { expanded ->
-                Text(
-                    text = title,
-                    style =
-                        if (expanded) {
-                            MaterialTheme.typography.settingsTopBarTitleExpanded
-                        } else {
-                            MaterialTheme.typography.settingsTopBarTitleCollapsed
-                        },
-                )
-            },
-            navigationIcon = navigationIcon,
-            colors = topAppBarColors,
-            collapsedHeight = TopAppBarDefaults.LargeAppBarCollapsedHeight,
-            expandedHeight = TopAppBarDefaults.LargeAppBarExpandedHeight,
-            scrollBehavior = scrollBehavior,
-        )
-    }
-}
-
-/** The page being covered moves a third as far as the one sliding in, like a pushed screen. */
-private const val UNDERLAY_SLIDE_DIVISOR = 3
