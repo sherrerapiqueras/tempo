@@ -74,7 +74,17 @@ The following preference files stay excluded on **all** API levels in both `<clo
    - Clear `tempo_db_kdf_prefs` (`DbKdfIterMarker.clear(context)`).
    - Clear `tempo_secure_prefs` and delete Android Keystore alias `tempo_db_passphrase_key`
      (`passphraseProvider.clearPassphrase()`).
-   - Failures during cleanup are non-fatal and never undo a verified, completed migration.
+   - Failures during cleanup are non-fatal and never undo a verified, completed migration. Because
+     the fast path returns before touching Keystore on later launches, any transient cleanup residue
+     remains excluded from backups until `#642` removes the legacy migration stack.
+
+> **Rollout note (`v1.21` → `v1.22`):** Because `data_extraction_rules.xml` enables API 31+ E2EE
+> Auto Backup in the same release as the one-time reverse migration, if an existing v1.21 user
+> auto-updates before launching the app once, a nightly backup during that window could capture
+> the still-encrypted `tempo_database` without its excluded `tempo_secure_prefs.xml` key blob.
+> Restoring that snapshot on another device would fail loudly with
+> `UnrecoverableDatabaseKeyException` without wiping data. Once the user opens the app once, the
+> database is plaintext SQLite protected by OS FBE and all subsequent backups restore cleanly.
 
 ## Legacy Keystore Model (pre-`#638`)
 

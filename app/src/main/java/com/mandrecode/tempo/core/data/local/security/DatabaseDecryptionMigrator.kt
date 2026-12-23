@@ -1,6 +1,7 @@
 package com.mandrecode.tempo.core.data.local.security
 
 import android.content.Context
+import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -22,6 +23,12 @@ internal interface DatabaseDecryptionOps {
     fun readKdfIterMarker(): Int?
 
     fun clearKdfIterMarker()
+
+    fun probeKdfIter(
+        source: File,
+        passphrase: ByteArray,
+        kdfIter: Int,
+    )
 
     fun exportToPlaintext(
         source: File,
@@ -84,7 +91,9 @@ class DatabaseDecryptionMigrator internal constructor(
 
         val candidates = candidateKdfIters(ops.readKdfIterMarker())
         try {
-            val sourceUserVersion = exportWithFallback(dbFile, tempFile, passphrase, candidates)
+            val matchedKdfIter = resolveKdfIter(dbFile, passphrase, candidates)
+            SqlCipherFileSwap.deleteWithSidecars(tempFile)
+            val sourceUserVersion = ops.exportToPlaintext(dbFile, tempFile, passphrase, matchedKdfIter)
             ops.verifyPlaintext(tempFile, sourceUserVersion)
             SqlCipherFileSwap.deleteSidecars(tempFile)
             SqlCipherFileSwap.swapInPlace(dbFile, tempFile, backupFile)
@@ -93,22 +102,24 @@ class DatabaseDecryptionMigrator internal constructor(
         ) {
             SqlCipherFileSwap.deleteWithSidecars(tempFile)
             throw e
+        } finally {
+            passphrase.fill(0)
         }
 
+        deleteLegacyMigrationArtifacts(dbFile)
         cleanupLegacyCryptoStateBestEffort()
     }
 
-    private fun exportWithFallback(
+    private fun resolveKdfIter(
         dbFile: File,
-        tempFile: File,
         passphrase: ByteArray,
         candidates: List<Int>,
     ): Int {
         var lastKeyError: SQLiteNotADatabaseException? = null
         for (kdfIter in candidates) {
-            SqlCipherFileSwap.deleteWithSidecars(tempFile)
             try {
-                return ops.exportToPlaintext(dbFile, tempFile, passphrase, kdfIter)
+                ops.probeKdfIter(dbFile, passphrase, kdfIter)
+                return kdfIter
             } catch (e: SQLiteNotADatabaseException) {
                 lastKeyError = e
             }
@@ -124,10 +135,14 @@ class DatabaseDecryptionMigrator internal constructor(
     private fun recoverFromInterruption(dbFile: File) {
         val backupFile = plainBackupFileFor(dbFile)
         if (SqlCipherFileSwap.restoreIfMissing(dbFile, backupFile)) {
-            // Backup restored to primary path; wait to clean temp files below.
-        } else if (backupFile.exists() && isPlaintextSqlite(dbFile)) {
-            // Swap already completed both renames before the process died during cleanup.
-            SqlCipherFileSwap.deleteBackupAndSidecars(dbFile, backupFile)
+            // Backup restored to primary path; clean temp files below.
+        } else if (dbFile.exists() && isPlaintextSqlite(dbFile)) {
+            // Swap already completed before process death; remove stale backups and temp artifacts
+            // so no full plaintext/encrypted residue lingers on disk or gets backed up.
+            if (backupFile.exists()) {
+                SqlCipherFileSwap.deleteBackupAndSidecars(dbFile, backupFile)
+            }
+            deleteLegacyMigrationArtifacts(dbFile)
         } else {
             // Safety net for upgrades interrupted mid-v1.21 encryption/rekey swap.
             if (!SqlCipherFileSwap.restoreIfMissing(dbFile, legacyPlaintextBackupFileFor(dbFile))) {
@@ -137,11 +152,28 @@ class DatabaseDecryptionMigrator internal constructor(
         SqlCipherFileSwap.deleteWithSidecars(plainTempFileFor(dbFile))
     }
 
+    private fun deleteLegacyMigrationArtifacts(dbFile: File) {
+        val parent = dbFile.parentFile
+        LEGACY_ARTIFACT_SUFFIXES.forEach { suffix ->
+            SqlCipherFileSwap.deleteWithSidecars(File(parent, "${dbFile.name}$suffix"))
+        }
+    }
+
     internal companion object {
         const val PLAIN_TEMP_SUFFIX = ".plain.tmp"
         const val PLAIN_BACKUP_SUFFIX = ".plain.bak"
         const val LEGACY_PLAINTEXT_BACKUP_SUFFIX = ".plaintext.bak"
         const val LEGACY_REKEY_BACKUP_SUFFIX = ".kdf_rekey.bak"
+        const val LEGACY_REKEY_NEW_SUFFIX = ".kdf_rekey.new"
+        const val LEGACY_ENCRYPTED_NEW_SUFFIX = ".new"
+
+        private val LEGACY_ARTIFACT_SUFFIXES =
+            listOf(
+                LEGACY_PLAINTEXT_BACKUP_SUFFIX,
+                LEGACY_REKEY_BACKUP_SUFFIX,
+                LEGACY_REKEY_NEW_SUFFIX,
+                LEGACY_ENCRYPTED_NEW_SUFFIX,
+            )
 
         val SQLITE_HEADER: ByteArray = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
 
@@ -175,6 +207,8 @@ class DatabaseDecryptionMigrator internal constructor(
     }
 }
 
+private const val LOG_TAG = "DbDecryptionMigrator"
+
 private class AndroidDatabaseDecryptionOps(
     private val context: Context,
 ) : DatabaseDecryptionOps {
@@ -188,15 +222,35 @@ private class AndroidDatabaseDecryptionOps(
         DbKdfIterMarker.clear(context)
     }
 
+    override fun probeKdfIter(
+        source: File,
+        passphrase: ByteArray,
+        kdfIter: Int,
+    ) {
+        // Probe read-only first so a mismatched kdf_iter never touches the database or its WAL.
+        val db =
+            CipherSQLiteDatabase.openDatabase(
+                source.absolutePath,
+                passphrase,
+                null,
+                CipherSQLiteDatabase.OPEN_READONLY,
+                SqlCipherKdfIter.hookFor(kdfIter),
+            )
+        try {
+            db.rawQuery("SELECT count(*) FROM sqlite_master", null).use { cursor ->
+                check(cursor.moveToFirst()) { "Encrypted database probe query returned no rows" }
+            }
+        } finally {
+            db.close()
+        }
+    }
+
     override fun exportToPlaintext(
         source: File,
         target: File,
         passphrase: ByteArray,
         kdfIter: Int,
     ): Int {
-        // Probe read-only first so a mismatched kdf_iter never touches the database or its WAL.
-        verifyOpenableReadOnly(source, passphrase, kdfIter)
-
         // CREATE_IF_NECESSARY is required by SQLCipher for ATTACH to create a new sibling file.
         val sourceDb =
             CipherSQLiteDatabase.openDatabase(
@@ -207,7 +261,7 @@ private class AndroidDatabaseDecryptionOps(
                 SqlCipherKdfIter.hookFor(kdfIter),
             )
         try {
-            sourceDb.rawQuery("PRAGMA wal_checkpoint(FULL);", null).use { it.moveToFirst() }
+            checkpointWal(sourceDb)
             val sourceUserVersion =
                 sourceDb.rawQuery("PRAGMA user_version;", null).use { cursor ->
                     if (cursor.moveToFirst()) cursor.getInt(0) else 0
@@ -223,6 +277,23 @@ private class AndroidDatabaseDecryptionOps(
             return sourceUserVersion
         } finally {
             sourceDb.close()
+        }
+    }
+
+    private fun checkpointWal(sourceDb: CipherSQLiteDatabase) {
+        sourceDb.rawQuery("PRAGMA wal_checkpoint(FULL);", null).use { cursor ->
+            if (cursor.moveToFirst()) {
+                val busy = cursor.getInt(0)
+                val logFrames = cursor.getInt(1)
+                val checkpointedFrames = cursor.getInt(2)
+                if (busy != 0 || checkpointedFrames < logFrames) {
+                    Log.w(
+                        LOG_TAG,
+                        "WAL checkpoint incomplete (busy=$busy, log=$logFrames, checkpointed=$checkpointedFrames); " +
+                            "continuing export on same connection.",
+                    )
+                }
+            }
         }
     }
 
@@ -254,28 +325,6 @@ private class AndroidDatabaseDecryptionOps(
                 check(version == expectedUserVersion) {
                     "Exported plaintext database user_version ($version) != source ($expectedUserVersion)"
                 }
-            }
-        } finally {
-            db.close()
-        }
-    }
-
-    private fun verifyOpenableReadOnly(
-        source: File,
-        passphrase: ByteArray,
-        kdfIter: Int,
-    ) {
-        val db =
-            CipherSQLiteDatabase.openDatabase(
-                source.absolutePath,
-                passphrase,
-                null,
-                CipherSQLiteDatabase.OPEN_READONLY,
-                SqlCipherKdfIter.hookFor(kdfIter),
-            )
-        try {
-            db.rawQuery("SELECT count(*) FROM sqlite_master", null).use { cursor ->
-                check(cursor.moveToFirst()) { "Encrypted database probe query returned no rows" }
             }
         } finally {
             db.close()

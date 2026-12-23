@@ -25,10 +25,10 @@ import net.zetetic.database.sqlcipher.SQLiteDatabaseHook
  * cutting the per-launch cost by 16x.
  */
 internal object SqlCipherKdfIter {
-    /** SQLCipher 4's own default. Used, un-overridden, by every Tempo install before this change. */
+    /** SQLCipher 4's own default. Used by older Tempo installs prior to the 16k re-key. */
     const val LEGACY = 256_000
 
-    /** Value all new and re-keyed databases use going forward. */
+    /** Value used by later v1.21 SQLCipher databases prior to the reverse migration (#638). */
     const val CURRENT = 16_000
 
     fun hookFor(kdfIter: Int): SQLiteDatabaseHook =

@@ -4,14 +4,13 @@
 
    Unlike data_extraction_rules.xml on API 31+, legacy full-backup-content XML has no
    disableIfNoEncryptionCapabilities="true" attribute, and Android Auto Backup on API 24-27 is
-   not end-to-end encrypted. To preserve a strict E2EE guarantee on all supported OS versions,
-   tempo_database* and attachments/ stay excluded on API 24-30 (see docs/DB_ENCRYPTION.md).
+   not end-to-end encrypted. Android <exclude> matches exact paths (not wildcards), so excluding
+   "." under domain="database" guarantees tempo_database and all sidecar, temp, and legacy backup
+   files stay excluded on API 24-30 (see docs/DB_ENCRYPTION.md).
    Users on API 24-30 can transfer data with manual encrypted .tempo export/import.
 -->
 <full-backup-content>
-    <exclude domain="database" path="tempo_database"/>
-    <exclude domain="database" path="tempo_database-wal"/>
-    <exclude domain="database" path="tempo_database-shm"/>
+    <exclude domain="database" path="."/>
     <exclude domain="sharedpref" path="tempo_secure_prefs.xml"/>
     <!-- Legacy retired Drive backup residue (#305/#306, retired in #637): keep excluded so stale
          files from earlier installs never transfer. -->

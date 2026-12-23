@@ -23,13 +23,15 @@ Tempo is designed with a **privacy-first, local-first** approach.
 
 * **No account required:** You can use Tempo's tasks, categories, habits, routines, and focus timer
   completely offline without creating an account or connecting to our servers.
-* **Local storage:** By default, all of your data is stored **locally on your device** in an
-  encrypted database (SQLCipher). Nothing leaves your device unless **you** explicitly turn on the
-  optional cloud feature described below:
+* **Local storage:** By default, all of your data is stored **locally on your device** in a
+  standard SQLite database protected at rest by Android File-Based Encryption (FBE). Nothing leaves
+  your device unless **you** explicitly turn on the optional cloud feature described below:
   * [Shared Lists (optional)](#2-shared-lists-optional)
-* **OS backups:** Android may include portions of the App's data in a system backup when device
-  backups are enabled; those backups are governed by your operating system and backup-provider
-  settings. Local database keys are excluded from Android system backups.
+* **OS backups:** On Android 12 (API 31) and newer, Tempo allows Android Auto Backup and
+  device-to-device transfer **only** when end-to-end encryption is available
+  (`disableIfNoEncryptionCapabilities="true"`, requiring a device screen lock). On Android 7–11
+  (API 24–30), the database and attachments are excluded from Android Auto Backup. Hardware-bound
+  cloud account credentials remain excluded on all OS versions.
 * **No analytics, ads, or tracking:** The App does not use third-party analytics, advertising,
   profiling, or tracking SDKs.
 
@@ -112,9 +114,9 @@ The App requests the following permissions to function correctly:
 
 ### 5. Data Security
 
-* **Local database:** Your tasks, habits, and routines are stored in an encrypted local database
-  (SQLCipher). The encryption key is generated on your device and protected by the Android
-  Keystore; it never leaves your device.
+* **Local database:** Your tasks, habits, and routines are stored locally in a standard SQLite
+  database protected at rest by Android File-Based Encryption (FBE), with Android Auto Backup on
+  API 31+ strictly gated on end-to-end encryption (`disableIfNoEncryptionCapabilities="true"`).
 * **Backup exports:** Exported `.tempo` files are encrypted on your device with a passphrase you
   choose. We never see or store your passphrase and cannot recover it.
 * **Shared Lists servers:** Protected with TLS in transit, encrypted storage at rest, hashed

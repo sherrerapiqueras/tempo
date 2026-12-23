@@ -6,12 +6,31 @@
    encryption capabilities via disableIfNoEncryptionCapabilities="true", so both tempo_database
    and task attachments can be backed up and transferred across devices safely.
 
-   Hardware-bound Keystore-wrapped preference blobs, legacy retired Drive backup residue, and
-   debug feature flag overrides stay excluded from both cloud backup and device-to-device
-   transfer because they cannot (or should not) move between devices.
+   Migration temp/backup database files, hardware-bound Keystore-wrapped preference blobs, legacy
+   retired Drive backup residue, and debug feature flag overrides stay excluded from both cloud
+   backup and device-to-device transfer because they cannot (or should not) move between devices.
 -->
 <data-extraction-rules>
     <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <!-- Exclude in-flight or legacy migration temp/backup DB files (exact path matching). -->
+        <exclude domain="database" path="tempo_database.plain.tmp"/>
+        <exclude domain="database" path="tempo_database.plain.tmp-wal"/>
+        <exclude domain="database" path="tempo_database.plain.tmp-shm"/>
+        <exclude domain="database" path="tempo_database.plain.tmp-journal"/>
+        <exclude domain="database" path="tempo_database.plain.bak"/>
+        <exclude domain="database" path="tempo_database.plain.bak-wal"/>
+        <exclude domain="database" path="tempo_database.plain.bak-shm"/>
+        <exclude domain="database" path="tempo_database.plain.bak-journal"/>
+        <exclude domain="database" path="tempo_database.plaintext.bak"/>
+        <exclude domain="database" path="tempo_database.plaintext.bak-wal"/>
+        <exclude domain="database" path="tempo_database.plaintext.bak-shm"/>
+        <exclude domain="database" path="tempo_database.plaintext.bak-journal"/>
+        <exclude domain="database" path="tempo_database.kdf_rekey.bak"/>
+        <exclude domain="database" path="tempo_database.kdf_rekey.bak-wal"/>
+        <exclude domain="database" path="tempo_database.kdf_rekey.bak-shm"/>
+        <exclude domain="database" path="tempo_database.kdf_rekey.bak-journal"/>
+        <exclude domain="database" path="tempo_database.kdf_rekey.new"/>
+        <exclude domain="database" path="tempo_database.new"/>
         <!-- Legacy SQLCipher key blob (cleared after one-time migration, #638): hardware-bound. -->
         <exclude domain="sharedpref" path="tempo_secure_prefs.xml"/>
         <!-- Legacy retired Drive backup residue (#305/#306, retired in #637): keep excluded so stale
@@ -24,6 +43,25 @@
         <exclude domain="sharedpref" path="feature_flag_overrides.xml"/>
     </cloud-backup>
     <device-transfer>
+        <!-- Exclude in-flight or legacy migration temp/backup DB files (exact path matching). -->
+        <exclude domain="database" path="tempo_database.plain.tmp"/>
+        <exclude domain="database" path="tempo_database.plain.tmp-wal"/>
+        <exclude domain="database" path="tempo_database.plain.tmp-shm"/>
+        <exclude domain="database" path="tempo_database.plain.tmp-journal"/>
+        <exclude domain="database" path="tempo_database.plain.bak"/>
+        <exclude domain="database" path="tempo_database.plain.bak-wal"/>
+        <exclude domain="database" path="tempo_database.plain.bak-shm"/>
+        <exclude domain="database" path="tempo_database.plain.bak-journal"/>
+        <exclude domain="database" path="tempo_database.plaintext.bak"/>
+        <exclude domain="database" path="tempo_database.plaintext.bak-wal"/>
+        <exclude domain="database" path="tempo_database.plaintext.bak-shm"/>
+        <exclude domain="database" path="tempo_database.plaintext.bak-journal"/>
+        <exclude domain="database" path="tempo_database.kdf_rekey.bak"/>
+        <exclude domain="database" path="tempo_database.kdf_rekey.bak-wal"/>
+        <exclude domain="database" path="tempo_database.kdf_rekey.bak-shm"/>
+        <exclude domain="database" path="tempo_database.kdf_rekey.bak-journal"/>
+        <exclude domain="database" path="tempo_database.kdf_rekey.new"/>
+        <exclude domain="database" path="tempo_database.new"/>
         <!-- Legacy SQLCipher key blob (cleared after one-time migration, #638): hardware-bound. -->
         <exclude domain="sharedpref" path="tempo_secure_prefs.xml"/>
         <!-- Legacy retired Drive backup residue (#305/#306, retired in #637): keep excluded so stale

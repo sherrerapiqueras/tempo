@@ -132,10 +132,13 @@ class DatabaseDecryptionMigratorTest {
             val ops =
                 FakeDecryptionOps(
                     marker = SqlCipherKdfIter.CURRENT,
-                    exportHandler = { _, target, _, kdfIter ->
+                    probeHandler = { _, _, kdfIter ->
                         if (kdfIter == SqlCipherKdfIter.CURRENT) {
                             throw SQLiteNotADatabaseException("wrong kdf_iter")
                         }
+                    },
+                    exportHandler = { _, target, _, kdfIter ->
+                        assertThat(kdfIter).isEqualTo(SqlCipherKdfIter.LEGACY)
                         target.writeBytes(plaintextBytes("legacy-migrated"))
                         17
                     },
@@ -143,9 +146,10 @@ class DatabaseDecryptionMigratorTest {
 
             migrator(provider, ops).migrateIfNeeded(dbName)
 
-            assertThat(ops.attemptedKdfIters)
+            assertThat(ops.probedKdfIters)
                 .containsExactly(SqlCipherKdfIter.CURRENT, SqlCipherKdfIter.LEGACY)
                 .inOrder()
+            assertThat(ops.attemptedKdfIters).containsExactly(SqlCipherKdfIter.LEGACY)
             assertThat(dbFile().readBytes()).isEqualTo(plaintextBytes("legacy-migrated"))
         }
 
@@ -253,6 +257,20 @@ class DatabaseDecryptionMigratorTest {
         runTest {
             dbFile().writeBytes(plaintextBytes("already-swapped"))
             val backup = DatabaseDecryptionMigrator.plainBackupFileFor(dbFile()).apply { writeBytes(encryptedBytes()) }
+            val legacyPlain =
+                DatabaseDecryptionMigrator.legacyPlaintextBackupFileFor(dbFile()).apply {
+                    writeBytes(plaintextBytes("stale-legacy-plain"))
+                }
+            val legacyRekey =
+                DatabaseDecryptionMigrator.legacyRekeyBackupFileFor(dbFile()).apply {
+                    writeBytes(encryptedBytes())
+                }
+            val legacyRekeyNew =
+                File(tempFolder.root, "$dbName${DatabaseDecryptionMigrator.LEGACY_REKEY_NEW_SUFFIX}")
+                    .apply { writeBytes(encryptedBytes()) }
+            val legacyNew =
+                File(tempFolder.root, "$dbName${DatabaseDecryptionMigrator.LEGACY_ENCRYPTED_NEW_SUFFIX}")
+                    .apply { writeBytes(encryptedBytes()) }
             val staleWal = File(tempFolder.root, "$dbName-wal").apply { writeText("stale") }
             val staleShm = File(tempFolder.root, "$dbName-shm").apply { writeText("stale") }
             val staleJournal = File(tempFolder.root, "$dbName-journal").apply { writeText("stale") }
@@ -262,11 +280,39 @@ class DatabaseDecryptionMigratorTest {
             migrator(provider, ops).migrateIfNeeded(dbName)
 
             assertThat(backup.exists()).isFalse()
+            assertThat(legacyPlain.exists()).isFalse()
+            assertThat(legacyRekey.exists()).isFalse()
+            assertThat(legacyRekeyNew.exists()).isFalse()
+            assertThat(legacyNew.exists()).isFalse()
             assertThat(staleWal.exists()).isFalse()
             assertThat(staleShm.exists()).isFalse()
             assertThat(staleJournal.exists()).isFalse()
             assertThat(ops.loadSqlCipherCalls).isEqualTo(0)
             assertThat(provider.getExistingCalls).isEqualTo(0)
+        }
+
+    @Test
+    fun migrateIfNeeded_zerosPassphraseAndDoesNotFallbackWhenExportFailsAfterProbe() =
+        runTest {
+            dbFile().writeBytes(encryptedBytes())
+            val secret = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8)
+            val provider = FakeDbPassphraseProvider(passphrase = secret)
+            val ops =
+                FakeDecryptionOps(
+                    marker = SqlCipherKdfIter.CURRENT,
+                    exportHandler = { _, _, _, _ ->
+                        throw SQLiteNotADatabaseException("export error after valid probe")
+                    },
+                )
+
+            val thrown =
+                runCatching { migrator(provider, ops).migrateIfNeeded(dbName) }
+                    .exceptionOrNull()
+
+            assertThat(thrown).isInstanceOf(SQLiteNotADatabaseException::class.java)
+            assertThat(ops.probedKdfIters).containsExactly(SqlCipherKdfIter.CURRENT)
+            assertThat(ops.attemptedKdfIters).containsExactly(SqlCipherKdfIter.CURRENT)
+            assertThat(secret.all { it == 0.toByte() }).isTrue()
         }
 
     @Test
@@ -277,10 +323,7 @@ class DatabaseDecryptionMigratorTest {
             val provider = FakeDbPassphraseProvider()
             val ops =
                 FakeDecryptionOps(
-                    exportHandler = { _, target, _, _ ->
-                        target.writeText("partial")
-                        throw SQLiteNotADatabaseException("wrong passphrase")
-                    },
+                    probeHandler = { _, _, _ -> throw SQLiteNotADatabaseException("wrong passphrase") },
                 )
 
             val thrown =
@@ -288,8 +331,30 @@ class DatabaseDecryptionMigratorTest {
                     .exceptionOrNull()
 
             assertThat(thrown).isInstanceOf(SQLiteNotADatabaseException::class.java)
+            assertThat(ops.probedKdfIters)
+                .containsExactly(SqlCipherKdfIter.CURRENT, SqlCipherKdfIter.LEGACY)
+                .inOrder()
+            assertThat(ops.attemptedKdfIters).isEmpty()
             assertThat(dbFile().readBytes()).isEqualTo(original)
             assertThat(DatabaseDecryptionMigrator.plainTempFileFor(dbFile()).exists()).isFalse()
+        }
+
+    @Test
+    fun migrateIfNeeded_zeroByteDatabase_entersEncryptedPathWithoutWiping() =
+        runTest {
+            dbFile().createNewFile()
+            val provider = FakeDbPassphraseProvider()
+            val ops =
+                FakeDecryptionOps(
+                    probeHandler = { _, _, _ -> throw SQLiteNotADatabaseException("empty db") },
+                )
+
+            val thrown =
+                runCatching { migrator(provider, ops).migrateIfNeeded(dbName) }
+                    .exceptionOrNull()
+
+            assertThat(thrown).isInstanceOf(SQLiteNotADatabaseException::class.java)
+            assertThat(dbFile().exists()).isTrue()
         }
 
     private fun migrator(
@@ -306,6 +371,7 @@ class DatabaseDecryptionMigratorTest {
         private val marker: Int? = null,
         private val clearMarkerFailure: Throwable? = null,
         private val verifyFailure: Throwable? = null,
+        private val probeHandler: (File, ByteArray, Int) -> Unit = { _, _, _ -> },
         private val exportHandler: (File, File, ByteArray, Int) -> Int = { _, _, _, _ -> 17 },
     ) : DatabaseDecryptionOps {
         var loadSqlCipherCalls: Int = 0
@@ -314,6 +380,7 @@ class DatabaseDecryptionMigratorTest {
             private set
         var verifiedUserVersion: Int? = null
             private set
+        val probedKdfIters = mutableListOf<Int>()
         val attemptedKdfIters = mutableListOf<Int>()
 
         override fun loadSqlCipher() {
@@ -325,6 +392,15 @@ class DatabaseDecryptionMigratorTest {
         override fun clearKdfIterMarker() {
             clearMarkerCalls++
             clearMarkerFailure?.let { throw it }
+        }
+
+        override fun probeKdfIter(
+            source: File,
+            passphrase: ByteArray,
+            kdfIter: Int,
+        ) {
+            probedKdfIters += kdfIter
+            probeHandler(source, passphrase, kdfIter)
         }
 
         override fun exportToPlaintext(
