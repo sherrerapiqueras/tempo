@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Process
 import android.widget.Toast
-import androidx.core.net.toUri
 import com.mandrecode.tempo.MainActivity
 import com.mandrecode.tempo.R
 import com.mandrecode.tempo.features.settings.presentation.SettingsContract.UiEffect
@@ -12,29 +11,11 @@ import com.mandrecode.tempo.features.settings.presentation.SettingsContract.UiEf
 internal fun handleSettingsEffect(
     effect: UiEffect,
     context: Context,
-    driveConsent: DriveConsentLaunchers,
-    requestNotificationPermission: () -> Unit,
     launchExport: (String) -> Unit,
     launchImport: () -> Unit,
     showReplacingToast: (String) -> Unit,
 ) {
     when (effect) {
-        is UiEffect.LaunchDriveConsent -> {
-            driveConsent.forBackup(effect.intent)
-        }
-
-        is UiEffect.LaunchDriveRestoreConsent -> {
-            driveConsent.forRestore(effect.intent)
-        }
-
-        UiEffect.RequestNotificationPermission -> {
-            requestNotificationPermission()
-        }
-
-        is UiEffect.OpenGoogleStorage -> {
-            openGoogleStorage(context)
-        }
-
         is UiEffect.LaunchExportPicker -> {
             launchExport(effect.suggestedFileName)
         }
@@ -91,12 +72,6 @@ private fun showFeatureFlagsToast(
     showReplacingToast(message)
 }
 
-private fun openGoogleStorage(context: Context) {
-    runCatching {
-        context.startActivity(Intent(Intent.ACTION_VIEW, GOOGLE_STORAGE_URL.toUri()))
-    }
-}
-
 private fun showMessage(
     context: Context,
     effect: SettingsContract.UiEffect.ShowMessage,
@@ -118,6 +93,3 @@ private fun restartApp(context: Context) {
     )
     Process.killProcess(Process.myPid())
 }
-
-/** Where a Google account's storage is managed and freed. */
-private const val GOOGLE_STORAGE_URL = "https://one.google.com/storage"

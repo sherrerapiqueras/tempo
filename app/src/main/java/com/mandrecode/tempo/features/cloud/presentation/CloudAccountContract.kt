@@ -68,8 +68,6 @@ object CloudAccountContract {
 
         data object DismissError : UiEvent
 
-        data object OpenDriveRestoreClicked : UiEvent
-
         data object ExportCloudDataClicked : UiEvent
 
         data class ExportDestinationPicked(
@@ -97,7 +95,5 @@ object CloudAccountContract {
         data class LaunchCloudExportPicker(
             val suggestedFileName: String,
         ) : UiEffect
-
-        data object NavigateToDriveBackup : UiEffect
     }
 }

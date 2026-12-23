@@ -13,7 +13,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,10 +31,7 @@ internal const val CLOUD_RESTORE_BANNER_TEST_TAG = "cloud_restore_banner"
 internal const val CLOUD_TRANSFER_STATUS_TEST_TAG = "cloud_transfer_status"
 
 @Composable
-internal fun CloudRestoredWithoutLocalDataCard(
-    driveBackupAvailable: Boolean,
-    onOpenDriveRestore: () -> Unit,
-) {
+internal fun CloudRestoredWithoutLocalDataCard() {
     Surface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.secondaryContainer,
@@ -64,14 +60,6 @@ internal fun CloudRestoredWithoutLocalDataCard(
                 text = stringResource(R.string.cloud_restore_banner_message),
                 style = MaterialTheme.typography.bodyMedium,
             )
-            if (driveBackupAvailable) {
-                TextButton(onClick = onOpenDriveRestore) {
-                    Text(
-                        text = stringResource(R.string.cloud_restore_banner_drive_action),
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                }
-            }
         }
     }
 }

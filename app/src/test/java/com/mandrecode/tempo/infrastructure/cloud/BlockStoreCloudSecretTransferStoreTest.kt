@@ -82,23 +82,6 @@ class BlockStoreCloudSecretTransferStoreTest {
         }
 
     @Test
-    fun givenE2eeAvailable_whenSavingAndReadingDrivePassphrase_thenRoundTripsUnderSeparateKey() =
-        runTest {
-            val gateway = FakeBlockStoreGateway(e2eeAvailable = true)
-            val store = BlockStoreCloudSecretTransferStore(gateway)
-
-            val status = store.saveDriveBackupPassphrase("correct-horse-battery".toCharArray())
-            val restored = store.readDriveBackupPassphrase()
-
-            assertThat(status).isEqualTo(TransferProtectionStatus.E2EE_CLOUD_AVAILABLE)
-            assertThat(gateway.storeCalls).hasSize(1)
-            assertThat(gateway.storeCalls.single().key)
-                .isEqualTo(CloudSecretTransferStore.DRIVE_BACKUP_PASSPHRASE_KEY)
-            assertThat(gateway.storeCalls.single().shouldBackupToCloud).isTrue()
-            assertThat(restored?.concatToString()).isEqualTo("correct-horse-battery")
-        }
-
-    @Test
     fun givenNoDeviceLock_whenSavingSecrets_thenNeverCallsStoreBytesAndReportsLocalOnly() =
         runTest {
             val gateway = FakeBlockStoreGateway(e2eeAvailable = false)
@@ -106,8 +89,6 @@ class BlockStoreCloudSecretTransferStoreTest {
 
             assertThat(store.checkProtectionStatus()).isEqualTo(TransferProtectionStatus.LOCAL_ONLY_NO_DEVICE_LOCK)
             assertThat(store.saveCloudCredential(sampleCredential))
-                .isEqualTo(TransferProtectionStatus.LOCAL_ONLY_NO_DEVICE_LOCK)
-            assertThat(store.saveDriveBackupPassphrase("secret-passphrase".toCharArray()))
                 .isEqualTo(TransferProtectionStatus.LOCAL_ONLY_NO_DEVICE_LOCK)
             assertThat(gateway.storeCalls).isEmpty()
             assertThat(gateway.data).isEmpty()
@@ -126,12 +107,8 @@ class BlockStoreCloudSecretTransferStoreTest {
 
             assertThat(store.checkProtectionStatus()).isEqualTo(TransferProtectionStatus.UNAVAILABLE)
             assertThat(store.saveCloudCredential(sampleCredential)).isEqualTo(TransferProtectionStatus.UNAVAILABLE)
-            assertThat(store.saveDriveBackupPassphrase("pw".toCharArray()))
-                .isEqualTo(TransferProtectionStatus.UNAVAILABLE)
             assertThat(store.readCloudCredential()).isNull()
-            assertThat(store.readDriveBackupPassphrase()).isNull()
             assertThat(store.deleteCloudCredential()).isFalse()
-            store.deleteDriveBackupPassphrase()
             assertThat(gateway.storeCalls).isEmpty()
         }
 
@@ -145,22 +122,14 @@ class BlockStoreCloudSecretTransferStoreTest {
             val store = BlockStoreCloudSecretTransferStore(gateway)
 
             assertThat(store.saveCloudCredential(sampleCredential)).isEqualTo(TransferProtectionStatus.UNAVAILABLE)
-            assertThat(store.saveDriveBackupPassphrase("pw".toCharArray()))
-                .isEqualTo(TransferProtectionStatus.UNAVAILABLE)
         }
 
     @Test
-    fun givenBothSecretsStored_whenDeletingOne_thenLeavesOtherUntouched() =
+    fun givenStoredCredential_whenDeleting_thenRemovesIt() =
         runTest {
             val gateway = FakeBlockStoreGateway(e2eeAvailable = true)
             val store = BlockStoreCloudSecretTransferStore(gateway)
             store.saveCloudCredential(sampleCredential)
-            store.saveDriveBackupPassphrase("my-passphrase".toCharArray())
-
-            store.deleteDriveBackupPassphrase()
-
-            assertThat(store.readDriveBackupPassphrase()).isNull()
-            assertThat(store.readCloudCredential()).isEqualTo(sampleCredential)
 
             assertThat(store.deleteCloudCredential()).isTrue()
 
@@ -195,45 +164,6 @@ class BlockStoreCloudSecretTransferStoreTest {
             val store = BlockStoreCloudSecretTransferStore(gateway)
 
             assertThat(store.readCloudCredential()).isNull()
-        }
-
-    @Test
-    fun givenEmptyPassphrase_whenSaving_thenRejectsAsUnavailableWithoutStoring() =
-        runTest {
-            val gateway = FakeBlockStoreGateway(e2eeAvailable = true)
-            val store = BlockStoreCloudSecretTransferStore(gateway)
-
-            val status = store.saveDriveBackupPassphrase(CharArray(0))
-
-            assertThat(status).isEqualTo(TransferProtectionStatus.UNAVAILABLE)
-            assertThat(gateway.storeCalls).isEmpty()
-        }
-
-    @Test
-    fun givenMalformedUtf8PassphraseBytes_whenReading_thenFailsClosedWithNull() =
-        runTest {
-            val gateway = FakeBlockStoreGateway(e2eeAvailable = true)
-            // Invalid UTF-8 byte sequence (lone continuation + overlong/truncated start byte).
-            gateway.data[CloudSecretTransferStore.DRIVE_BACKUP_PASSPHRASE_KEY] =
-                byteArrayOf(0x80.toByte(), 0xC0.toByte(), 0xAF.toByte())
-            val store = BlockStoreCloudSecretTransferStore(gateway)
-
-            val restored = store.readDriveBackupPassphrase()
-
-            assertThat(restored).isNull()
-        }
-
-    @Test
-    fun givenOversizedPassphrase_whenSaving_thenReturnsUnavailableWithoutStoring() =
-        runTest {
-            val gateway = FakeBlockStoreGateway(e2eeAvailable = true)
-            val store = BlockStoreCloudSecretTransferStore(gateway)
-            val oversized = CharArray(BlockStoreCloudSecretTransferStore.MAX_BLOCK_SIZE_BYTES + 1) { 'a' }
-
-            val status = store.saveDriveBackupPassphrase(oversized)
-
-            assertThat(status).isEqualTo(TransferProtectionStatus.UNAVAILABLE)
-            assertThat(gateway.storeCalls).isEmpty()
         }
 
     @Test

@@ -57,23 +57,12 @@ class OnboardingContentTest {
     }
 
     @Test
-    fun givenWelcomePage_whenRestoreClicked_thenRestoreFromDriveIsRequested() {
-        var emittedEvent: OnboardingContract.UiEvent? = null
-        setContent(OnboardingContract.UiState(currentPage = OnboardingContract.Page.WELCOME), onEvent = { emittedEvent = it })
-
-        composeTestRule.onNodeWithTag(OnboardingTestTags.RESTORE).assertIsDisplayed().performClick()
-
-        assertThat(emittedEvent).isEqualTo(OnboardingContract.UiEvent.RestoreFromDriveClicked)
-    }
-
-    @Test
     fun givenWelcomePage_whenRendered_thenItOpensOnboardingAndOffersGetStarted() {
         setContent(OnboardingContract.UiState())
 
         val getStarted =
             InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.onboarding_get_started)
         assertThat(OnboardingContract.Page.WELCOME).isEqualTo(0)
-        composeTestRule.onNodeWithTag(OnboardingTestTags.RESTORE).assertIsDisplayed()
         composeTestRule.onNodeWithText(getStarted).assertIsDisplayed()
     }
 

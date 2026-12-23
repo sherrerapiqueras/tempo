@@ -24,8 +24,8 @@ A developer SHALL be able to override any flag for a single build with a Gradle 
 - **THEN** Tempo shows an already-unlocked confirmation without hiding or resetting the menu
 
 #### Scenario: Release behaviour in a debug build
-- **WHEN** a developer turns `DRIVE_BACKUP` off on the Settings › Developer › Feature flags page and restarts Tempo
-- **THEN** Settings › Backup shows only file import and export
+- **WHEN** a developer turns `CLOUD_ACCOUNT` off on the Settings › Developer › Feature flags page and restarts Tempo
+- **THEN** Settings › Backup omits the Tempo account entry
 
 #### Scenario: Resetting overrides preserves menu unlock
 - **WHEN** a developer resets a single override or taps Reset all overrides on the Feature flags page
@@ -40,8 +40,12 @@ A developer SHALL be able to override any flag for a single build with a Gradle 
 - **THEN** every flag keeps the value the build was made with, the menu remains locked and hidden, and tapping the app version does nothing
 
 ### Requirement: Flags are retired after launch
-Once a flag is on in release builds for good, the flag and the code behind its "off" side SHALL be removed in the change that closes its activation issue.
+Once a flag is on in release builds for good, or the gated feature is retired, the flag and the code behind it SHALL be removed in the change that closes its activation or retirement issue.
 
 #### Scenario: Drive backup goes live
 - **WHEN** #565 turns `DRIVE_BACKUP` on in release
 - **THEN** the same change may instead delete the flag, the hidden-entry branches in Settings and onboarding, and its registry entries
+
+#### Scenario: Retired feature flag is removed
+- **WHEN** a gated feature such as `DRIVE_BACKUP` is retired (#637)
+- **THEN** the same change deletes the flag, the gated branches in Settings and onboarding, and its registry entries

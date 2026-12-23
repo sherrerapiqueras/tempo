@@ -10,10 +10,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.nio.ByteBuffer
-import java.nio.CharBuffer
-import java.nio.charset.CharacterCodingException
-import java.nio.charset.CodingErrorAction
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -86,34 +82,6 @@ class BlockStoreCloudSecretTransferStore internal constructor(
             key = CloudSecretTransferStore.CLOUD_ACCOUNT_CREDENTIAL_KEY,
         )
 
-    override suspend fun saveDriveBackupPassphrase(passphrase: CharArray): TransferProtectionStatus {
-        if (passphrase.isEmpty()) return TransferProtectionStatus.UNAVAILABLE
-        val plain = encodeChars(passphrase)
-        return try {
-            storeWithStrictE2ee(
-                key = CloudSecretTransferStore.DRIVE_BACKUP_PASSPHRASE_KEY,
-                bytes = plain,
-            )
-        } finally {
-            plain.fill(0)
-        }
-    }
-
-    override suspend fun readDriveBackupPassphrase(): CharArray? {
-        val bytes = retrieveSafely(CloudSecretTransferStore.DRIVE_BACKUP_PASSPHRASE_KEY) ?: return null
-        return try {
-            decodeChars(bytes).takeIf { it.isNotEmpty() }
-        } catch (_: CharacterCodingException) {
-            null
-        } finally {
-            bytes.fill(0)
-        }
-    }
-
-    override suspend fun deleteDriveBackupPassphrase() {
-        deleteSafely(CloudSecretTransferStore.DRIVE_BACKUP_PASSPHRASE_KEY)
-    }
-
     private suspend fun storeWithStrictE2ee(
         key: String,
         bytes: ByteArray,
@@ -174,25 +142,4 @@ class BlockStoreCloudSecretTransferStore internal constructor(
         /** Google Play Services Block Store limit per stored key (4 KB). */
         const val MAX_BLOCK_SIZE_BYTES = 4_096
     }
-}
-
-private fun encodeChars(chars: CharArray): ByteArray {
-    val buffer = Charsets.UTF_8.encode(CharBuffer.wrap(chars))
-    return ByteArray(buffer.remaining()).also { buffer.get(it) }.also { buffer.array().fill(0) }
-}
-
-private fun decodeChars(bytes: ByteArray): CharArray {
-    val decoder =
-        Charsets.UTF_8
-            .newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-    val buffer = decoder.decode(ByteBuffer.wrap(bytes))
-    return CharArray(buffer.remaining())
-        .also { buffer.get(it) }
-        .also {
-            if (buffer.hasArray()) {
-                buffer.array().fill('\u0000')
-            }
-        }
 }

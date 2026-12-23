@@ -11,7 +11,7 @@ import javax.inject.Inject
  * Permanently deletes the current cloud account on the server (`DELETE /v1/account`, #293).
  *
  * Clears local Keystore and Block Store cloud credentials on success while leaving local Room data
- * and the Drive backup passphrase untouched. Transient failures preserve local credentials for retry.
+ * untouched. Transient failures preserve local credentials for retry.
  */
 class DeleteCloudAccountUseCase
     @Inject

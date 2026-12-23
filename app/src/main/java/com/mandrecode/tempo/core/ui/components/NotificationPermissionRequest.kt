@@ -11,9 +11,8 @@ import androidx.core.content.ContextCompat
 
 /**
  * Asks for notification permission once, where Android needs it (13 and later) and it isn't granted.
- * For features whose notifications follow from something the user just turned on, like Drive backup's
- * progress and failure alerts. No rationale on refusal: the feature still works, and its own screen
- * shows its state.
+ * For optional features whose notifications follow from something the user just turned on. No
+ * rationale on refusal: the feature still works, and its own screen shows its state.
  */
 @Composable
 fun rememberNotificationPermissionRequest(): () -> Unit {

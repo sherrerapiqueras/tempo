@@ -761,89 +761,6 @@
     <string name="msg_attachment_remove_failed">No se ha podido quitar ese adjunto</string>
     <string name="msg_attachment_no_app">Ninguna app de este dispositivo puede abrir este archivo</string>
 
-    <!-- Google Drive backup (#306) -->
-    <string name="drive_backup_title">Copia en Google Drive</string>
-    <string name="drive_backup_main_switch">Usar la copia en Google Drive</string>
-    <string name="drive_backup_screen_intro">Tempo copia tus tareas y rutinas en Google Drive automáticamente, cifradas con una frase que solo tú conoces. Google no puede leer tus copias.</string>
-    <string name="drive_backup_entry_last_backup">Última copia %1$s</string>
-    <string name="drive_backup_just_now">Hace un momento</string>
-    <string name="drive_backup_entry_pending">Activada, a la espera de la primera copia</string>
-    <string name="drive_backup_entry_attention">La copia necesita tu atención</string>
-    <string name="drive_backup_section_backups">Copias</string>
-    <string name="drive_backup_section_schedule">Programación</string>
-    <string name="drive_backup_section_passphrase">Frase de la copia</string>
-    <string name="drive_backup_section_restore">Restaurar</string>
-    <string name="drive_backup_turn_on_description">Automáticamente, cifrada con una frase que solo tú conoces</string>
-    <string name="drive_backup_last_backup">Última copia</string>
-    <string name="drive_backup_never">Nunca</string>
-    <string name="drive_backup_now">Hacer copia ahora</string>
-    <string name="drive_backup_now_description">Se hace en cuanto la red lo permita</string>
-    <string name="drive_backup_running">Haciendo la copia…</string>
-    <string name="drive_backup_progress_title">Copiando en Google Drive</string>
-    <string name="drive_backup_progress_channel_name">Progreso de la copia</string>
-    <string name="drive_backup_progress_channel_description">Se muestra mientras se hace una copia en Google Drive</string>
-    <string name="drive_backup_frequency_daily">Diaria</string>
-    <string name="drive_backup_frequency_weekly">Semanal</string>
-    <string name="drive_backup_wifi_only">Solo con wifi</string>
-    <string name="drive_backup_change_passphrase">Cambiar la frase de la copia</string>
-    <string name="drive_backup_change_passphrase_description">Se aplica a las copias que se hagan a partir de ahora</string>
-    <string name="drive_backup_turn_off_title">¿Desactivar la copia en Google Drive?</string>
-    <string name="drive_backup_turn_off_message">No se harán más copias y la frase de la copia se olvidará en este dispositivo. Las copias que ya están en Google Drive se quedan allí.</string>
-    <string name="drive_backup_turn_off_confirm">Desactivar</string>
-    <string name="drive_backup_setup_title">Elige una frase para la copia</string>
-    <string name="drive_backup_setup_message">Necesitarás esta frase para restaurar la copia en un teléfono nuevo. Tempo no puede recuperarla: si la olvidas, tus copias no se podrán leer.\n\nSe guarda en este dispositivo para que las copias se hagan solas, y nunca se envía a Google ni a Tempo.</string>
-    <string name="drive_backup_setup_confirm">Activar</string>
-    <string name="drive_backup_change_title">Cambiar la frase de la copia</string>
-    <string name="drive_backup_change_message">Las copias nuevas usarán esta frase. Las que ya están en Google Drive siguen necesitando la frase con la que se hicieron.</string>
-    <string name="drive_backup_change_confirm">Cambiar</string>
-    <string name="drive_backup_passphrase_label">Frase de la copia</string>
-    <string name="drive_backup_passphrase_confirm_label">Confirma la frase</string>
-    <string name="drive_backup_reconnect">Volver a conectar Google Drive</string>
-    <string name="drive_backup_manage_storage">Gestionar el almacenamiento de Google</string>
-    <string name="drive_backup_passphrase_store_failed">No se pudo guardar la frase de la copia en este dispositivo, así que la copia no ha cambiado. Vuelve a intentarlo.</string>
-    <string name="drive_backup_set_passphrase">Elegir la frase de la copia</string>
-    <string name="drive_backup_unavailable_title">No se pudo conectar con Google Drive</string>
-    <string name="drive_backup_unavailable_message">Google Drive no ha permitido conectar a Tempo. Vuelve a intentarlo más tarde; si sigue pasando, comprueba que los servicios de Google Play estén actualizados.</string>
-    <string name="drive_backup_failure_network">No se pudo conectar con Google Drive. Tempo lo volverá a intentar.</string>
-    <string name="drive_backup_failure_authorization">Tempo ya no tiene acceso a Google Drive. Vuelve a conectarlo para seguir haciendo copias.</string>
-    <string name="drive_backup_failure_storage">Tu almacenamiento de Google está lleno. Libera espacio para seguir haciendo copias.</string>
-    <string name="drive_backup_failure_passphrase">La frase de la copia ya no se puede leer en este dispositivo. Vuelve a elegirla para seguir haciendo copias.</string>
-    <string name="drive_backup_failure_unexpected">La última copia falló. Tempo lo volverá a intentar en la próxima copia programada.</string>
-    <string name="drive_backup_notification_title">La copia en Google Drive se ha detenido</string>
-    <string name="drive_backup_notification_channel_name">Copia de seguridad</string>
-    <string name="drive_backup_notification_channel_description">Problemas con las copias automáticas en Google Drive</string>
-
-    <!-- Restore from Google Drive (#307) -->
-    <string name="onboarding_restore_title">¿Vienes de otro móvil?</string>
-    <string name="drive_restore_title">Restaurar desde Google Drive</string>
-    <string name="drive_restore_description">Recupera tus datos de una copia en Drive</string>
-    <string name="drive_restore_searching">Buscando tus copias…</string>
-    <string name="drive_restore_offer_title">Copia encontrada</string>
-    <string name="drive_restore_offer_message">Tu copia más reciente es del %1$s (%2$s).</string>
-    <string name="drive_restore_confirm">Restaurar</string>
-    <string name="drive_restore_none_title">Aún no hay copias</string>
-    <string name="drive_restore_none_message">Esta cuenta de Google no tiene copias de Tempo en Google Drive.</string>
-    <string name="drive_restore_mode_title">Este dispositivo ya tiene datos</string>
-    <string name="drive_restore_mode_message">Combinar añade lo que tiene la copia y no este dispositivo. Reemplazar deja este dispositivo exactamente como la copia.</string>
-    <string name="drive_restore_mode_merge">Combinar</string>
-    <string name="drive_restore_mode_replace">Reemplazar los datos de este dispositivo</string>
-    <string name="drive_restore_passphrase_title">Escribe la frase de la copia</string>
-    <string name="drive_restore_passphrase_message">La frase que elegiste al activar la copia en Google Drive.</string>
-    <string name="drive_restore_passphrase_wrong">Esa frase no abre esta copia. Vuelve a intentarlo.</string>
-    <string name="drive_restore_in_progress">Restaurando…</string>
-    <string name="drive_restore_done_title">Restaurado</string>
-    <string name="drive_restore_done_message">Tus datos han vuelto.</string>
-    <string name="drive_restore_keep_message">Tus datos han vuelto. ¿Seguir haciendo copias en Google Drive con la misma frase?</string>
-    <string name="drive_restore_keep_confirm">Seguir haciendo copias</string>
-    <string name="drive_restore_keep_decline">Ahora no</string>
-    <string name="drive_restore_failed_title">No se pudo restaurar</string>
-    <string name="drive_restore_failed_corrupt">Esta copia está dañada y no se puede leer. No se ha cambiado nada.</string>
-    <string name="drive_restore_failed_newer">Esta copia la hizo una versión más reciente de Tempo (formato %1$d; esta versión lee hasta el %2$d). Actualiza Tempo y vuelve a intentarlo.</string>
-    <string name="drive_restore_failed_invalid">El contenido de esta copia no encaja, así que no se ha cambiado nada.</string>
-    <string name="drive_restore_failed_network">No se pudo conectar con Google Drive. Comprueba la conexión y vuelve a intentarlo.</string>
-    <string name="drive_restore_failed_authorization">Tempo no tiene acceso a Google Drive. Vuelve a intentarlo y permite el acceso.</string>
-    <string name="drive_restore_failed_unexpected">Algo salió mal al leer tu copia. No se ha cambiado nada. Vuelve a intentarlo.</string>
-
     <!-- Anonymous cloud account (#290) -->
     <string name="cloud_account_title">Cuenta de Tempo</string>
     <string name="cloud_account_entry_disconnected">Opcional · sincroniza y comparte entre dispositivos</string>
@@ -860,6 +777,7 @@
     <string name="cloud_account_device_current">Este dispositivo</string>
     <string name="cloud_account_device_other">Dispositivo vinculado</string>
     <string name="cloud_account_device_last_seen">Visto por última vez %1$s</string>
+    <string name="cloud_account_just_now">Hace un momento</string>
     <string name="cloud_account_device_revoke_description">Revocar el dispositivo %1$s</string>
     <string name="cloud_account_revoke_dialog_title">¿Revocar este dispositivo?</string>
     <string name="cloud_account_revoke_dialog_message">El dispositivo %1$s perderá el acceso a tu cuenta anónima en la nube y tendrá que volver a vincularse para conectarse.</string>
@@ -886,13 +804,6 @@
     <string name="cloud_transfer_status_unavailable_description">Google Play Services Block Store no está disponible en este dispositivo. Tempo funciona con normalidad y guarda tus credenciales solo en este dispositivo.</string>
     <string name="cloud_restore_banner_title">Cuenta restaurada</string>
     <string name="cloud_restore_banner_message">Tu cuenta anónima en la nube se transfirió a este dispositivo, pero aún no hay datos locales.</string>
-    <string name="cloud_restore_banner_drive_action">Restaurar desde Google Drive</string>
-    <string name="drive_backup_transfer_passphrase_title">Guardar frase de copia para cambio de dispositivo</string>
-    <string name="drive_backup_transfer_passphrase_description">Opcional: guarda también tu frase en Block Store con cifrado de extremo a extremo para restaurar en un teléfono nuevo sin escribirla. Desactivado por defecto.</string>
-    <string name="drive_backup_transfer_passphrase_no_lock">Requiere bloqueo de pantalla para la transferencia cifrada de extremo a extremo. Tu frase permanece solo en este dispositivo.</string>
-    <string name="drive_backup_transfer_passphrase_unavailable">Google Play Services Block Store no está disponible en este dispositivo. Tu frase permanece solo en este dispositivo.</string>
-    <string name="drive_backup_transfer_passphrase_failed">No se pudo actualizar la protección de transferencia. Inténtalo de nuevo.</string>
-    <string name="drive_backup_transfer_passphrase_missing">Configura primero una frase de copia antes de activar la transferencia entre dispositivos.</string>
 
     <!-- Google account linking and recovery (#292) -->
     <string name="cloud_account_sign_in_google_action">Iniciar sesión con Google</string>
@@ -925,7 +836,7 @@
     <string name="cloud_account_delete_description">Elimina permanentemente tu cuenta en la nube de los servidores de Tempo</string>
     <string name="cloud_account_delete_dialog_title">¿Eliminar cuenta en la nube?</string>
     <string name="cloud_account_delete_dialog_intro">Esto elimina permanentemente tu cuenta en la nube de los servidores de Tempo:</string>
-    <string name="cloud_account_delete_disclosure_local">Los datos locales de este dispositivo no se modifican, incluidas tus categorías, tareas y frase de acceso de copia en Drive.</string>
+    <string name="cloud_account_delete_disclosure_local">Los datos locales de este dispositivo no se modifican, incluidas tus categorías y tareas.</string>
     <string name="cloud_account_delete_disclosure_sole_lists">Las listas compartidas a las que solo perteneces tú se eliminarán permanentemente de los servidores de Tempo.</string>
     <string name="cloud_account_delete_disclosure_shared_lists">Las listas compartidas con otros miembros seguirán activas y la propiedad se transferirá a otro miembro.</string>
     <string name="cloud_account_delete_disclosure_contributed_tasks">Las tareas que añadiste a listas compartidas de otras personas permanecerán en esas listas sin tu cuenta asociada.</string>

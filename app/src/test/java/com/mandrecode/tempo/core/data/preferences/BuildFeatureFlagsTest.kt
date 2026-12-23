@@ -28,8 +28,8 @@ class BuildFeatureFlagsTest {
 
     @Test
     fun `fixed flags report the listed values and treat the rest as off`() {
-        assertThat(FeatureFlags.of(FeatureFlag.DRIVE_BACKUP to true).isEnabled(FeatureFlag.DRIVE_BACKUP)).isTrue()
-        assertThat(FeatureFlags.of().isEnabled(FeatureFlag.DRIVE_BACKUP)).isFalse()
+        assertThat(FeatureFlags.of(FeatureFlag.CLOUD_ACCOUNT to true).isEnabled(FeatureFlag.CLOUD_ACCOUNT)).isTrue()
+        assertThat(FeatureFlags.of().isEnabled(FeatureFlag.CLOUD_ACCOUNT)).isFalse()
     }
 
     @Test
@@ -49,19 +49,19 @@ class BuildFeatureFlagsTest {
 
         assertThat(flags.overridesAllowed).isTrue()
         assertThat(flags.isMenuUnlocked()).isFalse()
-        assertThat(flags.isEnabled(FeatureFlag.DRIVE_BACKUP)).isFalse()
+        assertThat(flags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)).isFalse()
 
         flags.setMenuUnlocked(true)
-        flags.setOverride(FeatureFlag.DRIVE_BACKUP, true)
+        flags.setOverride(FeatureFlag.CLOUD_ACCOUNT, true)
 
         assertThat(flags.isMenuUnlocked()).isTrue()
-        assertThat(flags.override(FeatureFlag.DRIVE_BACKUP)).isTrue()
-        assertThat(flags.isEnabled(FeatureFlag.DRIVE_BACKUP)).isTrue()
+        assertThat(flags.override(FeatureFlag.CLOUD_ACCOUNT)).isTrue()
+        assertThat(flags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)).isTrue()
 
-        flags.setOverride(FeatureFlag.DRIVE_BACKUP, null)
+        flags.setOverride(FeatureFlag.CLOUD_ACCOUNT, null)
 
-        assertThat(flags.override(FeatureFlag.DRIVE_BACKUP)).isNull()
-        assertThat(flags.isEnabled(FeatureFlag.DRIVE_BACKUP)).isFalse()
+        assertThat(flags.override(FeatureFlag.CLOUD_ACCOUNT)).isNull()
+        assertThat(flags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)).isFalse()
     }
 
     @Test
@@ -74,12 +74,10 @@ class BuildFeatureFlagsTest {
                 buildValueProvider = { false },
             )
         flags.setMenuUnlocked(true)
-        flags.setOverride(FeatureFlag.DRIVE_BACKUP, true)
         flags.setOverride(FeatureFlag.CLOUD_ACCOUNT, true)
 
         flags.resetAll()
 
-        assertThat(flags.override(FeatureFlag.DRIVE_BACKUP)).isNull()
         assertThat(flags.override(FeatureFlag.CLOUD_ACCOUNT)).isNull()
         assertThat(flags.isMenuUnlocked()).isTrue()
     }
@@ -89,7 +87,7 @@ class BuildFeatureFlagsTest {
         val store =
             mutableMapOf(
                 BuildFeatureFlags.KEY_MENU_UNLOCKED to true,
-                FeatureFlag.DRIVE_BACKUP.name to true,
+                FeatureFlag.CLOUD_ACCOUNT.name to true,
             )
         val prefs = inMemoryPrefs(store)
         val flags =
@@ -101,14 +99,13 @@ class BuildFeatureFlagsTest {
 
         assertThat(flags.overridesAllowed).isFalse()
         assertThat(flags.isMenuUnlocked()).isFalse()
-        assertThat(flags.isEnabled(FeatureFlag.DRIVE_BACKUP)).isFalse()
+        assertThat(flags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)).isFalse()
 
         flags.setMenuUnlocked(true)
-        flags.setOverride(FeatureFlag.CLOUD_ACCOUNT, true)
+        flags.setOverride(FeatureFlag.CLOUD_ACCOUNT, false)
         flags.resetAll()
 
-        assertThat(store[FeatureFlag.CLOUD_ACCOUNT.name]).isNull()
-        assertThat(store[FeatureFlag.DRIVE_BACKUP.name]).isTrue()
+        assertThat(store[FeatureFlag.CLOUD_ACCOUNT.name]).isTrue()
         assertThat(flags.isMenuUnlocked()).isFalse()
     }
 

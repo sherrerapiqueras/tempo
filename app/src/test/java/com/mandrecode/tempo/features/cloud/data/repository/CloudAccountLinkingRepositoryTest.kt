@@ -4,7 +4,6 @@ import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.core.domain.model.FeatureFlag
 import com.mandrecode.tempo.core.domain.model.FeatureFlags
 import com.mandrecode.tempo.features.backup.domain.repository.BackupRepository
-import com.mandrecode.tempo.features.backup.domain.usecase.FakeCloudSecretTransferStore
 import com.mandrecode.tempo.features.backup.domain.usecase.HasLocalDataUseCase
 import com.mandrecode.tempo.features.cloud.data.remote.CloudAccountApiClient
 import com.mandrecode.tempo.features.cloud.domain.model.CloudCredential
@@ -33,7 +32,7 @@ import kotlin.time.Instant
 
 class CloudAccountLinkingRepositoryTest {
     private val jsonHeaders = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
-    private val enabledFlags = FeatureFlags.of(FeatureFlag.CLOUD_ACCOUNT to true, FeatureFlag.DRIVE_BACKUP to true)
+    private val enabledFlags = FeatureFlags.of(FeatureFlag.CLOUD_ACCOUNT to true)
     private val initialCredential =
         CloudCredential(
             accountId = "acc-1",

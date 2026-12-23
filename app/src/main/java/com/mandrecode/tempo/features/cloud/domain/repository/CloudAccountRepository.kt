@@ -72,8 +72,8 @@ interface CloudAccountRepository {
      * Permanently deletes the current cloud account (`DELETE /v1/account`, #293).
      *
      * On success (or revoked refresh session), clears Keystore and Block Store cloud credentials
-     * while leaving local Room data and Drive backup passphrase untouched. Transient errors
-     * preserve local credentials so the user can retry.
+     * while leaving local Room data untouched. Transient errors preserve local credentials so the
+     * user can retry.
      */
     suspend fun deleteAccount(): CloudResult<Unit>
 

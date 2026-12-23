@@ -107,7 +107,6 @@ class CloudAccountRepositoryImpl internal constructor(
             credentialStore = credentialStore,
             secretTransferStore = secretTransferStore,
             hasLocalData = hasLocalData,
-            featureFlags = featureFlags,
             refreshMutex = refreshMutex,
             credentialGeneration = credentialGeneration,
             pendingDeleteFlag = pendingDeleteFlag,

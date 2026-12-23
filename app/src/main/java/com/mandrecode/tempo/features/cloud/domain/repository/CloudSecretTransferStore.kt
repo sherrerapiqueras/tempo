@@ -30,23 +30,7 @@ interface CloudSecretTransferStore {
      */
     suspend fun deleteCloudCredential(): Boolean
 
-    /**
-     * Opt-in mirror of the Drive backup passphrase under [DRIVE_BACKUP_PASSPHRASE_KEY].
-     * Callers MUST zero [passphrase] or rely on the implementation not retaining it.
-     */
-    suspend fun saveDriveBackupPassphrase(passphrase: CharArray): TransferProtectionStatus
-
-    /**
-     * Reads the opt-in transferred Drive backup passphrase, or `null` if absent/unreadable/unavailable.
-     * Callers MUST zero the returned array once done.
-     */
-    suspend fun readDriveBackupPassphrase(): CharArray?
-
-    /** Deletes [DRIVE_BACKUP_PASSPHRASE_KEY] from Block Store. */
-    suspend fun deleteDriveBackupPassphrase()
-
     companion object {
         const val CLOUD_ACCOUNT_CREDENTIAL_KEY = "tempo_cloud_account_credential_v1"
-        const val DRIVE_BACKUP_PASSPHRASE_KEY = "tempo_drive_backup_passphrase_v1"
     }
 }

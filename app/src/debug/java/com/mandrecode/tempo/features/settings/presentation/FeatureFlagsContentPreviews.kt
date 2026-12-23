@@ -13,12 +13,6 @@ private val defaultFlagsState =
         featureFlags =
             persistentListOf(
                 SettingsContract.FeatureFlagItemUiState(
-                    flag = FeatureFlag.DRIVE_BACKUP,
-                    buildValue = true,
-                    overrideValue = null,
-                    effectiveValue = true,
-                ),
-                SettingsContract.FeatureFlagItemUiState(
                     flag = FeatureFlag.CLOUD_ACCOUNT,
                     buildValue = true,
                     overrideValue = null,
@@ -32,12 +26,6 @@ private val overriddenFlagsState =
         isFeatureFlagsMenuVisible = true,
         featureFlags =
             persistentListOf(
-                SettingsContract.FeatureFlagItemUiState(
-                    flag = FeatureFlag.DRIVE_BACKUP,
-                    buildValue = true,
-                    overrideValue = false,
-                    effectiveValue = false,
-                ),
                 SettingsContract.FeatureFlagItemUiState(
                     flag = FeatureFlag.CLOUD_ACCOUNT,
                     buildValue = false,

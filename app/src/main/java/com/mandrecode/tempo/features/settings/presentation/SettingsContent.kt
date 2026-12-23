@@ -51,7 +51,6 @@ fun SettingsContent(
     onEvent: (SettingsContract.UiEvent) -> Unit,
     onOnboardingClick: () -> Unit,
     modifier: Modifier = Modifier,
-    onOpenDriveBackup: () -> Unit = {},
     onOpenCloudAccount: () -> Unit = {},
     onOpenFeatureFlags: () -> Unit = {},
 ) {
@@ -76,7 +75,6 @@ fun SettingsContent(
         BackupSection(
             uiState = uiState,
             onEvent = onEvent,
-            onOpenDriveBackup = onOpenDriveBackup,
             onOpenCloudAccount = onOpenCloudAccount,
         )
         NotificationsSection()

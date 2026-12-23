@@ -23,7 +23,7 @@ import kotlin.time.Instant
 /** Concurrency and cross-account isolation tests for token refresh (#290). */
 class CloudAccountRepositoryRefreshSecurityTest {
     private val jsonHeaders = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
-    private val enabledFlags = FeatureFlags.of(FeatureFlag.CLOUD_ACCOUNT to true, FeatureFlag.DRIVE_BACKUP to true)
+    private val enabledFlags = FeatureFlags.of(FeatureFlag.CLOUD_ACCOUNT to true)
     private val sampleExpiry = Instant.parse("2026-12-22T21:00:00Z")
 
     private val initialCredential =

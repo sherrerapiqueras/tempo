@@ -1,11 +1,9 @@
 package com.mandrecode.tempo.features.settings.presentation
 
-import android.app.PendingIntent
 import android.widget.Toast
 import androidx.activity.ExperimentalActivityApi
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -52,7 +50,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mandrecode.tempo.R
-import com.mandrecode.tempo.core.ui.components.rememberNotificationPermissionRequest
 import com.mandrecode.tempo.core.ui.glass.ambientBackground
 import com.mandrecode.tempo.core.ui.navigation.adaptiveScreenContentLayout
 import com.mandrecode.tempo.core.ui.navigation.floatingRailContentClearance
@@ -60,7 +57,6 @@ import com.mandrecode.tempo.core.ui.navigation.isFloatingNavigationRailLayout
 import com.mandrecode.tempo.core.ui.theme.TempoMotionTokens
 import com.mandrecode.tempo.core.ui.theme.settingsTopBarTitleCollapsed
 import com.mandrecode.tempo.core.ui.theme.settingsTopBarTitleExpanded
-import com.mandrecode.tempo.features.backup.presentation.DriveRestoreEvent
 import com.mandrecode.tempo.features.cloud.presentation.CloudAccountScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -73,8 +69,6 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     showBackButton: Boolean = true,
     showTitle: Boolean = true,
-    openDriveBackupPage: Boolean = false,
-    onDriveBackupPageOpen: () -> Unit = {},
     viewModel: SettingsViewModel = viewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -97,9 +91,6 @@ fun SettingsScreen(
             uri?.let { viewModel.onEvent(SettingsContract.UiEvent.ImportFilePicked(it)) }
         }
 
-    val driveConsent = rememberDriveConsentLaunchers(viewModel::onEvent)
-    val requestNotificationPermission = rememberNotificationPermissionRequest()
-
     LaunchedEffect(viewModel) {
         var activeToast: Toast? = null
         val showReplacingToast: (String) -> Unit = { message ->
@@ -110,8 +101,6 @@ fun SettingsScreen(
             handleSettingsEffect(
                 effect = effect,
                 context = context,
-                driveConsent = driveConsent,
-                requestNotificationPermission = requestNotificationPermission,
                 launchExport = exportLauncher::launch,
                 launchImport = { importLauncher.launch(arrayOf("application/json")) },
                 showReplacingToast = showReplacingToast,
@@ -127,18 +116,15 @@ fun SettingsScreen(
         modifier = modifier,
         showBackButton = showBackButton,
         showTitle = showTitle,
-        openDriveBackupPage = openDriveBackupPage,
-        onDriveBackupPageOpen = onDriveBackupPageOpen,
     )
 }
 
 /** The pages Settings shows inside its own overlay. */
-internal enum class SettingsPage { MAIN, DRIVE_BACKUP, CLOUD_ACCOUNT, FEATURE_FLAGS }
+internal enum class SettingsPage { MAIN, CLOUD_ACCOUNT, FEATURE_FLAGS }
 
 /**
  * Settings and its inner pages. An inner page slides in over the main one inside the Settings
- * overlay rather than as a route of its own: it shares the main page's ViewModel, so a flow
- * started from either (turning Drive backup on, say) shows its dialogs the same way.
+ * overlay rather than as a route of its own.
  */
 @Composable
 internal fun SettingsScaffold(
@@ -149,19 +135,8 @@ internal fun SettingsScaffold(
     modifier: Modifier = Modifier,
     showBackButton: Boolean = true,
     showTitle: Boolean = true,
-    openDriveBackupPage: Boolean = false,
-    onDriveBackupPageOpen: () -> Unit = {},
 ) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.MAIN) }
-    // A one-off request (a Drive backup failure notification): open the page holding the fix, then
-    // hand the request back so a later visit to Settings starts on the main page as usual.
-    val currentOnDriveBackupPageOpen by rememberUpdatedState(onDriveBackupPageOpen)
-    LaunchedEffect(openDriveBackupPage) {
-        if (openDriveBackupPage) {
-            if (uiState.isDriveBackupAvailable) page = SettingsPage.DRIVE_BACKUP
-            currentOnDriveBackupPageOpen()
-        }
-    }
     // Keeps each page's saved state (its scroll position above all) while another page is shown,
     // so coming back from an inner page lands where the user left the main one.
     val pageStates = rememberSaveableStateHolder()
@@ -209,7 +184,6 @@ internal fun SettingsScaffold(
         onPageChange = { page = it },
         modifier = modifier,
     )
-    DriveBackupDialogHost(uiState = uiState, onEvent = onEvent)
 }
 
 @Suppress("LongParameterList")
@@ -333,30 +307,12 @@ private fun SettingsPageContent(
                     uiState = uiState,
                     onEvent = onEvent,
                     onOnboardingClick = onOnboardingClick,
-                    onOpenDriveBackup = { onPageChange(SettingsPage.DRIVE_BACKUP) },
                     onOpenCloudAccount = {
                         if (uiState.isCloudAccountAvailable) onPageChange(SettingsPage.CLOUD_ACCOUNT)
                     },
                     onOpenFeatureFlags = {
                         if (uiState.isFeatureFlagsMenuVisible) onPageChange(SettingsPage.FEATURE_FLAGS)
                     },
-                    modifier = Modifier.padding(padding),
-                )
-            }
-        }
-
-        SettingsPage.DRIVE_BACKUP -> {
-            SettingsPageScaffold(
-                title = stringResource(R.string.drive_backup_title),
-                // An inner page always needs a way back, whatever the main page shows.
-                showBackButton = true,
-                showTitle = true,
-                onBackClick = { onPageChange(SettingsPage.MAIN) },
-                modifier = modifier,
-            ) { padding ->
-                DriveBackupScreenContent(
-                    uiState = uiState,
-                    onEvent = onEvent,
                     modifier = Modifier.padding(padding),
                 )
             }
@@ -396,11 +352,6 @@ private fun CloudAccountSettingsPage(
             modifier = modifier,
         ) { padding ->
             CloudAccountScreen(
-                onOpenDriveBackup = {
-                    if (uiState.isDriveBackupAvailable) {
-                        onPageChange(SettingsPage.DRIVE_BACKUP)
-                    }
-                },
                 modifier = Modifier.padding(padding),
             )
         }
@@ -551,28 +502,6 @@ private fun SettingsTopBar(
             scrollBehavior = scrollBehavior,
         )
     }
-}
-
-/** Shows Google's Drive consent (#306, #307) and reports its result to the flow that asked. */
-internal class DriveConsentLaunchers(
-    val forBackup: (PendingIntent) -> Unit,
-    val forRestore: (PendingIntent) -> Unit,
-)
-
-@Composable
-private fun rememberDriveConsentLaunchers(onEvent: (SettingsContract.UiEvent) -> Unit): DriveConsentLaunchers {
-    val backup =
-        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-            onEvent(SettingsContract.UiEvent.DriveBackup.ConsentFinished(result.data))
-        }
-    val restore =
-        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-            onEvent(SettingsContract.UiEvent.DriveBackup.Restore(DriveRestoreEvent.ConsentFinished(result.data)))
-        }
-    return DriveConsentLaunchers(
-        forBackup = { backup.launch(IntentSenderRequest.Builder(it).build()) },
-        forRestore = { restore.launch(IntentSenderRequest.Builder(it).build()) },
-    )
 }
 
 /** The page being covered moves a third as far as the one sliding in, like a pushed screen. */

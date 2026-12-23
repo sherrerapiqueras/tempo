@@ -42,9 +42,6 @@ kover {
                     "com.mandrecode.tempo.features.settings.presentation.FocusSection*",
                     "com.mandrecode.tempo.features.settings.presentation.VacationModeSection*",
                     "com.mandrecode.tempo.features.settings.presentation.BackupSection*",
-                    "com.mandrecode.tempo.features.settings.presentation.DriveBackupScreen*",
-                    "com.mandrecode.tempo.features.settings.presentation.DriveBackupDialogs*",
-                    "com.mandrecode.tempo.features.backup.presentation.DriveRestoreDialogs*",
                     "com.mandrecode.tempo.features.settings.presentation.ImportModeDialog*",
                     "com.mandrecode.tempo.features.*.presentation.*ExternalActions*",
                     "com.mandrecode.tempo.features.focus.presentation.FocusEditors*",
@@ -105,17 +102,6 @@ kover {
                     // Notification builder: NotificationManager/PendingIntent only, was previously
                     // inlined in the (excluded) TaskReminderReceiver.
                     "com.mandrecode.tempo.infrastructure.notifications.TaskReminderNotifier*",
-                    // Google Drive backup (#306): Keystore, SharedPreferences, HttpURLConnection, Play
-                    // services AuthorizationClient, WorkManager and NotificationManager glue. The rules
-                    // (what runs, retention, failure causes, retry) live in the backup use cases and
-                    // DriveRestCloudStore, which are unit-tested against fakes.
-                    "com.mandrecode.tempo.infrastructure.backup.drive.KeystoreBackupPassphraseStore*",
-                    "com.mandrecode.tempo.infrastructure.backup.drive.SharedPrefsDriveBackupPreferences*",
-                    "com.mandrecode.tempo.infrastructure.backup.drive.UrlConnectionTransport*",
-                    "com.mandrecode.tempo.infrastructure.backup.drive.GoogleDriveAuthorization*",
-                    "com.mandrecode.tempo.infrastructure.backup.drive.DriveBackupNotifier*",
-                    "com.mandrecode.tempo.infrastructure.backup.drive.DriveBackupSchedulerImpl*",
-                    "com.mandrecode.tempo.infrastructure.backup.drive.DriveBackupWorker*",
                     // Cloud account (#290, #291, #292): AndroidKeyStore KeyGenParameterSpec, Play Services
                     // Block Store, and Credential Manager IPC glue only; store rotation, E2EE gating,
                     // serialization, linking/merge, and fail-closed rules are unit-tested.
@@ -188,7 +174,7 @@ val appVersionCode: Int = calculatedVersionCode.toInt()
 
 // Feature flags: every FeatureFlag (core/domain/model/FeatureFlag.kt) with its value in debug and
 // release builds. Override one for a single build with -Ptempo.flag.<NAME>=true|false, e.g.
-// `./gradlew assembleRelease -Ptempo.flag.DRIVE_BACKUP=true`. When a flag is on in release for
+// `./gradlew assembleRelease -Ptempo.flag.CLOUD_ACCOUNT=true`. When a flag is on in release for
 // good, delete it here, in FeatureFlag and its "off" code (AGENTS.md, "Feature flags").
 data class FeatureFlagValues(
     val debug: Boolean,
@@ -197,8 +183,6 @@ data class FeatureFlagValues(
 
 val featureFlags =
     mapOf(
-        // Hidden in release until the OAuth consent screen is in production (#565).
-        "DRIVE_BACKUP" to FeatureFlagValues(debug = true, release = false),
         // Hidden in release until milestone #274 cloud collaboration ships.
         "CLOUD_ACCOUNT" to FeatureFlagValues(debug = true, release = false),
     )
@@ -417,7 +401,6 @@ dependencies {
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services.auth)
     implementation(libs.googleid)
-    implementation(libs.play.services.auth)
     implementation(libs.play.services.auth.blockstore)
     implementation(libs.kotlinx.datetime)
     implementation(libs.kotlinx.serialization.json)

@@ -1,5 +1,10 @@
 # Drive Backup — Key Model
 
+> **RETIRED (#637):** Scheduled Google Drive backup and restore were retired in favor of OS-delegated
+> backup/transfer and manual encrypted `.tempo` export/import (see [`../ROADMAP.md`](../ROADMAP.md)).
+> This document is kept for historical context only; the code and `tempo_drive_backup_passphrase_v1`
+> Block Store entry described below have been removed.
+
 How scheduled Google Drive backups (#306) are encrypted, and how they're decrypted on a phone that
 has never seen the key. Decided in #305.
 

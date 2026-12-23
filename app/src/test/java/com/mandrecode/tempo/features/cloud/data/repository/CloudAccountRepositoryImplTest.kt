@@ -4,7 +4,6 @@ import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.core.domain.model.FeatureFlag
 import com.mandrecode.tempo.core.domain.model.FeatureFlags
 import com.mandrecode.tempo.features.backup.domain.repository.BackupRepository
-import com.mandrecode.tempo.features.backup.domain.usecase.FakeCloudSecretTransferStore
 import com.mandrecode.tempo.features.backup.domain.usecase.HasLocalDataUseCase
 import com.mandrecode.tempo.features.cloud.data.remote.CloudAccountApiClient
 import com.mandrecode.tempo.features.cloud.domain.model.CloudCredential
@@ -29,8 +28,7 @@ import kotlin.time.Instant
 
 class CloudAccountRepositoryImplTest {
     private val jsonHeaders = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
-    private val enabledFlags = FeatureFlags.of(FeatureFlag.CLOUD_ACCOUNT to true, FeatureFlag.DRIVE_BACKUP to true)
-    private val cloudOnlyFlags = FeatureFlags.of(FeatureFlag.CLOUD_ACCOUNT to true, FeatureFlag.DRIVE_BACKUP to false)
+    private val enabledFlags = FeatureFlags.of(FeatureFlag.CLOUD_ACCOUNT to true)
     private val disabledFlags = FeatureFlags.of(FeatureFlag.CLOUD_ACCOUNT to false)
     private val sampleExpiry = Instant.parse("2026-12-22T21:00:00Z")
     private val newerExpiry = Instant.parse("2026-12-22T22:00:00Z")
@@ -385,30 +383,11 @@ class CloudAccountRepositoryImplTest {
             assertThat(state).isEqualTo(
                 CloudRestoreState.RestoredWithoutLocalData(
                     account = initialCredential.toAccount(),
-                    driveBackupAvailable = true,
                 ),
             )
             assertThat(store.stored).isEqualTo(initialCredential)
             assertThat(repository.currentAccount.value).isEqualTo(initialCredential.toAccount())
             assertThat(requestCount).isEqualTo(0)
-        }
-
-    @Test
-    fun givenBlockStoreCredentialAndEmptyDbWithDriveOff_whenCheckingRestore_thenSetsDriveBackupAvailableFalse() =
-        runTest {
-            val engine = MockEngine { respond("", HttpStatusCode.OK) }
-            val store = FakeCredentialStore(stored = null)
-            val transferStore = FakeCloudSecretTransferStore(storedCredential = initialCredential)
-            val repository = createRepository(engine, store, transferStore, backupRepo(hasData = false), cloudOnlyFlags)
-
-            val state = repository.checkSecretRestore()
-
-            assertThat(state).isEqualTo(
-                CloudRestoreState.RestoredWithoutLocalData(
-                    account = initialCredential.toAccount(),
-                    driveBackupAvailable = false,
-                ),
-            )
         }
 
     @Test
