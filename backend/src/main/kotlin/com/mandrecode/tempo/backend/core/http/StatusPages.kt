@@ -15,6 +15,7 @@ import io.ktor.server.request.httpMethod
 import io.ktor.server.request.path
 import io.ktor.server.response.header
 import io.ktor.server.response.respondText
+import io.ktor.util.AttributeKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
@@ -28,6 +29,12 @@ private const val GENERIC_INTERNAL_ERROR_DETAIL = "An unexpected internal error 
 private const val GENERIC_BAD_REQUEST_DETAIL = "The request payload or parameters are malformed."
 private const val GENERIC_NOT_FOUND_DETAIL = "The requested resource was not found."
 private const val MAX_CAUSE_CHAIN_DEPTH = 10
+
+/**
+ * Marks a call whose response body has already been rendered explicitly (for example HTML error
+ * pages on `/account/delete`) so [StatusPages] does not overwrite it with JSON [ProblemDetails].
+ */
+val SkipProblemStatusPagesKey: AttributeKey<Boolean> = AttributeKey("SkipProblemStatusPages")
 
 fun Application.installErrorHandling(json: Json) {
     install(StatusPages) {
@@ -96,33 +103,41 @@ private fun StatusPagesConfig.registerExceptionHandlers(json: Json) {
 
 private fun StatusPagesConfig.registerStatusHandlers(json: Json) {
     status(HttpStatusCode.Unauthorized) { call, status ->
-        call.respondProblem(
-            json = json,
-            status = status,
-            errorCode = ErrorCode.UNAUTHORIZED,
-            detail = "Authentication is required.",
-        )
+        if (!call.shouldSkipProblemPages()) {
+            call.respondProblem(
+                json = json,
+                status = status,
+                errorCode = ErrorCode.UNAUTHORIZED,
+                detail = "Authentication is required.",
+            )
+        }
     }
 
     status(HttpStatusCode.NotFound) { call, status ->
-        call.respondProblem(
-            json = json,
-            status = status,
-            errorCode = ErrorCode.NOT_FOUND,
-            detail = GENERIC_NOT_FOUND_DETAIL,
-        )
+        if (!call.shouldSkipProblemPages()) {
+            call.respondProblem(
+                json = json,
+                status = status,
+                errorCode = ErrorCode.NOT_FOUND,
+                detail = GENERIC_NOT_FOUND_DETAIL,
+            )
+        }
     }
 
     status(HttpStatusCode.MethodNotAllowed) { call, status ->
-        call.respondProblem(
-            json = json,
-            status = status,
-            errorCode = ErrorCode.INVALID_REQUEST,
-            title = status.description,
-            detail = "HTTP method ${call.request.httpMethod.value} is not allowed for this endpoint.",
-        )
+        if (!call.shouldSkipProblemPages()) {
+            call.respondProblem(
+                json = json,
+                status = status,
+                errorCode = ErrorCode.INVALID_REQUEST,
+                title = status.description,
+                detail = "HTTP method ${call.request.httpMethod.value} is not allowed for this endpoint.",
+            )
+        }
     }
 }
+
+private fun ApplicationCall.shouldSkipProblemPages(): Boolean = attributes.getOrNull(SkipProblemStatusPagesKey) == true
 
 private fun logUnhandledException(
     call: ApplicationCall,

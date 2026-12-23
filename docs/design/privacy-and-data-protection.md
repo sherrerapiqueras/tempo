@@ -100,21 +100,23 @@ Only data permitted by [`sync-boundary.md`](sync-boundary.md) may be stored by t
 
 ### Data export (Subject Access / Portability, #293)
 
-- An authenticated, rate-limited export endpoint returns everything the server holds for the
-  calling account: account metadata (created timestamp, linked provider status, registered devices
-  without secrets), list memberships, and the contents of every shared list the account belongs to
-  in a documented JSON format compatible with [`BACKUP_FORMAT.md`](../BACKUP_FORMAT.md).
+- `GET /v1/account/export` (authenticated, rate-limited per account, active caller device verified)
+  returns everything the server holds for the calling account as JSON:
+  `{ exportVersion, exportedAt, account: { accountId, createdAt, linkedProviders }, devices: [{ id, createdAt, lastSeenAt }], backup: { schemaVersion: 2, appVersion, exportedAt, categories, taskSections, tasks, habits, habitChains, habitChainMembers, settings, focusSessions } }`
+  (compatible with [`BACKUP_FORMAT.md`](../BACKUP_FORMAT.md); contains zero token hashes, tokens, or PII).
 
 ### Google Play Account Deletion Policy requirement
 
 Because 2.0 allows creating an account inside the app (even an anonymous one, and especially once
 Google/Apple linking exists in #292), Google Play requires:
-1. An **in-app account deletion path** (Settings → Cloud / Account → Delete account), **and**
-2. A **public web URL** where a user who uninstalled the app can request account deletion without
-   reinstalling (e.g., a lightweight hosted deletion page or documented verified deletion request
-   flow linked in Play Console).
+1. An **in-app account deletion path** (`DELETE /v1/account`, exposed at Settings → Cloud account → Delete cloud account), **and**
+2. A **public web URL** served at `GET /account/delete` (and `POST /account/delete`) where a user
+   who uninstalled the app can delete a Google-linked account directly in the browser after CSRF +
+   server-side Google ID token verification. Unlinked anonymous accounts auto-purge after 12 months
+   of inactivity (documented directly on `/account/delete`).
 
-Track the web deletion URL alongside #293 before submitting the first cloud-enabled release.
+Register the deployed public `https://<backend-host>/account/delete` URL in Google Play Console and
+`privacy-policy-v2-draft.md` before submitting the first cloud-enabled release.
 
 ---
 

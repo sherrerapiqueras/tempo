@@ -6,7 +6,7 @@ Shared Lists sync. Before swapping this into `docs/PRIVACY_POLICY.md` in the clo
 PR:
 1. Update "Last Updated" to the release date.
 2. Confirm the exact EU hosting region chosen in #280 and backup retention tail (<= 30 days).
-3. Replace `[ACCOUNT_DELETION_URL]` with the live web account-deletion URL from #293.
+3. Replace `[ACCOUNT_DELETION_URL]` with the deployed public `https://<backend-host>/account/delete` URL (#293).
 4. Confirm Section 3 matches the locked #292 decision (opaque `(provider, provider_subject)` only; zero email or PII stored on Tempo's servers).
 -->
 
@@ -107,10 +107,13 @@ cloud account and never contacts Tempo's servers.
   * Rolling encrypted server database backups are retained for up to **30 days** for disaster
     recovery.
 * **Exporting your data:** You can export everything Tempo's servers store for your account at any
-  time from Settings → Account / Cloud.
+  time from Settings → Cloud account → Export cloud data (`GET /v1/account/export`). The JSON export
+  contains your account metadata, registered device timestamps (never tokens or hashes), and any
+  shared-list data in a `BACKUP_FORMAT.md`-compatible envelope.
 * **Deleting your account:** You can delete your cloud account at any time in the App (Settings →
-  Account / Cloud → Delete account) or online at `[ACCOUNT_DELETION_URL]`. When you delete your
-  account:
+  Cloud account → Delete cloud account) or online at `[ACCOUNT_DELETION_URL]` (`/account/delete`).
+  Unlinked anonymous accounts with zero shared lists and no sync activity for 12 months are
+  automatically purged. When you delete your account:
   * Your local data on your device is **untouched**, and the App returns to local-only mode.
   * Your cloud account, linked Google/Apple identity, device registrations, and authentication
     tokens are **permanently deleted immediately** from live systems.

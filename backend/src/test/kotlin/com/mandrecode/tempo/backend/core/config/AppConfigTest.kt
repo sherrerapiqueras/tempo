@@ -34,6 +34,7 @@ class AppConfigTest {
         assertThat(config.authTokenPepper).isEqualTo(SecretValue(AppConfig.LOCAL_DEFAULT_AUTH_TOKEN_PEPPER))
         assertThat(config.authJwtIssuer).isEqualTo(AppConfig.DEFAULT_AUTH_JWT_ISSUER)
         assertThat(config.googleOauthClientIds).isEmpty()
+        assertThat(config.googleWebClientId).isEmpty()
         assertThat(config.trustedProxyHops).isEqualTo(AppConfig.DEFAULT_TRUSTED_PROXY_HOPS)
     }
 
@@ -189,6 +190,7 @@ class AppConfigTest {
         assertThat(config.authJwtPreviousSecret).isNull()
         assertThat(config.authJwtIssuer).isEqualTo(AppConfig.DEFAULT_AUTH_JWT_ISSUER)
         assertThat(config.googleOauthClientIds).isEmpty()
+        assertThat(config.googleWebClientId).isEmpty()
     }
 
     @Test
@@ -358,6 +360,30 @@ class AppConfigTest {
                 ),
             )
         assertThat(blank.googleOauthClientIds).isEmpty()
+    }
+
+    @Test
+    fun `fromEnv parses optional GOOGLE_WEB_CLIENT_ID with trimming and safe summary flag`() {
+        val configured =
+            AppConfig.fromEnv(
+                mapOf(
+                    AppConfig.ENV_TEMPO_ENV to "local",
+                    AppConfig.ENV_GOOGLE_WEB_CLIENT_ID to "  web-client.apps.googleusercontent.com  ",
+                ),
+            )
+        assertThat(configured.googleWebClientId).isEqualTo("web-client.apps.googleusercontent.com")
+        assertThat(configured.toSafeSummary()).contains("googleWebClientIdConfigured=true")
+        assertThat(configured.toSafeSummary()).doesNotContain("web-client.apps.googleusercontent.com")
+
+        val blank =
+            AppConfig.fromEnv(
+                mapOf(
+                    AppConfig.ENV_TEMPO_ENV to "local",
+                    AppConfig.ENV_GOOGLE_WEB_CLIENT_ID to "   ",
+                ),
+            )
+        assertThat(blank.googleWebClientId).isEmpty()
+        assertThat(blank.toSafeSummary()).contains("googleWebClientIdConfigured=false")
     }
 
     @Test

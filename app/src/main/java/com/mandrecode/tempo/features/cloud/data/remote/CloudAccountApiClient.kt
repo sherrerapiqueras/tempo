@@ -201,6 +201,32 @@ class CloudAccountApiClient internal constructor(
             }
         }
 
+    suspend fun exportAccountData(accessToken: String): CloudResult<String> =
+        executeRequest {
+            val response =
+                httpClient.get("$normalizedBaseUrl$ACCOUNT_EXPORT_PATH") {
+                    header(HttpHeaders.Authorization, "$BEARER_PREFIX$accessToken")
+                }
+            if (response.status.isSuccess()) {
+                parseExportBody(response)
+            } else {
+                CloudResult.Failure(mapError(response, json))
+            }
+        }
+
+    suspend fun deleteAccount(accessToken: String): CloudResult<Unit> =
+        executeRequest {
+            val response =
+                httpClient.delete("$normalizedBaseUrl$ACCOUNT_PATH") {
+                    header(HttpHeaders.Authorization, "$BEARER_PREFIX$accessToken")
+                }
+            if (response.status.isSuccess()) {
+                CloudResult.Success(Unit)
+            } else {
+                CloudResult.Failure(mapError(response, json))
+            }
+        }
+
     private suspend fun <T> executeRequest(block: suspend () -> CloudResult<T>): CloudResult<T> {
         if (normalizedBaseUrl.isEmpty()) {
             return CloudResult.Failure(CloudError.Disabled)
@@ -227,11 +253,13 @@ class CloudAccountApiClient internal constructor(
     companion object {
         const val ACCOUNTS_PATH = "/v1/accounts"
         const val ACCOUNT_PATH = "/v1/account"
+        const val ACCOUNT_EXPORT_PATH = "/v1/account/export"
         const val ACCOUNT_LINK_PATH = "/v1/account/link"
         const val SIGN_IN_PATH = "/v1/auth/sign-in"
         const val REFRESH_PATH = "/v1/auth/refresh"
         const val DEVICES_PATH = "/v1/account/devices"
         internal const val MAX_PROBLEM_BODY_BYTES = 64 * 1024
+        internal const val MAX_EXPORT_BODY_BYTES = 16 * 1024 * 1024
         private const val HTTPS_PREFIX = "https://"
         private const val BEARER_PREFIX = "Bearer "
         private const val EMPTY_JSON_OBJECT = "{}"
@@ -335,6 +363,20 @@ private fun mapProblemDetails(
                 code = problem?.code,
             )
         }
+    }
+}
+
+private suspend fun parseExportBody(response: HttpResponse): CloudResult<String> {
+    val contentType = response.contentType()
+    if (contentType == null || !contentType.match(ContentType.Application.Json)) {
+        response.bodyAsChannel().cancel(null)
+        return CloudResult.Failure(CloudError.ServerError(statusCode = MALFORMED_RESPONSE_STATUS))
+    }
+    val body = readTextCapped(response.bodyAsChannel(), CloudAccountApiClient.MAX_EXPORT_BODY_BYTES)
+    return if (body.isNullOrBlank()) {
+        CloudResult.Failure(CloudError.ServerError(statusCode = MALFORMED_RESPONSE_STATUS))
+    } else {
+        CloudResult.Success(body)
     }
 }
 

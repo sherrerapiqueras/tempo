@@ -916,4 +916,20 @@
     <string name="cloud_account_error_sign_in_no_credential">No hay ninguna cuenta de Google disponible en este dispositivo.</string>
     <string name="cloud_account_error_sign_in_not_configured">El inicio de sesión con Google no está configurado en esta versión.</string>
     <string name="cloud_account_error_sign_in_failed">No se pudo verificar tu inicio de sesión con Google. Inténtalo de nuevo.</string>
+    <string name="cloud_account_data_section_title">Datos en la nube</string>
+    <string name="cloud_account_export_title">Exportar datos en la nube</string>
+    <string name="cloud_account_export_description">Guarda una copia JSON de todo lo almacenado para tu cuenta en la nube</string>
+    <string name="cloud_account_export_success">Datos en la nube exportados</string>
+    <string name="cloud_account_error_export_write">No se pudo guardar el archivo exportado. Prueba con otra ubicación.</string>
+    <string name="cloud_account_delete_title">Eliminar cuenta en la nube</string>
+    <string name="cloud_account_delete_description">Elimina permanentemente tu cuenta en la nube de los servidores de Tempo</string>
+    <string name="cloud_account_delete_dialog_title">¿Eliminar cuenta en la nube?</string>
+    <string name="cloud_account_delete_dialog_intro">Esto elimina permanentemente tu cuenta en la nube de los servidores de Tempo:</string>
+    <string name="cloud_account_delete_disclosure_local">Los datos locales de este dispositivo no se modifican, incluidas tus categorías, tareas y frase de acceso de copia en Drive.</string>
+    <string name="cloud_account_delete_disclosure_sole_lists">Las listas compartidas a las que solo perteneces tú se eliminarán permanentemente de los servidores de Tempo.</string>
+    <string name="cloud_account_delete_disclosure_shared_lists">Las listas compartidas con otros miembros seguirán activas y la propiedad se transferirá a otro miembro.</string>
+    <string name="cloud_account_delete_disclosure_contributed_tasks">Las tareas que añadiste a listas compartidas de otras personas permanecerán en esas listas sin tu cuenta asociada.</string>
+    <string name="cloud_account_delete_confirm">Eliminar cuenta</string>
+    <string name="cloud_account_delete_success">Cuenta en la nube eliminada. Tus datos locales no se han modificado.</string>
+    <string name="cloud_account_deleting">Eliminando cuenta en la nube…</string>
 </resources>

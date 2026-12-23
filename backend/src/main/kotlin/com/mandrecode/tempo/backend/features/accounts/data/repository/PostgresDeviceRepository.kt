@@ -65,12 +65,17 @@ class PostgresDeviceRepository(
 
     override suspend fun listForAccount(accountId: UUID): List<Device> =
         databaseClient.inAccountTransaction(accountId) {
-            DevicesTable
-                .selectAll()
-                .where { DevicesTable.accountId eq accountId }
-                .orderBy(DevicesTable.createdAt to SortOrder.ASC, DevicesTable.id to SortOrder.ASC)
-                .map { it.toDevice() }
+            selectDevicesForAccount(accountId)
         }
+
+    override fun listForAccount(scope: AccountTransactionScope): List<Device> = selectDevicesForAccount(scope.accountId)
+
+    private fun selectDevicesForAccount(accountId: UUID): List<Device> =
+        DevicesTable
+            .selectAll()
+            .where { DevicesTable.accountId eq accountId }
+            .orderBy(DevicesTable.createdAt to SortOrder.ASC, DevicesTable.id to SortOrder.ASC)
+            .map { it.toDevice() }
 
     override suspend fun updateRefreshTokenAndLastSeen(
         accountId: UUID,

@@ -4,6 +4,7 @@ import com.mandrecode.tempo.backend.AppDependencies
 import com.mandrecode.tempo.backend.core.observability.CorrelationId
 import com.mandrecode.tempo.backend.features.accounts.auth.DevicePrincipal
 import com.mandrecode.tempo.backend.features.accounts.routes.AUTH_SCHEME_BEARER
+import com.mandrecode.tempo.backend.features.accounts.routes.accountDeletionWebRoutes
 import com.mandrecode.tempo.backend.features.accounts.routes.accountRoutes
 import com.mandrecode.tempo.backend.features.health.routes.healthRoutes
 import io.ktor.serialization.kotlinx.json.json
@@ -91,6 +92,14 @@ fun Application.configureRouting(dependencies: AppDependencies) {
         accountRoutes(
             accountAuthService = dependencies.accountAuthService,
             accountLinkingService = dependencies.accountLinkingService,
+            accountLifecycleService = dependencies.accountLifecycleService,
+            rateLimiters = dependencies.rateLimiters,
+        )
+        accountDeletionWebRoutes(
+            accountLifecycleService = dependencies.accountLifecycleService,
+            googleWebClientId = dependencies.config.googleWebClientId,
+            isLocalEnvironment = dependencies.config.environment.isLocal,
+            authTokenPepper = dependencies.config.authTokenPepper,
             rateLimiters = dependencies.rateLimiters,
         )
     }

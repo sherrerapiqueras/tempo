@@ -1,5 +1,6 @@
 package com.mandrecode.tempo.backend.features.accounts.data.repository
 
+import com.mandrecode.tempo.backend.core.db.AccountTransactionScope
 import com.mandrecode.tempo.backend.core.db.DatabaseClient
 import com.mandrecode.tempo.backend.features.accounts.data.table.AccountsTable
 import com.mandrecode.tempo.backend.features.accounts.data.table.DevicesTable
@@ -89,17 +90,28 @@ class PostgresAccountRepository(
 
     override suspend fun findById(accountId: UUID): Account? =
         databaseClient.inAccountTransaction(accountId) {
-            AccountsTable
-                .selectAll()
-                .where { AccountsTable.id eq accountId }
-                .singleOrNull()
-                ?.toAccount()
+            selectAccount(accountId)
         }
 
-    override suspend fun delete(accountId: UUID): Boolean =
+    override fun findById(scope: AccountTransactionScope): Account? = selectAccount(scope.accountId)
+
+    override suspend fun delete(accountId: UUID): Boolean = deleteWithCleanup(accountId) {}
+
+    override suspend fun deleteWithCleanup(
+        accountId: UUID,
+        cleanup: (AccountTransactionScope) -> Unit,
+    ): Boolean =
         databaseClient.inAccountTransaction(accountId) {
+            cleanup(this)
             AccountsTable.deleteWhere { AccountsTable.id eq accountId } > 0
         }
+
+    private fun selectAccount(accountId: UUID): Account? =
+        AccountsTable
+            .selectAll()
+            .where { AccountsTable.id eq accountId }
+            .singleOrNull()
+            ?.toAccount()
 
     private fun ResultRow.toAccount(): Account =
         Account(

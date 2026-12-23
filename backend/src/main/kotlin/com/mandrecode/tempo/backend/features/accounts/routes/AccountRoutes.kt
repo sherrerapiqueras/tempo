@@ -7,16 +7,20 @@ import com.mandrecode.tempo.backend.core.http.UnauthorizedException
 import com.mandrecode.tempo.backend.core.http.clientIpRateLimitKey
 import com.mandrecode.tempo.backend.core.http.enforceRateLimit
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountAuthService
+import com.mandrecode.tempo.backend.features.accounts.auth.AccountLifecycleService
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountLinkingService
 import com.mandrecode.tempo.backend.features.accounts.auth.DevicePrincipal
+import com.mandrecode.tempo.backend.features.accounts.dto.AccountExportResponse
 import com.mandrecode.tempo.backend.features.accounts.dto.AccountLinkRequest
 import com.mandrecode.tempo.backend.features.accounts.dto.RefreshTokenRequest
 import com.mandrecode.tempo.backend.features.accounts.dto.SignInRequest
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.auth.authenticate
 import io.ktor.server.auth.principal
 import io.ktor.server.request.receive
+import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
@@ -33,6 +37,7 @@ private const val INVALID_DEVICE_ID_DETAIL = "The deviceId path parameter must b
 fun Route.accountRoutes(
     accountAuthService: AccountAuthService?,
     accountLinkingService: AccountLinkingService?,
+    accountLifecycleService: AccountLifecycleService?,
     rateLimiters: AccountRateLimiters,
 ) {
     post("/v1/accounts") {
@@ -70,6 +75,7 @@ fun Route.accountRoutes(
         authenticatedAccountRoutes(
             accountAuthService = accountAuthService,
             accountLinkingService = accountLinkingService,
+            accountLifecycleService = accountLifecycleService,
             rateLimiters = rateLimiters,
         )
     }
@@ -78,6 +84,7 @@ fun Route.accountRoutes(
 private fun Route.authenticatedAccountRoutes(
     accountAuthService: AccountAuthService?,
     accountLinkingService: AccountLinkingService?,
+    accountLifecycleService: AccountLifecycleService?,
     rateLimiters: AccountRateLimiters,
 ) {
     get("/v1/account") {
@@ -86,6 +93,28 @@ private fun Route.authenticatedAccountRoutes(
         val service = requireLinkingService(accountLinkingService)
         val response = service.getAccountSummary(principal)
         call.respond(HttpStatusCode.OK, response)
+    }
+
+    get("/v1/account/export") {
+        val principal = call.requireDevicePrincipal()
+        enforceRateLimit(rateLimiters.accountExport, principal.accountId.toString())
+        val service = requireLifecycleService(accountLifecycleService)
+        val response = service.exportAccount(principal)
+        call.response.header(
+            HttpHeaders.ContentDisposition,
+            "attachment; filename=\"${AccountExportResponse.EXPORT_FILENAME}\"",
+        )
+        call.response.header(HttpHeaders.CacheControl, "no-store")
+        call.response.header("X-Content-Type-Options", "nosniff")
+        call.respond(HttpStatusCode.OK, response)
+    }
+
+    delete("/v1/account") {
+        val principal = call.requireDevicePrincipal()
+        enforceRateLimit(rateLimiters.accountDelete, principal.accountId.toString())
+        val service = requireLifecycleService(accountLifecycleService)
+        service.deleteAccount(principal)
+        call.respond(HttpStatusCode.NoContent)
     }
 
     post("/v1/account/link") {
@@ -127,6 +156,9 @@ private fun requireAuthService(accountAuthService: AccountAuthService?): Account
 
 private fun requireLinkingService(accountLinkingService: AccountLinkingService?): AccountLinkingService =
     accountLinkingService ?: throw ServiceUnavailableException(ACCOUNT_SERVICE_UNAVAILABLE_DETAIL)
+
+private fun requireLifecycleService(accountLifecycleService: AccountLifecycleService?): AccountLifecycleService =
+    accountLifecycleService ?: throw ServiceUnavailableException(ACCOUNT_SERVICE_UNAVAILABLE_DETAIL)
 
 private fun ApplicationCall.requireDevicePrincipal(): DevicePrincipal {
     val principal = principal<DevicePrincipal>()
