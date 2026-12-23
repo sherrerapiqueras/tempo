@@ -6,12 +6,16 @@ import com.mandrecode.tempo.core.domain.model.FeatureFlag
 import com.mandrecode.tempo.core.domain.model.FeatureFlags
 import com.mandrecode.tempo.features.backup.domain.usecase.HasLocalDataUseCase
 import com.mandrecode.tempo.features.cloud.data.remote.CloudAccountApiClient
+import com.mandrecode.tempo.features.cloud.domain.model.AccountLinkResult
 import com.mandrecode.tempo.features.cloud.domain.model.CloudAccount
+import com.mandrecode.tempo.features.cloud.domain.model.CloudAccountSummary
 import com.mandrecode.tempo.features.cloud.domain.model.CloudCredential
 import com.mandrecode.tempo.features.cloud.domain.model.CloudDevice
 import com.mandrecode.tempo.features.cloud.domain.model.CloudError
 import com.mandrecode.tempo.features.cloud.domain.model.CloudRestoreState
 import com.mandrecode.tempo.features.cloud.domain.model.CloudResult
+import com.mandrecode.tempo.features.cloud.domain.model.IdentityProvider
+import com.mandrecode.tempo.features.cloud.domain.model.LinkOutcome
 import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudAccountRepository
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudCredentialStore
@@ -83,7 +87,11 @@ class CloudAccountRepositoryImpl internal constructor(
 
     private val _currentAccount =
         MutableStateFlow(
-            if (isEnabled) credentialStore.read()?.toAccount() else null,
+            if (isEnabled) {
+                credentialStore.read()?.toAccount(localDisplayLabel = credentialStore.readDisplayLabel())
+            } else {
+                null
+            },
         )
     override val currentAccount: StateFlow<CloudAccount?> = _currentAccount.asStateFlow()
 
@@ -133,9 +141,79 @@ class CloudAccountRepositoryImpl internal constructor(
                 } else {
                     when (val result = apiClient.createAccount()) {
                         is CloudResult.Success -> {
-                            sessionExecutor.saveCredentialLocked(result.data, clearPendingDelete = true)
+                            sessionExecutor.saveCredentialLocked(
+                                credential = result.data,
+                                clearPendingDelete = true,
+                                displayLabel = null,
+                                preserveExistingLabel = false,
+                            )
                             _restoreState.value = CloudRestoreState.Active
                             CloudResult.Success(result.data.toAccount())
+                        }
+
+                        is CloudResult.Failure -> {
+                            result
+                        }
+                    }
+                }
+            }
+        }
+
+    override suspend fun getAccountSummary(): CloudResult<CloudAccountSummary> =
+        sessionExecutor.executeAuthenticated { accessToken ->
+            apiClient.getAccountSummary(accessToken)
+        }
+
+    override suspend fun linkGoogleAccount(
+        idToken: String,
+        displayLabel: String?,
+        confirmMerge: Boolean,
+        nonce: String?,
+    ): CloudResult<AccountLinkResult> {
+        val initial = if (isEnabled) refreshMutex.withLock { credentialStore.read() } else null
+        val result =
+            sessionExecutor.executeAuthenticated(knownInitial = initial) { accessToken ->
+                apiClient.linkIdentity(
+                    accessToken = accessToken,
+                    provider = IdentityProvider.GOOGLE,
+                    idToken = idToken,
+                    confirmMerge = confirmMerge,
+                    nonce = nonce,
+                )
+            }
+        return sessionExecutor.handleLinkGoogleResult(initial = initial, result = result, displayLabel = displayLabel)
+    }
+
+    override suspend fun signInWithGoogle(
+        idToken: String,
+        displayLabel: String?,
+        nonce: String?,
+    ): CloudResult<CloudAccount> =
+        if (!isEnabled) {
+            CloudResult.Failure(CloudError.Disabled)
+        } else {
+            val normalizedLabel = displayLabel?.trim()?.takeIf { it.isNotEmpty() }
+            refreshMutex.withLock {
+                if (!isEnabled) {
+                    CloudResult.Failure(CloudError.Disabled)
+                } else {
+                    when (
+                        val result =
+                            apiClient.signIn(
+                                provider = IdentityProvider.GOOGLE,
+                                idToken = idToken,
+                                nonce = nonce,
+                            )
+                    ) {
+                        is CloudResult.Success -> {
+                            sessionExecutor.saveCredentialLocked(
+                                credential = result.data,
+                                clearPendingDelete = true,
+                                displayLabel = normalizedLabel,
+                                preserveExistingLabel = false,
+                            )
+                            _restoreState.value = CloudRestoreState.Active
+                            CloudResult.Success(result.data.toAccount(localDisplayLabel = normalizedLabel))
                         }
 
                         is CloudResult.Failure -> {
@@ -252,6 +330,76 @@ private class CloudSessionExecutor(
         }
     }
 
+    suspend fun handleLinkGoogleResult(
+        initial: CloudCredential?,
+        result: CloudResult<AccountLinkResult>,
+        displayLabel: String?,
+    ): CloudResult<AccountLinkResult> =
+        when (result) {
+            is CloudResult.Success -> {
+                val normalizedLabel = displayLabel?.trim()?.takeIf { it.isNotEmpty() }
+                val applied =
+                    refreshMutex.withLock {
+                        applyLinkOutcomeLocked(initial = initial, data = result.data, normalizedLabel = normalizedLabel)
+                    }
+                if (applied) result else CloudResult.Failure(CloudError.SessionRevoked)
+            }
+
+            is CloudResult.Failure -> {
+                // A 401 after a valid refresh on the same identity indicates the provider ID token failed verification.
+                val sameIdentityStillPresent =
+                    refreshMutex.withLock {
+                        val current = credentialStore.read()
+                        current != null && initial != null && current.sameIdentityAs(initial)
+                    }
+                if (result.error == CloudError.SessionRevoked && sameIdentityStillPresent) {
+                    CloudResult.Failure(CloudError.SignInFailed)
+                } else {
+                    result
+                }
+            }
+        }
+
+    private suspend fun applyLinkOutcomeLocked(
+        initial: CloudCredential?,
+        data: AccountLinkResult,
+        normalizedLabel: String?,
+    ): Boolean {
+        val current = credentialStore.read()
+        if (current == null || initial == null || !current.sameIdentityAs(initial)) {
+            return false
+        }
+        when (data.outcome) {
+            LinkOutcome.LINKED,
+            LinkOutcome.ALREADY_LINKED,
+            -> {
+                if (normalizedLabel != null) {
+                    credentialStore.saveDisplayLabel(normalizedLabel)
+                }
+                onAccountChanged(current.toAccount(localDisplayLabel = credentialStore.readDisplayLabel()))
+            }
+
+            LinkOutcome.SWITCHED,
+            LinkOutcome.MERGED,
+            -> {
+                data.credential?.let { newCredential ->
+                    saveCredentialLocked(
+                        credential = newCredential,
+                        clearPendingDelete = true,
+                        displayLabel = normalizedLabel,
+                        preserveExistingLabel = false,
+                    )
+                    onRestoreStateChanged(CloudRestoreState.Active)
+                }
+            }
+
+            LinkOutcome.MERGE_REQUIRED -> {
+                Unit
+            }
+        }
+        return true
+    }
+
     suspend fun clearCredentialsIfMatching(
         accountId: String,
         deviceId: String,
@@ -267,14 +415,20 @@ private class CloudSessionExecutor(
     suspend fun saveCredentialLocked(
         credential: CloudCredential,
         clearPendingDelete: Boolean,
+        displayLabel: String? = null,
+        preserveExistingLabel: Boolean = true,
     ) {
-        credentialStore.save(credential)
+        if (preserveExistingLabel) {
+            credentialStore.save(credential)
+        } else {
+            credentialStore.save(credential, displayLabel = displayLabel)
+        }
         credentialGeneration.incrementAndGet()
-        onAccountChanged(credential.toAccount())
+        onAccountChanged(credential.toAccount(localDisplayLabel = credentialStore.readDisplayLabel()))
         if (clearPendingDelete) {
             pendingDeleteFlag.set(false)
         }
-        // Best-effort mirror to E2EE Block Store; local Keystore storage remains authoritative.
+        // Best-effort mirror of credentials only (never displayLabel) to E2EE Block Store.
         val mirrorStatus = secretTransferStore.saveCloudCredential(credential)
         onProtectionStatusChanged(mirrorStatus)
         if (!clearPendingDelete && mirrorStatus == TransferProtectionStatus.E2EE_CLOUD_AVAILABLE) {

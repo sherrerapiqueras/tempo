@@ -16,6 +16,24 @@ sealed class CloudError {
     /** The requested device does not exist or does not belong to this account. */
     data object DeviceNotFound : CloudError()
 
+    /** No Tempo cloud account is linked to the provided identity credential. */
+    data object AccountNotFound : CloudError()
+
+    /** The requested identity provider is not configured on the backend. */
+    data object ProviderUnavailable : CloudError()
+
+    /** The user cancelled the platform identity sign-in prompt. */
+    data object SignInCancelled : CloudError()
+
+    /** No matching platform identity credential is available on this device. */
+    data object SignInNoCredential : CloudError()
+
+    /** Google Sign-In is not configured in this build (`TEMPO_GOOGLE_WEB_CLIENT_ID` is empty). */
+    data object SignInNotConfigured : CloudError()
+
+    /** Platform identity sign-in failed or the identity token was rejected. */
+    data object SignInFailed : CloudError()
+
     /** The request was rejected as malformed. */
     data object InvalidRequest : CloudError()
 

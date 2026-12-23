@@ -1,10 +1,15 @@
 package com.mandrecode.tempo.features.cloud.domain.usecase
 
 import com.google.common.truth.Truth.assertThat
+import com.mandrecode.tempo.features.cloud.domain.model.AccountLinkResult
 import com.mandrecode.tempo.features.cloud.domain.model.CloudAccount
+import com.mandrecode.tempo.features.cloud.domain.model.CloudAccountSummary
 import com.mandrecode.tempo.features.cloud.domain.model.CloudDevice
 import com.mandrecode.tempo.features.cloud.domain.model.CloudError
 import com.mandrecode.tempo.features.cloud.domain.model.CloudResult
+import com.mandrecode.tempo.features.cloud.domain.model.GoogleIdTokenCredential
+import com.mandrecode.tempo.features.cloud.domain.model.IdentityProvider
+import com.mandrecode.tempo.features.cloud.domain.model.LinkOutcome
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudAccountRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -61,5 +66,64 @@ class CloudAccountUseCasesTest {
 
             assertThat(result).isEqualTo(CloudResult.Failure(CloudError.InvalidRequest))
             coVerify(exactly = 0) { repository.revokeDevice(any()) }
+        }
+
+    @Test
+    fun givenLinkingAndSignInUseCases_whenInvoked_thenTrimAndValidateTokens() =
+        runTest {
+            val summary =
+                CloudAccountSummary(
+                    accountId = "acc-1",
+                    createdAt = Instant.parse("2026-12-20T10:00:00Z"),
+                    linkedProviders = listOf(IdentityProvider.GOOGLE),
+                    deviceCount = 1,
+                )
+            val linkResult =
+                AccountLinkResult(
+                    outcome = LinkOutcome.LINKED,
+                    accountId = "acc-1",
+                    linkedProviders = listOf(IdentityProvider.GOOGLE),
+                )
+            val repository =
+                mockk<CloudAccountRepository>(relaxed = true) {
+                    coEvery { getAccountSummary() } returns CloudResult.Success(summary)
+                    coEvery { linkGoogleAccount("tok", "Sergio", true, "nonce-1") } returns
+                        CloudResult.Success(linkResult)
+                    coEvery { signInWithGoogle("tok", "Sergio", null) } returns CloudResult.Success(sampleAccount)
+                }
+
+            assertThat(GetCloudAccountSummaryUseCase(repository, dispatcher)())
+                .isEqualTo(CloudResult.Success(summary))
+            assertThat(
+                LinkGoogleAccountUseCase(repository, dispatcher)(
+                    idToken = " tok ",
+                    displayLabel = " Sergio ",
+                    confirmMerge = true,
+                    nonce = " nonce-1 ",
+                ),
+            ).isEqualTo(CloudResult.Success(linkResult))
+            assertThat(
+                SignInWithGoogleUseCase(repository, dispatcher)(
+                    idToken = " tok ",
+                    displayLabel = " Sergio ",
+                    nonce = "   ",
+                ),
+            ).isEqualTo(CloudResult.Success(sampleAccount))
+
+            assertThat(LinkGoogleAccountUseCase(repository, dispatcher)("   "))
+                .isEqualTo(CloudResult.Failure(CloudError.InvalidRequest))
+            assertThat(SignInWithGoogleUseCase(repository, dispatcher)(""))
+                .isEqualTo(CloudResult.Failure(CloudError.InvalidRequest))
+
+            val credFormatted =
+                GoogleIdTokenCredential(
+                    idToken = "super-secret-jwt",
+                    displayLabel = "Sergio",
+                    rawNonce = "super-secret-nonce",
+                ).toString()
+            assertThat(credFormatted).doesNotContain("super-secret-jwt")
+            assertThat(credFormatted).doesNotContain("super-secret-nonce")
+            assertThat(credFormatted).doesNotContain("Sergio")
+            assertThat(credFormatted).contains("[REDACTED]")
         }
 }

@@ -1,5 +1,6 @@
 package com.mandrecode.tempo.backend.features.accounts.data.repository
 
+import com.mandrecode.tempo.backend.core.db.AccountTransactionScope
 import com.mandrecode.tempo.backend.core.db.DatabaseClient
 import com.mandrecode.tempo.backend.features.accounts.data.table.DevicesTable
 import com.mandrecode.tempo.backend.features.accounts.domain.model.Device
@@ -57,6 +58,11 @@ class PostgresDeviceRepository(
             selectDevice(accountId, deviceId)
         }
 
+    override fun findById(
+        scope: AccountTransactionScope,
+        deviceId: UUID,
+    ): Device? = selectDevice(scope.accountId, deviceId)
+
     override suspend fun listForAccount(accountId: UUID): List<Device> =
         databaseClient.inAccountTransaction(accountId) {
             DevicesTable
@@ -71,21 +77,61 @@ class PostgresDeviceRepository(
         deviceId: UUID,
         refreshTokenHash: String,
         lastSeenAt: Instant,
+        clearPreviousToken: Boolean,
     ): Device? {
         require(refreshTokenHash.isNotBlank()) {
             "Device refreshTokenHash must not be blank"
         }
         return databaseClient.inAccountTransaction(accountId) {
-            val updatedRows =
-                DevicesTable.update(
-                    where = { (DevicesTable.accountId eq accountId) and (DevicesTable.id eq deviceId) },
-                ) { row ->
-                    row[DevicesTable.refreshTokenHash] = refreshTokenHash
-                    row[DevicesTable.lastSeenAt] = lastSeenAt
-                    row[updatedAt] = lastSeenAt
-                }
-            if (updatedRows == 0) null else selectDevice(accountId, deviceId)
+            performTokenAndLastSeenUpdate(
+                accountId = accountId,
+                deviceId = deviceId,
+                refreshTokenHash = refreshTokenHash,
+                lastSeenAt = lastSeenAt,
+                clearPreviousToken = clearPreviousToken,
+            )
         }
+    }
+
+    override fun updateRefreshTokenAndLastSeen(
+        scope: AccountTransactionScope,
+        deviceId: UUID,
+        refreshTokenHash: String,
+        lastSeenAt: Instant,
+        clearPreviousToken: Boolean,
+    ): Device? {
+        require(refreshTokenHash.isNotBlank()) {
+            "Device refreshTokenHash must not be blank"
+        }
+        return performTokenAndLastSeenUpdate(
+            accountId = scope.accountId,
+            deviceId = deviceId,
+            refreshTokenHash = refreshTokenHash,
+            lastSeenAt = lastSeenAt,
+            clearPreviousToken = clearPreviousToken,
+        )
+    }
+
+    private fun performTokenAndLastSeenUpdate(
+        accountId: UUID,
+        deviceId: UUID,
+        refreshTokenHash: String,
+        lastSeenAt: Instant,
+        clearPreviousToken: Boolean,
+    ): Device? {
+        val updatedRows =
+            DevicesTable.update(
+                where = { (DevicesTable.accountId eq accountId) and (DevicesTable.id eq deviceId) },
+            ) { row ->
+                row[DevicesTable.refreshTokenHash] = refreshTokenHash
+                if (clearPreviousToken) {
+                    row[previousRefreshTokenHash] = null
+                    row[previousRefreshTokenExpiresAt] = null
+                }
+                row[DevicesTable.lastSeenAt] = lastSeenAt
+                row[updatedAt] = lastSeenAt
+            }
+        return if (updatedRows == 0) null else selectDevice(accountId, deviceId)
     }
 
     override suspend fun rotateRefreshToken(command: RefreshRotationCommand): RefreshRotationResult {
@@ -118,101 +164,101 @@ class PostgresDeviceRepository(
             } > 0
         }
 
-    private fun applyRotation(
-        existing: Device,
-        command: RefreshRotationCommand,
-    ): RefreshRotationResult {
-        val previousHash = existing.previousRefreshTokenHash
-        return when {
-            command.matchesPresentedHash(existing.refreshTokenHash) -> {
-                rotateAndRecordGrace(existing, command)
-            }
-
-            previousHash != null && command.matchesPresentedHash(previousHash) -> {
-                handlePreviousHashMatch(existing, command)
-            }
-
-            else -> {
-                RefreshRotationResult.NotFoundOrMismatch
-            }
-        }
-    }
-
-    private fun handlePreviousHashMatch(
-        existing: Device,
-        command: RefreshRotationCommand,
-    ): RefreshRotationResult {
-        val previousExpiresAt = existing.previousRefreshTokenExpiresAt
-        return if (previousExpiresAt != null && command.now < previousExpiresAt) {
-            rotateWithinGrace(existing, command)
-        } else {
-            DevicesTable.deleteWhere {
-                (DevicesTable.accountId eq command.accountId) and (DevicesTable.id eq command.deviceId)
-            }
-            RefreshRotationResult.ReusedRevoked
-        }
-    }
-
-    private fun rotateAndRecordGrace(
-        existing: Device,
-        command: RefreshRotationCommand,
-    ): RefreshRotationResult {
-        DevicesTable.update(
-            where = {
-                (DevicesTable.accountId eq command.accountId) and (DevicesTable.id eq command.deviceId)
-            },
-        ) { row ->
-            row[refreshTokenHash] = command.newRefreshTokenHash
-            row[previousRefreshTokenHash] = existing.refreshTokenHash
-            row[previousRefreshTokenExpiresAt] = command.graceWindowExpiresAt
-            row[lastSeenAt] = command.now
-            row[updatedAt] = command.now
-        }
-        val updated =
-            selectDevice(command.accountId, command.deviceId)
-                ?: return RefreshRotationResult.NotFoundOrMismatch
-        return RefreshRotationResult.Rotated(updated)
-    }
-
-    private fun rotateWithinGrace(
-        existing: Device,
-        command: RefreshRotationCommand,
-    ): RefreshRotationResult {
-        // Move the superseded current token hash into previous_refresh_token_hash with an already-
-        // expired timestamp: benign mobile retries that never received R2 continue seamlessly with
-        // R3, whereas if an attacker replayed R1 after the client received R2, the client presenting
-        // R2 hits the expired previous hash, triggers replay detection, and revokes the device.
-        DevicesTable.update(
-            where = {
-                (DevicesTable.accountId eq command.accountId) and (DevicesTable.id eq command.deviceId)
-            },
-        ) { row ->
-            row[refreshTokenHash] = command.newRefreshTokenHash
-            row[previousRefreshTokenHash] = existing.refreshTokenHash
-            row[previousRefreshTokenExpiresAt] = EXPIRED_GRACE_TIMESTAMP
-            row[lastSeenAt] = command.now
-            row[updatedAt] = command.now
-        }
-        val updated =
-            selectDevice(command.accountId, command.deviceId)
-                ?: return RefreshRotationResult.NotFoundOrMismatch
-        return RefreshRotationResult.Rotated(updated)
-    }
-
-    private fun selectDevice(
-        accountId: UUID,
-        deviceId: UUID,
-    ): Device? =
-        DevicesTable
-            .selectAll()
-            .where { (DevicesTable.accountId eq accountId) and (DevicesTable.id eq deviceId) }
-            .singleOrNull()
-            ?.toDevice()
-
     companion object {
         internal val EXPIRED_GRACE_TIMESTAMP: Instant = Instant.fromEpochMilliseconds(0)
     }
 }
+
+private fun applyRotation(
+    existing: Device,
+    command: RefreshRotationCommand,
+): RefreshRotationResult {
+    val previousHash = existing.previousRefreshTokenHash
+    return when {
+        command.matchesPresentedHash(existing.refreshTokenHash) -> {
+            rotateAndRecordGrace(existing, command)
+        }
+
+        previousHash != null && command.matchesPresentedHash(previousHash) -> {
+            handlePreviousHashMatch(existing, command)
+        }
+
+        else -> {
+            RefreshRotationResult.NotFoundOrMismatch
+        }
+    }
+}
+
+private fun handlePreviousHashMatch(
+    existing: Device,
+    command: RefreshRotationCommand,
+): RefreshRotationResult {
+    val previousExpiresAt = existing.previousRefreshTokenExpiresAt
+    return if (previousExpiresAt != null && command.now < previousExpiresAt) {
+        rotateWithinGrace(existing, command)
+    } else {
+        DevicesTable.deleteWhere {
+            (DevicesTable.accountId eq command.accountId) and (DevicesTable.id eq command.deviceId)
+        }
+        RefreshRotationResult.ReusedRevoked
+    }
+}
+
+private fun rotateAndRecordGrace(
+    existing: Device,
+    command: RefreshRotationCommand,
+): RefreshRotationResult {
+    DevicesTable.update(
+        where = {
+            (DevicesTable.accountId eq command.accountId) and (DevicesTable.id eq command.deviceId)
+        },
+    ) { row ->
+        row[refreshTokenHash] = command.newRefreshTokenHash
+        row[previousRefreshTokenHash] = existing.refreshTokenHash
+        row[previousRefreshTokenExpiresAt] = command.graceWindowExpiresAt
+        row[lastSeenAt] = command.now
+        row[updatedAt] = command.now
+    }
+    val updated =
+        selectDevice(command.accountId, command.deviceId)
+            ?: return RefreshRotationResult.NotFoundOrMismatch
+    return RefreshRotationResult.Rotated(updated)
+}
+
+private fun rotateWithinGrace(
+    existing: Device,
+    command: RefreshRotationCommand,
+): RefreshRotationResult {
+    // Move the superseded current token hash into previous_refresh_token_hash with an already-
+    // expired timestamp: benign mobile retries that never received R2 continue seamlessly with
+    // R3, whereas if an attacker replayed R1 after the client received R2, the client presenting
+    // R2 hits the expired previous hash, triggers replay detection, and revokes the device.
+    DevicesTable.update(
+        where = {
+            (DevicesTable.accountId eq command.accountId) and (DevicesTable.id eq command.deviceId)
+        },
+    ) { row ->
+        row[refreshTokenHash] = command.newRefreshTokenHash
+        row[previousRefreshTokenHash] = existing.refreshTokenHash
+        row[previousRefreshTokenExpiresAt] = PostgresDeviceRepository.EXPIRED_GRACE_TIMESTAMP
+        row[lastSeenAt] = command.now
+        row[updatedAt] = command.now
+    }
+    val updated =
+        selectDevice(command.accountId, command.deviceId)
+            ?: return RefreshRotationResult.NotFoundOrMismatch
+    return RefreshRotationResult.Rotated(updated)
+}
+
+private fun selectDevice(
+    accountId: UUID,
+    deviceId: UUID,
+): Device? =
+    DevicesTable
+        .selectAll()
+        .where { (DevicesTable.accountId eq accountId) and (DevicesTable.id eq deviceId) }
+        .singleOrNull()
+        ?.toDevice()
 
 internal fun ResultRow.toDevice(): Device =
     Device(

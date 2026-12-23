@@ -23,6 +23,7 @@
 - **Screenshot testing:** `com.android.compose.screenshot` Gradle plugin + `com.android.tools.screenshot:screenshot-validation-api` (`@PreviewTest`). Renders previews on the JVM via layoutlib; requires `android.experimental.enableScreenshotTest=true` in both `gradle.properties` and the module's `android` block
 - **HTTP client (opt-in cloud features, #290):** Ktor Client (`io.ktor:ktor-client-core`, `ktor-client-okhttp`, `ktor-client-content-negotiation`, and `ktor-client-mock` for unit tests, aligned with `:backend` Ktor version `3.6.3`)
 - **Encrypted device-transfer storage (opt-in cloud features, #291):** Google Play Services Block Store (`com.google.android.gms:play-services-auth-blockstore:16.4.0`), strictly gated on `isEndToEndEncryptionAvailable()` before cloud backup
+- **Account linking / sign-in (opt-in cloud features, #292):** Android Credential Manager (`androidx.credentials:credentials:1.6.0`, `androidx.credentials:credentials-play-services-auth:1.6.0`) and Google ID (`com.google.android.libraries.identity.googleid:googleid:1.2.1`) — backend stores only opaque `(provider, provider_subject)` with zero email or PII
 - **Backend JOSE/JWT (`:backend`, #290 / #292):** `com.nimbusds:nimbus-jose-jwt` (`10.11.1`) for stateless HS256 JWT signing/verification with `kid` key rotation (see [`BACKEND.md`](BACKEND.md))
 
 ## Directory Structure Strategy

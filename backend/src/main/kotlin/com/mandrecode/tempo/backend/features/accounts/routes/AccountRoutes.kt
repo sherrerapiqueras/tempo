@@ -7,8 +7,11 @@ import com.mandrecode.tempo.backend.core.http.UnauthorizedException
 import com.mandrecode.tempo.backend.core.http.clientIpRateLimitKey
 import com.mandrecode.tempo.backend.core.http.enforceRateLimit
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountAuthService
+import com.mandrecode.tempo.backend.features.accounts.auth.AccountLinkingService
 import com.mandrecode.tempo.backend.features.accounts.auth.DevicePrincipal
+import com.mandrecode.tempo.backend.features.accounts.dto.AccountLinkRequest
 import com.mandrecode.tempo.backend.features.accounts.dto.RefreshTokenRequest
+import com.mandrecode.tempo.backend.features.accounts.dto.SignInRequest
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.auth.authenticate
@@ -29,6 +32,7 @@ private const val INVALID_DEVICE_ID_DETAIL = "The deviceId path parameter must b
 
 fun Route.accountRoutes(
     accountAuthService: AccountAuthService?,
+    accountLinkingService: AccountLinkingService?,
     rateLimiters: AccountRateLimiters,
 ) {
     post("/v1/accounts") {
@@ -48,28 +52,81 @@ fun Route.accountRoutes(
         call.respond(HttpStatusCode.OK, response)
     }
 
-    authenticate(AUTH_SCHEME_BEARER) {
-        get("/v1/account/devices") {
-            val principal = call.requireDevicePrincipal()
-            enforceRateLimit(rateLimiters.deviceList, principal.accountId.toString())
-            val service = requireAuthService(accountAuthService)
-            val response = service.listDevices(principal)
-            call.respond(HttpStatusCode.OK, response)
-        }
+    post("/v1/auth/sign-in") {
+        val ipKey = call.clientIpRateLimitKey(rateLimiters.ipHasher)
+        enforceRateLimit(rateLimiters.authSignIn, ipKey)
+        val service = requireLinkingService(accountLinkingService)
+        val request = call.receive<SignInRequest>()
+        val response =
+            service.signIn(
+                providerRaw = request.provider,
+                idToken = request.idToken,
+                nonce = request.nonce,
+            )
+        call.respond(HttpStatusCode.OK, response)
+    }
 
-        delete("/v1/account/devices/{$DEVICE_ID_PARAM}") {
-            val principal = call.requireDevicePrincipal()
-            enforceRateLimit(rateLimiters.deviceRevoke, principal.accountId.toString())
-            val service = requireAuthService(accountAuthService)
-            val targetDeviceId = parseDeviceIdOrThrow(call.parameters[DEVICE_ID_PARAM])
-            service.revokeDevice(principal = principal, targetDeviceId = targetDeviceId)
-            call.respond(HttpStatusCode.NoContent)
-        }
+    authenticate(AUTH_SCHEME_BEARER) {
+        authenticatedAccountRoutes(
+            accountAuthService = accountAuthService,
+            accountLinkingService = accountLinkingService,
+            rateLimiters = rateLimiters,
+        )
+    }
+}
+
+private fun Route.authenticatedAccountRoutes(
+    accountAuthService: AccountAuthService?,
+    accountLinkingService: AccountLinkingService?,
+    rateLimiters: AccountRateLimiters,
+) {
+    get("/v1/account") {
+        val principal = call.requireDevicePrincipal()
+        enforceRateLimit(rateLimiters.accountSummary, principal.accountId.toString())
+        val service = requireLinkingService(accountLinkingService)
+        val response = service.getAccountSummary(principal)
+        call.respond(HttpStatusCode.OK, response)
+    }
+
+    post("/v1/account/link") {
+        val principal = call.requireDevicePrincipal()
+        enforceRateLimit(rateLimiters.accountLink, principal.accountId.toString())
+        val service = requireLinkingService(accountLinkingService)
+        val request = call.receive<AccountLinkRequest>()
+        val response =
+            service.linkIdentity(
+                principal = principal,
+                providerRaw = request.provider,
+                idToken = request.idToken,
+                confirmMerge = request.confirmMerge,
+                nonce = request.nonce,
+            )
+        call.respond(HttpStatusCode.OK, response)
+    }
+
+    get("/v1/account/devices") {
+        val principal = call.requireDevicePrincipal()
+        enforceRateLimit(rateLimiters.deviceList, principal.accountId.toString())
+        val service = requireAuthService(accountAuthService)
+        val response = service.listDevices(principal)
+        call.respond(HttpStatusCode.OK, response)
+    }
+
+    delete("/v1/account/devices/{$DEVICE_ID_PARAM}") {
+        val principal = call.requireDevicePrincipal()
+        enforceRateLimit(rateLimiters.deviceRevoke, principal.accountId.toString())
+        val service = requireAuthService(accountAuthService)
+        val targetDeviceId = parseDeviceIdOrThrow(call.parameters[DEVICE_ID_PARAM])
+        service.revokeDevice(principal = principal, targetDeviceId = targetDeviceId)
+        call.respond(HttpStatusCode.NoContent)
     }
 }
 
 private fun requireAuthService(accountAuthService: AccountAuthService?): AccountAuthService =
     accountAuthService ?: throw ServiceUnavailableException(ACCOUNT_SERVICE_UNAVAILABLE_DETAIL)
+
+private fun requireLinkingService(accountLinkingService: AccountLinkingService?): AccountLinkingService =
+    accountLinkingService ?: throw ServiceUnavailableException(ACCOUNT_SERVICE_UNAVAILABLE_DETAIL)
 
 private fun ApplicationCall.requireDevicePrincipal(): DevicePrincipal {
     val principal = principal<DevicePrincipal>()

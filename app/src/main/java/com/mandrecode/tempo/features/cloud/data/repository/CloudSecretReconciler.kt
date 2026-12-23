@@ -103,7 +103,7 @@ internal class CloudSecretReconciler(
         val pendingDelete = pendingDeleteFlag.isPending()
         return when {
             status == TransferProtectionStatus.UNAVAILABLE -> {
-                onAccountChanged(currentLocal?.toAccount())
+                onAccountChanged(currentLocal?.toAccount(localDisplayLabel = credentialStore.readDisplayLabel()))
                 val state = if (currentLocal != null) CloudRestoreState.Active else CloudRestoreState.LocalOnly
                 onRestoreStateChanged(state)
                 ReconciliationDecision.Settled(state)
@@ -111,7 +111,7 @@ internal class CloudSecretReconciler(
 
             currentLocal != null -> {
                 // Never overwrite an existing local credential with a potentially stale Block Store copy.
-                onAccountChanged(currentLocal.toAccount())
+                onAccountChanged(currentLocal.toAccount(localDisplayLabel = credentialStore.readDisplayLabel()))
                 onRestoreStateChanged(CloudRestoreState.Active)
                 if (!pendingDelete && shouldMirrorLocalToBlockStore(currentLocal, transferred, status)) {
                     ReconciliationDecision.MirrorLocalToBlockStore(currentLocal, currentGen)

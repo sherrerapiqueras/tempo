@@ -3,23 +3,34 @@ package com.mandrecode.tempo.features.cloud.presentation
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.R
+import com.mandrecode.tempo.features.cloud.domain.model.AccountLinkResult
 import com.mandrecode.tempo.features.cloud.domain.model.CloudAccount
+import com.mandrecode.tempo.features.cloud.domain.model.CloudAccountSummary
 import com.mandrecode.tempo.features.cloud.domain.model.CloudDevice
 import com.mandrecode.tempo.features.cloud.domain.model.CloudError
 import com.mandrecode.tempo.features.cloud.domain.model.CloudRestoreState
 import com.mandrecode.tempo.features.cloud.domain.model.CloudResult
+import com.mandrecode.tempo.features.cloud.domain.model.GoogleIdTokenCredential
+import com.mandrecode.tempo.features.cloud.domain.model.GoogleSignInPurpose
+import com.mandrecode.tempo.features.cloud.domain.model.GoogleSignInResult
+import com.mandrecode.tempo.features.cloud.domain.model.IdentityProvider
+import com.mandrecode.tempo.features.cloud.domain.model.LinkOutcome
 import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
 import com.mandrecode.tempo.features.cloud.domain.usecase.CreateAnonymousAccountUseCase
+import com.mandrecode.tempo.features.cloud.domain.usecase.GetCloudAccountSummaryUseCase
+import com.mandrecode.tempo.features.cloud.domain.usecase.LinkGoogleAccountUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ListCloudDevicesUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveCloudAccountUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveCloudRestoreStateUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveTransferProtectionStatusUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.RefreshTransferProtectionStatusUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.RevokeCloudDeviceUseCase
+import com.mandrecode.tempo.features.cloud.domain.usecase.SignInWithGoogleUseCase
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,6 +62,9 @@ class CloudAccountViewModelTest {
     private lateinit var observeProtectionStatus: ObserveTransferProtectionStatusUseCase
     private lateinit var refreshProtectionStatus: RefreshTransferProtectionStatusUseCase
     private lateinit var createAccount: CreateAnonymousAccountUseCase
+    private lateinit var getAccountSummary: GetCloudAccountSummaryUseCase
+    private lateinit var linkGoogleAccount: LinkGoogleAccountUseCase
+    private lateinit var signInWithGoogle: SignInWithGoogleUseCase
     private lateinit var listDevices: ListCloudDevicesUseCase
     private lateinit var revokeDevice: RevokeCloudDeviceUseCase
 
@@ -65,6 +79,20 @@ class CloudAccountViewModelTest {
         observeProtectionStatus = mockk { every { this@mockk.invoke() } returns protectionStatusFlow }
         refreshProtectionStatus = mockk(relaxed = true)
         createAccount = mockk(relaxed = true)
+        getAccountSummary =
+            mockk {
+                coEvery { this@mockk.invoke() } returns
+                    CloudResult.Success(
+                        CloudAccountSummary(
+                            accountId = "acc-1",
+                            createdAt = sampleTime,
+                            linkedProviders = emptyList(),
+                            deviceCount = 1,
+                        ),
+                    )
+            }
+        linkGoogleAccount = mockk(relaxed = true)
+        signInWithGoogle = mockk(relaxed = true)
         listDevices = mockk(relaxed = true)
         revokeDevice = mockk(relaxed = true)
     }
@@ -78,6 +106,9 @@ class CloudAccountViewModelTest {
         CloudAccountViewModel(
             observeCloudAccount = observeAccount,
             createAnonymousAccount = createAccount,
+            getCloudAccountSummary = getAccountSummary,
+            linkGoogleAccount = linkGoogleAccount,
+            signInWithGoogle = signInWithGoogle,
             listCloudDevices = listDevices,
             revokeCloudDevice = revokeDevice,
             observeCloudRestoreState = observeRestoreState,
@@ -212,5 +243,282 @@ class CloudAccountViewModelTest {
 
                 assertThat(viewModel.uiState.value.errorMessageRes).isEqualTo(expectedRes)
             }
+        }
+
+    @Test
+    fun givenUnlinkedAccount_whenLinkGoogleSucceeds_thenUpdatesLinkedProvidersAndEmitsEffect() =
+        runTest {
+            accountFlow.value = sampleAccount
+            val cred = GoogleIdTokenCredential(idToken = "id-tok", displayLabel = "Sergio", rawNonce = "nonce-link")
+            coEvery { listDevices() } returns CloudResult.Success(listOf(currentDevice))
+            coEvery { linkGoogleAccount("id-tok", "Sergio", false, "nonce-link") } returns
+                CloudResult.Success(
+                    AccountLinkResult(
+                        outcome = LinkOutcome.LINKED,
+                        accountId = "acc-1",
+                        linkedProviders = listOf(IdentityProvider.GOOGLE),
+                    ),
+                )
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+
+            viewModel.uiEffect.test {
+                viewModel.onEvent(CloudAccountContract.UiEvent.LinkGoogleClicked)
+                assertThat(awaitItem()).isEqualTo(
+                    CloudAccountContract.UiEffect.RequestGoogleIdToken(GoogleSignInPurpose.LINK),
+                )
+
+                viewModel.onEvent(CloudAccountContract.UiEvent.GoogleCredentialReceived(GoogleSignInPurpose.LINK, cred))
+                advanceUntilIdle()
+
+                assertThat(awaitItem()).isEqualTo(
+                    CloudAccountContract.UiEffect.ShowMessage(R.string.cloud_account_link_success),
+                )
+            }
+
+            assertThat(viewModel.uiState.value.isGoogleLinked).isTrue()
+            assertThat(viewModel.uiState.value.isBusy).isFalse()
+        }
+
+    @Test
+    fun givenMergeRequired_whenUserDismissesThenConfirms_thenRetriesWithConfirmMergeTrue() =
+        runTest {
+            accountFlow.value = sampleAccount
+            val cred = GoogleIdTokenCredential(idToken = "id-tok", displayLabel = "Sergio", rawNonce = "nonce-merge")
+            coEvery { listDevices() } returns CloudResult.Success(listOf(currentDevice))
+            coEvery { linkGoogleAccount("id-tok", "Sergio", false, "nonce-merge") } returns
+                CloudResult.Success(AccountLinkResult(outcome = LinkOutcome.MERGE_REQUIRED))
+            coEvery { linkGoogleAccount("id-tok", "Sergio", true, "nonce-merge") } coAnswers {
+                coEvery { getAccountSummary() } returns
+                    CloudResult.Success(
+                        CloudAccountSummary(
+                            accountId = "acc-target",
+                            createdAt = sampleTime,
+                            linkedProviders = listOf(IdentityProvider.GOOGLE),
+                            deviceCount = 1,
+                        ),
+                    )
+                CloudResult.Success(
+                    AccountLinkResult(
+                        outcome = LinkOutcome.MERGED,
+                        accountId = "acc-target",
+                        linkedProviders = listOf(IdentityProvider.GOOGLE),
+                    ),
+                )
+            }
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+
+            // First trigger -> merge dialog opens -> cancel clears pending credential without retrying.
+            viewModel.onEvent(CloudAccountContract.UiEvent.GoogleCredentialReceived(GoogleSignInPurpose.LINK, cred))
+            advanceUntilIdle()
+            assertThat(viewModel.uiState.value.showMergeConfirmDialog).isTrue()
+            assertThat(viewModel.uiState.value.isBusy).isFalse()
+
+            viewModel.onEvent(CloudAccountContract.UiEvent.MergeDismissed)
+            assertThat(viewModel.uiState.value.showMergeConfirmDialog).isFalse()
+            coVerify(exactly = 0) { linkGoogleAccount("id-tok", "Sergio", true, "nonce-merge") }
+
+            // Second trigger -> confirm -> retries with confirmMerge = true.
+            viewModel.onEvent(CloudAccountContract.UiEvent.GoogleCredentialReceived(GoogleSignInPurpose.LINK, cred))
+            advanceUntilIdle()
+            assertThat(viewModel.uiState.value.showMergeConfirmDialog).isTrue()
+
+            viewModel.uiEffect.test {
+                viewModel.onEvent(CloudAccountContract.UiEvent.MergeConfirmed)
+                advanceUntilIdle()
+
+                assertThat(awaitItem()).isEqualTo(
+                    CloudAccountContract.UiEffect.ShowMessage(R.string.cloud_account_merged_success),
+                )
+            }
+
+            assertThat(viewModel.uiState.value.showMergeConfirmDialog).isFalse()
+            assertThat(viewModel.uiState.value.isGoogleLinked).isTrue()
+            coVerify(exactly = 1) { linkGoogleAccount("id-tok", "Sergio", true, "nonce-merge") }
+        }
+
+    @Test
+    fun givenOptedOut_whenSignInWithGoogleCancelledOrFails_thenUpdatesErrorStateCleanly() =
+        runTest {
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+            coVerify(exactly = 0) { getAccountSummary() }
+
+            viewModel.uiEffect.test {
+                viewModel.onEvent(CloudAccountContract.UiEvent.SignInWithGoogleClicked)
+                assertThat(awaitItem()).isEqualTo(
+                    CloudAccountContract.UiEffect.RequestGoogleIdToken(GoogleSignInPurpose.SIGN_IN),
+                )
+            }
+            viewModel.onEvent(CloudAccountContract.UiEvent.GoogleSignInFailed(GoogleSignInResult.Cancelled))
+            assertThat(viewModel.uiState.value.isBusy).isFalse()
+            assertThat(viewModel.uiState.value.errorMessageRes).isNull()
+
+            viewModel.onEvent(CloudAccountContract.UiEvent.GoogleSignInFailed(GoogleSignInResult.NoCredential))
+            assertThat(viewModel.uiState.value.errorMessageRes)
+                .isEqualTo(R.string.cloud_account_error_sign_in_no_credential)
+            viewModel.onEvent(CloudAccountContract.UiEvent.GoogleSignInFailed(GoogleSignInResult.NotConfigured))
+            assertThat(viewModel.uiState.value.errorMessageRes)
+                .isEqualTo(R.string.cloud_account_error_sign_in_not_configured)
+            viewModel.onEvent(CloudAccountContract.UiEvent.GoogleSignInFailed(GoogleSignInResult.Failed))
+            assertThat(viewModel.uiState.value.errorMessageRes).isEqualTo(R.string.cloud_account_error_sign_in_failed)
+
+            coEvery { signInWithGoogle("missing-tok", null, null) } returns
+                CloudResult.Failure(CloudError.AccountNotFound)
+            viewModel.onEvent(
+                CloudAccountContract.UiEvent.GoogleCredentialReceived(
+                    GoogleSignInPurpose.SIGN_IN,
+                    GoogleIdTokenCredential("missing-tok"),
+                ),
+            )
+            advanceUntilIdle()
+            assertThat(viewModel.uiState.value.errorMessageRes)
+                .isEqualTo(R.string.cloud_account_error_account_not_found)
+        }
+
+    @Test
+    fun givenOptedOut_whenSignInWithGoogleSucceeds_thenLoadsSummaryAndDevices() =
+        runTest {
+            val recovered = sampleAccount.copy(accountId = "acc-recovered", localDisplayLabel = "Sergio")
+            val cred = GoogleIdTokenCredential(idToken = "id-tok", displayLabel = "Sergio", rawNonce = "nonce-signin")
+            coEvery { signInWithGoogle("id-tok", "Sergio", "nonce-signin") } coAnswers {
+                accountFlow.value = recovered
+                CloudResult.Success(recovered)
+            }
+            coEvery { getAccountSummary() } returns
+                CloudResult.Success(
+                    CloudAccountSummary(
+                        accountId = "acc-recovered",
+                        createdAt = sampleTime,
+                        linkedProviders = listOf(IdentityProvider.GOOGLE),
+                        deviceCount = 2,
+                    ),
+                )
+            coEvery { listDevices() } returns CloudResult.Success(listOf(currentDevice, otherDevice))
+
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+
+            viewModel.uiEffect.test {
+                viewModel.onEvent(
+                    CloudAccountContract.UiEvent.GoogleCredentialReceived(GoogleSignInPurpose.SIGN_IN, cred),
+                )
+                advanceUntilIdle()
+
+                assertThat(awaitItem()).isEqualTo(
+                    CloudAccountContract.UiEffect.ShowMessage(R.string.cloud_account_sign_in_success),
+                )
+            }
+            assertThat(viewModel.uiState.value.account).isEqualTo(recovered)
+            assertThat(viewModel.uiState.value.isGoogleLinked).isTrue()
+            assertThat(viewModel.uiState.value.localDisplayLabel).isEqualTo("Sergio")
+            assertThat(viewModel.uiState.value.devices).hasSize(2)
+        }
+
+    @Test
+    fun givenAlreadyLinkedSwitchedAndLinkFailure_whenLinking_thenHandlesAllBranchesCleanly() =
+        runTest {
+            accountFlow.value = sampleAccount
+            val cred = GoogleIdTokenCredential(idToken = "tok", displayLabel = "Sergio")
+            coEvery { listDevices() } returns CloudResult.Success(listOf(currentDevice))
+            coEvery { linkGoogleAccount("tok", "Sergio", false, null) } returns
+                CloudResult.Success(
+                    AccountLinkResult(LinkOutcome.ALREADY_LINKED, "acc-1", listOf(IdentityProvider.GOOGLE)),
+                )
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+
+            // MergeConfirmed with no pending credential is a safe no-op.
+            viewModel.onEvent(CloudAccountContract.UiEvent.MergeConfirmed)
+            assertThat(viewModel.uiState.value.showMergeConfirmDialog).isFalse()
+
+            viewModel.uiEffect.test {
+                viewModel.onEvent(CloudAccountContract.UiEvent.GoogleCredentialReceived(GoogleSignInPurpose.LINK, cred))
+                advanceUntilIdle()
+                assertThat(awaitItem()).isEqualTo(
+                    CloudAccountContract.UiEffect.ShowMessage(R.string.cloud_account_already_linked),
+                )
+            }
+
+            coEvery { linkGoogleAccount("tok", "Sergio", false, null) } returns
+                CloudResult.Success(
+                    AccountLinkResult(LinkOutcome.SWITCHED, "acc-2", listOf(IdentityProvider.GOOGLE)),
+                )
+            viewModel.uiEffect.test {
+                viewModel.onEvent(CloudAccountContract.UiEvent.GoogleCredentialReceived(GoogleSignInPurpose.LINK, cred))
+                advanceUntilIdle()
+                assertThat(awaitItem()).isEqualTo(
+                    CloudAccountContract.UiEffect.ShowMessage(R.string.cloud_account_switched_success),
+                )
+            }
+
+            coEvery { linkGoogleAccount("tok", "Sergio", false, null) } returns
+                CloudResult.Failure(CloudError.ProviderUnavailable)
+            viewModel.onEvent(CloudAccountContract.UiEvent.GoogleCredentialReceived(GoogleSignInPurpose.LINK, cred))
+            advanceUntilIdle()
+            assertThat(viewModel.uiState.value.errorMessageRes)
+                .isEqualTo(R.string.cloud_account_error_provider_unavailable)
+        }
+
+    @Test
+    fun givenPendingMergeCredential_whenMergeConfirmedTwiceOrNewFlowStarts_thenClearsStaleCredentialEagerly() =
+        runTest {
+            accountFlow.value = sampleAccount
+            val cred = GoogleIdTokenCredential(idToken = "id-tok", displayLabel = "Sergio", rawNonce = "nonce-1")
+            val mergeGate = CompletableDeferred<CloudResult<AccountLinkResult>>()
+            coEvery { listDevices() } returns CloudResult.Success(listOf(currentDevice))
+            coEvery { linkGoogleAccount("id-tok", "Sergio", false, "nonce-1") } returns
+                CloudResult.Success(AccountLinkResult(outcome = LinkOutcome.MERGE_REQUIRED))
+            coEvery { linkGoogleAccount("id-tok", "Sergio", true, "nonce-1") } coAnswers { mergeGate.await() }
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+
+            // MergeConfirmed clears pendingMergeCredential immediately before the suspending call completes.
+            viewModel.onEvent(CloudAccountContract.UiEvent.GoogleCredentialReceived(GoogleSignInPurpose.LINK, cred))
+            advanceUntilIdle()
+            assertThat(viewModel.uiState.value.showMergeConfirmDialog).isTrue()
+            viewModel.onEvent(CloudAccountContract.UiEvent.MergeConfirmed)
+            viewModel.onEvent(CloudAccountContract.UiEvent.MergeConfirmed)
+            assertThat(viewModel.uiState.value.showMergeConfirmDialog).isFalse()
+            mergeGate.complete(CloudResult.Failure(CloudError.NetworkError))
+            advanceUntilIdle()
+            coVerify(exactly = 1) { linkGoogleAccount("id-tok", "Sergio", true, "nonce-1") }
+
+            // LinkGoogleClicked clears stale pendingMergeCredential.
+            viewModel.onEvent(CloudAccountContract.UiEvent.GoogleCredentialReceived(GoogleSignInPurpose.LINK, cred))
+            advanceUntilIdle()
+            viewModel.onEvent(CloudAccountContract.UiEvent.LinkGoogleClicked)
+            assertThat(viewModel.uiState.value.showMergeConfirmDialog).isFalse()
+            viewModel.onEvent(CloudAccountContract.UiEvent.MergeConfirmed)
+            advanceUntilIdle()
+            coVerify(exactly = 1) { linkGoogleAccount("id-tok", "Sergio", true, "nonce-1") }
+
+            // SignInWithGoogleClicked clears stale pendingMergeCredential.
+            viewModel.onEvent(CloudAccountContract.UiEvent.GoogleCredentialReceived(GoogleSignInPurpose.LINK, cred))
+            advanceUntilIdle()
+            viewModel.onEvent(CloudAccountContract.UiEvent.SignInWithGoogleClicked)
+            assertThat(viewModel.uiState.value.showMergeConfirmDialog).isFalse()
+            viewModel.onEvent(CloudAccountContract.UiEvent.MergeConfirmed)
+            advanceUntilIdle()
+            coVerify(exactly = 1) { linkGoogleAccount("id-tok", "Sergio", true, "nonce-1") }
+
+            // GoogleSignInFailed (Cancelled) clears stale pendingMergeCredential.
+            viewModel.onEvent(CloudAccountContract.UiEvent.GoogleCredentialReceived(GoogleSignInPurpose.LINK, cred))
+            advanceUntilIdle()
+            viewModel.onEvent(CloudAccountContract.UiEvent.GoogleSignInFailed(GoogleSignInResult.Cancelled))
+            assertThat(viewModel.uiState.value.showMergeConfirmDialog).isFalse()
+            viewModel.onEvent(CloudAccountContract.UiEvent.MergeConfirmed)
+            advanceUntilIdle()
+            coVerify(exactly = 1) { linkGoogleAccount("id-tok", "Sergio", true, "nonce-1") }
+
+            // GoogleSignInFailed (Failed) clears stale pendingMergeCredential.
+            viewModel.onEvent(CloudAccountContract.UiEvent.GoogleCredentialReceived(GoogleSignInPurpose.LINK, cred))
+            advanceUntilIdle()
+            viewModel.onEvent(CloudAccountContract.UiEvent.GoogleSignInFailed(GoogleSignInResult.Failed))
+            assertThat(viewModel.uiState.value.showMergeConfirmDialog).isFalse()
+            viewModel.onEvent(CloudAccountContract.UiEvent.MergeConfirmed)
+            advanceUntilIdle()
+            coVerify(exactly = 1) { linkGoogleAccount("id-tok", "Sergio", true, "nonce-1") }
         }
 }

@@ -24,7 +24,25 @@ private const val HEALTH_CHECK_SQL = "SELECT 1"
 class AccountTransactionScope internal constructor(
     val accountId: UUID,
     val transaction: JdbcTransaction,
-)
+) {
+    /**
+     * Temporarily switches the transaction-local `app.current_account_id` binding to [newAccountId]
+     * inside this same PostgreSQL transaction (for post-merge updates on a re-homed device or
+     * target-account reads), then restores [accountId] on success.
+     *
+     * On failure, PostgreSQL rolls back the entire transaction and `is_local = true` discards the
+     * setting automatically.
+     */
+    internal fun <T> withAccountContext(
+        newAccountId: UUID,
+        block: (AccountTransactionScope) -> T,
+    ): T {
+        setLocalAccountContext(transaction, newAccountId.toString())
+        val result = block(AccountTransactionScope(accountId = newAccountId, transaction = transaction))
+        setLocalAccountContext(transaction, accountId.toString())
+        return result
+    }
+}
 
 /**
  * Explicit unauthenticated transaction scope with `app.current_account_id` cleared.

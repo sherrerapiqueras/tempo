@@ -28,16 +28,36 @@ class FlywayMigrationIntegrationTest {
             val config = PostgresTestHarness.migratorConfig(postgres)
 
             val firstRun = migrator.migrate(config)
-            assertThat(firstRun.migrationsExecuted).isEqualTo(2)
-            assertThat(firstRun.targetSchemaVersion).isEqualTo("2")
+            assertThat(firstRun.migrationsExecuted).isEqualTo(3)
+            assertThat(firstRun.targetSchemaVersion).isEqualTo("3")
 
             val secondRun = migrator.migrate(config)
             assertThat(secondRun.migrationsExecuted).isEqualTo(0)
-            assertThat(secondRun.targetSchemaVersion).isEqualTo("2")
+            assertThat(secondRun.targetSchemaVersion).isEqualTo("3")
 
             val rlsFlags = queryRlsFlags(config)
             assertThat(rlsFlags).containsEntry("accounts", true to true)
             assertThat(rlsFlags).containsEntry("devices", true to true)
+            assertThat(rlsFlags).containsEntry("linked_identities", true to true)
+
+            val linkedIdentityColumns = queryLinkedIdentityColumns(config)
+            assertThat(linkedIdentityColumns).containsExactly(
+                "id",
+                "account_id",
+                "provider",
+                "provider_subject",
+                "created_at",
+            )
+
+            val securityDefinerFunctions = querySecurityDefinerFunctions(config)
+            assertThat(securityDefinerFunctions).containsKey("resolve_account_by_linked_identity")
+            assertThat(securityDefinerFunctions).containsKey("merge_account_core")
+            securityDefinerFunctions.values.forEach { (isSecurityDefiner, configArray) ->
+                assertThat(isSecurityDefiner).isTrue()
+                assertThat(configArray).contains("search_path=pg_catalog, public, pg_temp")
+            }
+
+            assertThat(hasTempPrivilege(config, TEST_APP_USER)).isFalse()
 
             val deviceRotationColumns = queryDeviceRotationColumns(config)
             assertThat(deviceRotationColumns).containsEntry("previous_refresh_token_hash", "text" to "YES")
@@ -91,6 +111,15 @@ class FlywayMigrationIntegrationTest {
                     }
                 assertThat(PostgresTestHarness.extractSqlState(flywayTableFailure))
                     .isEqualTo(PG_INSUFFICIENT_PRIVILEGE_STATE)
+
+                val tempTableFailure =
+                    assertThrows<Throwable> {
+                        appClient.inSystemTransaction {
+                            transaction.exec("CREATE TEMP TABLE attacker_accounts (id UUID)")
+                        }
+                    }
+                assertThat(PostgresTestHarness.extractSqlState(tempTableFailure))
+                    .isEqualTo(PG_INSUFFICIENT_PRIVILEGE_STATE)
             }
         }
 
@@ -106,7 +135,7 @@ class FlywayMigrationIntegrationTest {
                 )
 
             DatabaseBootstrap.initialize(localConfig).use { resources ->
-                assertThat(resources.migrationSummary?.migrationsExecuted).isEqualTo(2)
+                assertThat(resources.migrationSummary?.migrationsExecuted).isEqualTo(3)
                 assertThat(resources.seededLocalData).isTrue()
                 assertThat(resources.healthCheck.isReady()).isTrue()
 
@@ -170,7 +199,7 @@ class FlywayMigrationIntegrationTest {
             """
             SELECT relname, relrowsecurity, relforcerowsecurity
             FROM pg_class
-            WHERE relname IN ('accounts', 'devices')
+            WHERE relname IN ('accounts', 'devices', 'linked_identities')
             """.trimIndent()
         connection.createStatement().use { stmt ->
             stmt.executeQuery(sql).use { rs ->
@@ -182,4 +211,67 @@ class FlywayMigrationIntegrationTest {
         }
         return flags
     }
+
+    private fun queryLinkedIdentityColumns(config: MigrationConfig): List<String> =
+        HikariDataSourceFactory.createMigratorDataSource(config).use { ds ->
+            ds.connection.use(::readLinkedIdentityColumns)
+        }
+
+    private fun readLinkedIdentityColumns(connection: Connection): List<String> {
+        val cols = mutableListOf<String>()
+        val sql = "SELECT column_name FROM information_schema.columns WHERE table_name = 'linked_identities'"
+        connection.createStatement().use { stmt ->
+            stmt.executeQuery(sql).use { rs ->
+                while (rs.next()) {
+                    cols += rs.getString("column_name")
+                }
+            }
+        }
+        return cols
+    }
+
+    private fun querySecurityDefinerFunctions(config: MigrationConfig): Map<String, Pair<Boolean, List<String>>> =
+        HikariDataSourceFactory.createMigratorDataSource(config).use { ds ->
+            ds.connection.use(::readSecurityDefinerFunctions)
+        }
+
+    private fun readSecurityDefinerFunctions(connection: Connection): Map<String, Pair<Boolean, List<String>>> {
+        val functions = mutableMapOf<String, Pair<Boolean, List<String>>>()
+        val sql =
+            """
+            SELECT proname, prosecdef, proconfig
+            FROM pg_proc
+            WHERE proname IN ('resolve_account_by_linked_identity', 'merge_account_core')
+            """.trimIndent()
+        connection.createStatement().use { stmt ->
+            stmt.executeQuery(sql).use { rs ->
+                while (rs.next()) {
+                    val proconfig =
+                        (rs.getArray("proconfig")?.array as? Array<*>)
+                            ?.map { it.toString() }
+                            .orEmpty()
+                    functions[rs.getString("proname")] = rs.getBoolean("prosecdef") to proconfig
+                }
+            }
+        }
+        return functions
+    }
+
+    private fun hasTempPrivilege(
+        config: MigrationConfig,
+        roleName: String,
+    ): Boolean =
+        HikariDataSourceFactory.createMigratorDataSource(config).use { ds ->
+            ds.connection.use { connection ->
+                connection
+                    .prepareStatement("SELECT has_database_privilege(?, current_database(), 'TEMPORARY')")
+                    .use { stmt ->
+                        stmt.setString(1, roleName)
+                        stmt.executeQuery().use { rs ->
+                            assertThat(rs.next()).isTrue()
+                            rs.getBoolean(1)
+                        }
+                    }
+            }
+        }
 }

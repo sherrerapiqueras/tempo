@@ -91,6 +91,9 @@ class CloudAccountRepositoryImplTest {
 
             assertThat(repository.currentAccount.value).isNull()
             assertThat(repository.createAnonymousAccount()).isEqualTo(CloudResult.Failure(CloudError.Disabled))
+            assertThat(repository.getAccountSummary()).isEqualTo(CloudResult.Failure(CloudError.Disabled))
+            assertThat(repository.linkGoogleAccount("tok")).isEqualTo(CloudResult.Failure(CloudError.Disabled))
+            assertThat(repository.signInWithGoogle("tok")).isEqualTo(CloudResult.Failure(CloudError.Disabled))
             assertThat(repository.listDevices()).isEqualTo(CloudResult.Failure(CloudError.Disabled))
             assertThat(repository.revokeDevice("dev-2")).isEqualTo(CloudResult.Failure(CloudError.Disabled))
             assertThat(repository.checkSecretRestore()).isEqualTo(CloudRestoreState.Unknown)

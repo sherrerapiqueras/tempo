@@ -43,6 +43,7 @@ class StatusPagesTest {
             "FORBIDDEN",
             "NOT_FOUND",
             "CONFLICT",
+            "ACCOUNT_MERGE_REQUIRED",
             "SYNC_CURSOR_EXPIRED",
             "INBOX_NOT_SHAREABLE",
             "RATE_LIMITED",
@@ -56,6 +57,10 @@ class StatusPagesTest {
         assertThat(ErrorCode.FORBIDDEN.httpStatus).isEqualTo(HttpStatusCode.Forbidden)
         assertThat(ErrorCode.NOT_FOUND.httpStatus).isEqualTo(HttpStatusCode.NotFound)
         assertThat(ErrorCode.CONFLICT.httpStatus).isEqualTo(HttpStatusCode.Conflict)
+        assertThat(ErrorCode.ACCOUNT_MERGE_REQUIRED.httpStatus).isEqualTo(HttpStatusCode.Conflict)
+        assertThat(ErrorCode.ACCOUNT_MERGE_REQUIRED.retryable).isFalse()
+        assertThat(ErrorCode.ACCOUNT_MERGE_REQUIRED.typeUri)
+            .isEqualTo("https://tempo.mandrecode.com/errors/account-merge-required")
         assertThat(ErrorCode.SYNC_CURSOR_EXPIRED.httpStatus).isEqualTo(HttpStatusCode.Gone)
         assertThat(ErrorCode.INBOX_NOT_SHAREABLE.httpStatus).isEqualTo(HttpStatusCode.UnprocessableEntity)
         assertThat(ErrorCode.RATE_LIMITED.httpStatus).isEqualTo(HttpStatusCode.TooManyRequests)

@@ -33,6 +33,7 @@ class AppConfigTest {
         assertThat(config.authJwtPreviousSecret).isNull()
         assertThat(config.authTokenPepper).isEqualTo(SecretValue(AppConfig.LOCAL_DEFAULT_AUTH_TOKEN_PEPPER))
         assertThat(config.authJwtIssuer).isEqualTo(AppConfig.DEFAULT_AUTH_JWT_ISSUER)
+        assertThat(config.googleOauthClientIds).isEmpty()
         assertThat(config.trustedProxyHops).isEqualTo(AppConfig.DEFAULT_TRUSTED_PROXY_HOPS)
     }
 
@@ -187,6 +188,7 @@ class AppConfigTest {
             )
         assertThat(config.authJwtPreviousSecret).isNull()
         assertThat(config.authJwtIssuer).isEqualTo(AppConfig.DEFAULT_AUTH_JWT_ISSUER)
+        assertThat(config.googleOauthClientIds).isEmpty()
     }
 
     @Test
@@ -328,6 +330,34 @@ class AppConfigTest {
 
         val withoutPrevious = AppConfig.localDefaults()
         assertThat(withoutPrevious.toSafeSummary()).contains("authJwtPreviousSecret=null")
+    }
+
+    @Test
+    fun `fromEnv parses GOOGLE_OAUTH_CLIENT_IDS comma-separated list with trimming and deduplication`() {
+        val config =
+            AppConfig.fromEnv(
+                mapOf(
+                    AppConfig.ENV_TEMPO_ENV to "local",
+                    AppConfig.ENV_GOOGLE_OAUTH_CLIENT_IDS to
+                        " client-a.apps.googleusercontent.com , , client-b.apps.googleusercontent.com , " +
+                        "client-a.apps.googleusercontent.com ",
+                ),
+            )
+        assertThat(config.googleOauthClientIds)
+            .containsExactly(
+                "client-a.apps.googleusercontent.com",
+                "client-b.apps.googleusercontent.com",
+            ).inOrder()
+        assertThat(config.toSafeSummary()).contains("googleOauthClientIdsCount=2")
+
+        val blank =
+            AppConfig.fromEnv(
+                mapOf(
+                    AppConfig.ENV_TEMPO_ENV to "local",
+                    AppConfig.ENV_GOOGLE_OAUTH_CLIENT_IDS to "  ,  ",
+                ),
+            )
+        assertThat(blank.googleOauthClientIds).isEmpty()
     }
 
     @Test

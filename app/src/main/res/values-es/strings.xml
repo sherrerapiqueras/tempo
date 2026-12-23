@@ -892,4 +892,28 @@
     <string name="drive_backup_transfer_passphrase_unavailable">Google Play Services Block Store no está disponible en este dispositivo. Tu frase permanece solo en este dispositivo.</string>
     <string name="drive_backup_transfer_passphrase_failed">No se pudo actualizar la protección de transferencia. Inténtalo de nuevo.</string>
     <string name="drive_backup_transfer_passphrase_missing">Configura primero una frase de copia antes de activar la transferencia entre dispositivos.</string>
+
+    <!-- Google account linking and recovery (#292) -->
+    <string name="cloud_account_sign_in_google_action">Iniciar sesión con Google</string>
+    <string name="cloud_account_sign_in_google_hint">¿Ya vinculaste una cuenta de Google en otro teléfono? Recupera aquí tu cuenta de Tempo.</string>
+    <string name="cloud_account_linking_section_title">Recuperación de la cuenta</string>
+    <string name="cloud_account_link_google_title">Vincular cuenta de Google</string>
+    <string name="cloud_account_link_google_description">Opcional. Recupera tu cuenta en la nube en otro dispositivo sin perder el acceso. Tempo nunca guarda tu correo electrónico.</string>
+    <string name="cloud_account_link_google_action">Vincular cuenta de Google</string>
+    <string name="cloud_account_linked_google_title">Vinculada con Google</string>
+    <string name="cloud_account_linked_google_description">Puedes recuperar tu cuenta en la nube con Google en otro dispositivo. Tempo no guarda tu correo electrónico.</string>
+    <string name="cloud_account_linked_google_local_label">Guardado solo en este dispositivo: %1$s</string>
+    <string name="cloud_account_link_success">Cuenta de Google vinculada</string>
+    <string name="cloud_account_already_linked">Esta cuenta de Google ya está vinculada</string>
+    <string name="cloud_account_switched_success">Cambiaste a tu cuenta existente vinculada con Google</string>
+    <string name="cloud_account_merged_success">Cuentas combinadas en tu cuenta vinculada con Google</string>
+    <string name="cloud_account_sign_in_success">Cuenta en la nube recuperada</string>
+    <string name="cloud_account_merge_dialog_title">¿Combinar cuentas en la nube?</string>
+    <string name="cloud_account_merge_dialog_message">Esta cuenta de Google ya está vinculada a otra cuenta de Tempo. Combinar moverá este dispositivo y cualquier lista compartida a esa cuenta existente.</string>
+    <string name="cloud_account_merge_confirm">Combinar cuentas</string>
+    <string name="cloud_account_error_account_not_found">Aún no hay ninguna cuenta de Tempo vinculada a esa cuenta de Google. Crea primero una cuenta anónima y vincula Google desde ajustes.</string>
+    <string name="cloud_account_error_provider_unavailable">La vinculación con Google no está configurada en el servidor de Tempo ahora mismo.</string>
+    <string name="cloud_account_error_sign_in_no_credential">No hay ninguna cuenta de Google disponible en este dispositivo.</string>
+    <string name="cloud_account_error_sign_in_not_configured">El inicio de sesión con Google no está configurado en esta versión.</string>
+    <string name="cloud_account_error_sign_in_failed">No se pudo verificar tu inicio de sesión con Google. Inténtalo de nuevo.</string>
 </resources>

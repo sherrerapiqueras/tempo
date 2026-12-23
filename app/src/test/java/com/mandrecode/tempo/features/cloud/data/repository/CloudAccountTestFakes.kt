@@ -20,6 +20,7 @@ import kotlinx.serialization.json.Json
 
 internal class FakeCredentialStore(
     var stored: CloudCredential? = null,
+    var storedLabel: String? = null,
 ) : CloudCredentialStore {
     var clearCalls = 0
     var saveCalls = 0
@@ -30,12 +31,32 @@ internal class FakeCredentialStore(
     override fun save(credential: CloudCredential) {
         failSaveWith?.let { throw it }
         saveCalls++
+        if (stored?.accountId != credential.accountId) {
+            storedLabel = null
+        }
         stored = credential
+    }
+
+    override fun save(
+        credential: CloudCredential,
+        displayLabel: String?,
+    ) {
+        failSaveWith?.let { throw it }
+        saveCalls++
+        stored = credential
+        storedLabel = displayLabel?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    override fun readDisplayLabel(): String? = storedLabel
+
+    override fun saveDisplayLabel(displayLabel: String?) {
+        storedLabel = displayLabel?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     override fun clear() {
         clearCalls++
         stored = null
+        storedLabel = null
     }
 }
 

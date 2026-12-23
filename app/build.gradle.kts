@@ -116,11 +116,12 @@ kover {
                     "com.mandrecode.tempo.infrastructure.backup.drive.DriveBackupNotifier*",
                     "com.mandrecode.tempo.infrastructure.backup.drive.DriveBackupSchedulerImpl*",
                     "com.mandrecode.tempo.infrastructure.backup.drive.DriveBackupWorker*",
-                    // Cloud account (#290, #291): AndroidKeyStore KeyGenParameterSpec and Play Services
-                    // Block Store IPC glue only; store rotation, E2EE gating, serialization, and
-                    // fail-closed rules are unit-tested.
+                    // Cloud account (#290, #291, #292): AndroidKeyStore KeyGenParameterSpec, Play Services
+                    // Block Store, and Credential Manager IPC glue only; store rotation, E2EE gating,
+                    // serialization, linking/merge, and fail-closed rules are unit-tested.
                     "com.mandrecode.tempo.infrastructure.cloud.AndroidCloudKeyProvider*",
                     "com.mandrecode.tempo.infrastructure.cloud.PlayServicesBlockStoreGateway*",
+                    "com.mandrecode.tempo.infrastructure.cloud.CredentialManagerGoogleSignInGateway*",
                     "com.mandrecode.tempo.core.ui.util.AnimationUtils*",
                     "com.mandrecode.tempo.core.ui.util.FrozenState*",
                     "com.mandrecode.tempo.util.AppVersionProviderImpl",
@@ -208,6 +209,17 @@ fun apiBaseUrlValue(defaultValue: String): String {
     return "\"$escaped\""
 }
 
+fun googleWebClientIdValue(): String {
+    val raw =
+        providers
+            .gradleProperty("tempo.googleWebClientId")
+            .orNull
+            ?.trim()
+            .orEmpty()
+    val escaped = raw.replace("\\", "\\\\").replace("\"", "\\\"")
+    return "\"$escaped\""
+}
+
 val releaseApiBaseUrl = providers.gradleProperty("tempo.apiBaseUrl").map { it.trim() }.orElse("")
 val validateReleaseApiBaseUrl =
     tasks.register("validateReleaseApiBaseUrl") {
@@ -277,6 +289,7 @@ configure<com.android.build.api.dsl.ApplicationExtension> {
             "\"https://github.com/sherrerapiqueras/tempo/blob/main/docs/PRIVACY_POLICY.md\"",
         )
         buildConfigField("String", "COMMIT_SHA", "\"$appCommitSha\"")
+        buildConfigField("String", "TEMPO_GOOGLE_WEB_CLIENT_ID", googleWebClientIdValue())
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -401,6 +414,9 @@ dependencies {
     implementation(libs.kotlinx.collections.immutable)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.play.services)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.googleid)
     implementation(libs.play.services.auth)
     implementation(libs.play.services.auth.blockstore)
     implementation(libs.kotlinx.datetime)

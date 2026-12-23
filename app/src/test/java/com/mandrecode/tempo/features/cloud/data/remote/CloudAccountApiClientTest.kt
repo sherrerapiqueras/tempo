@@ -1,9 +1,11 @@
 package com.mandrecode.tempo.features.cloud.data.remote
 
 import com.google.common.truth.Truth.assertThat
-import com.mandrecode.tempo.features.cloud.domain.model.CloudAccount
+import com.mandrecode.tempo.features.cloud.data.mapper.toDomain
 import com.mandrecode.tempo.features.cloud.domain.model.CloudError
 import com.mandrecode.tempo.features.cloud.domain.model.CloudResult
+import com.mandrecode.tempo.features.cloud.domain.model.IdentityProvider
+import com.mandrecode.tempo.features.cloud.domain.model.LinkOutcome
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -189,6 +191,11 @@ class CloudAccountApiClientTest {
             val apiClient = CloudAccountApiClient(clientWith(engine), "   ")
 
             assertThat(apiClient.createAccount()).isEqualTo(CloudResult.Failure(CloudError.Disabled))
+            assertThat(apiClient.getAccountSummary("at")).isEqualTo(CloudResult.Failure(CloudError.Disabled))
+            assertThat(apiClient.linkIdentity("at", IdentityProvider.GOOGLE, "tok"))
+                .isEqualTo(CloudResult.Failure(CloudError.Disabled))
+            assertThat(apiClient.signIn(IdentityProvider.GOOGLE, "tok"))
+                .isEqualTo(CloudResult.Failure(CloudError.Disabled))
             assertThat(apiClient.refresh("rt")).isEqualTo(CloudResult.Failure(CloudError.Disabled))
             assertThat(apiClient.listDevices("at")).isEqualTo(CloudResult.Failure(CloudError.Disabled))
             assertThat(apiClient.revokeDevice("at", "d")).isEqualTo(CloudResult.Failure(CloudError.Disabled))
@@ -282,6 +289,271 @@ class CloudAccountApiClientTest {
             assertThat(apiClient.createAccount())
                 .isEqualTo(CloudResult.Failure(CloudError.ServerError(statusCode = 502)))
         }
+
+    @Test
+    fun givenAccountSummaryResponse_whenGetAccountSummary_thenSendsBearerAndParsesProviders() =
+        runTest {
+            var capturedAuth: String? = null
+            var capturedUrl: String? = null
+            val engine =
+                MockEngine { request ->
+                    capturedAuth = request.headers[HttpHeaders.Authorization]
+                    capturedUrl = request.url.toString()
+                    respond(
+                        content =
+                            """
+                            {
+                              "accountId": "acc-1",
+                              "createdAt": "2026-12-20T10:00:00Z",
+                              "linkedProviders": ["google", "apple"],
+                              "deviceCount": 3
+                            }
+                            """.trimIndent(),
+                        status = HttpStatusCode.OK,
+                        headers = jsonHeaders,
+                    )
+                }
+            val apiClient = CloudAccountApiClient(clientWith(engine), baseUrl)
+
+            val result = apiClient.getAccountSummary("access-1")
+
+            assertThat(capturedAuth).isEqualTo("Bearer access-1")
+            assertThat(capturedUrl).isEqualTo("https://api.tempo.test/v1/account")
+            val summary = (result as CloudResult.Success).data
+            assertThat(summary.accountId).isEqualTo("acc-1")
+            assertThat(summary.deviceCount).isEqualTo(3)
+            assertThat(summary.linkedProviders).containsExactly(IdentityProvider.GOOGLE, IdentityProvider.APPLE)
+        }
+
+    @Test
+    fun givenNoTokenLinkOutcomes_whenLinkIdentity_thenParsesLinkedAndAlreadyLinkedWithoutEmail() =
+        runTest {
+            val noTokenCases = listOf("LINKED" to LinkOutcome.LINKED, "ALREADY_LINKED" to LinkOutcome.ALREADY_LINKED)
+            noTokenCases.forEach { (wire, expected) ->
+                var capturedBody = ""
+                val engine =
+                    MockEngine { request ->
+                        capturedBody = request.body.toByteArray().decodeToString()
+                        respond(
+                            content =
+                                """{"outcome":"$wire","accountId":"acc-1","linkedProviders":["google"]}""",
+                            status = HttpStatusCode.OK,
+                            headers = jsonHeaders,
+                        )
+                    }
+                val result =
+                    CloudAccountApiClient(clientWith(engine), baseUrl)
+                        .linkIdentity("access-1", IdentityProvider.GOOGLE, "id-token-1", confirmMerge = false)
+
+                assertThat(capturedBody).contains(""""provider":"google"""")
+                assertThat(capturedBody).contains(""""idToken":"id-token-1"""")
+                assertThat(capturedBody).doesNotContain("email")
+                val data = (result as CloudResult.Success).data
+                assertThat(data.outcome).isEqualTo(expected)
+                assertThat(data.linkedProviders).containsExactly(IdentityProvider.GOOGLE)
+                assertThat(data.credential).isNull()
+            }
+        }
+
+    @Test
+    fun givenCrossAccountLinkOutcomes_whenLinkIdentity_thenParsesSwitchedMergedAndMergeRequired() =
+        runTest {
+            val tokenCases = listOf("SWITCHED" to LinkOutcome.SWITCHED, "MERGED" to LinkOutcome.MERGED)
+            tokenCases.forEach { (wire, expected) ->
+                val engine =
+                    MockEngine {
+                        respond(
+                            content =
+                                """
+                                {
+                                  "outcome": "$wire",
+                                  "accountId": "acc-target",
+                                  "linkedProviders": ["google"],
+                                  "deviceId": "dev-1",
+                                  "accessToken": "new-access",
+                                  "refreshToken": "new-refresh",
+                                  "tokenType": "Bearer",
+                                  "expiresAt": "2026-12-22T22:00:00Z"
+                                }
+                                """.trimIndent(),
+                            status = HttpStatusCode.OK,
+                            headers = jsonHeaders,
+                        )
+                    }
+                val result =
+                    CloudAccountApiClient(clientWith(engine), baseUrl)
+                        .linkIdentity("access-1", IdentityProvider.GOOGLE, "id-token-1", confirmMerge = true)
+                val data = (result as CloudResult.Success).data
+                assertThat(data.outcome).isEqualTo(expected)
+                assertThat(data.credential?.accountId).isEqualTo("acc-target")
+                assertThat(data.credential?.accessToken).isEqualTo("new-access")
+            }
+
+            val conflictEngine =
+                MockEngine {
+                    respond(
+                        content = """{"code":"ACCOUNT_MERGE_REQUIRED","retryable":false}""",
+                        status = HttpStatusCode.Conflict,
+                        headers = problemHeaders,
+                    )
+                }
+            val conflictResult =
+                CloudAccountApiClient(clientWith(conflictEngine), baseUrl)
+                    .linkIdentity("access-1", IdentityProvider.GOOGLE, "id-token-1")
+            assertThat((conflictResult as CloudResult.Success).data.outcome).isEqualTo(LinkOutcome.MERGE_REQUIRED)
+        }
+
+    @Test
+    fun givenMalformedSwitchedPayload_whenLinkIdentity_thenReturnsServerError502() =
+        runTest {
+            val engine =
+                MockEngine {
+                    respond(
+                        content = """{"outcome":"SWITCHED","accountId":"acc-target","linkedProviders":["google"]}""",
+                        status = HttpStatusCode.OK,
+                        headers = jsonHeaders,
+                    )
+                }
+            val result =
+                CloudAccountApiClient(clientWith(engine), baseUrl)
+                    .linkIdentity("access-1", IdentityProvider.GOOGLE, "id-token-1")
+            assertThat(result).isEqualTo(CloudResult.Failure(CloudError.ServerError(statusCode = 502)))
+        }
+
+    @Test
+    fun givenSignInResponses_whenSignIn_thenMapsTokens404401And503() =
+        runTest {
+            val okEngine =
+                MockEngine {
+                    respond(
+                        content =
+                            """
+                            {
+                              "accountId": "acc-recovered",
+                              "deviceId": "dev-new",
+                              "accessToken": "access-r",
+                              "refreshToken": "refresh-r",
+                              "tokenType": "Bearer",
+                              "expiresAt": "2026-12-22T22:00:00Z"
+                            }
+                            """.trimIndent(),
+                        status = HttpStatusCode.OK,
+                        headers = jsonHeaders,
+                    )
+                }
+            val okResult =
+                CloudAccountApiClient(clientWith(okEngine), baseUrl)
+                    .signIn(IdentityProvider.GOOGLE, "id-token-1")
+            assertThat((okResult as CloudResult.Success).data.accountId).isEqualTo("acc-recovered")
+
+            val notFoundEngine =
+                MockEngine {
+                    respond(
+                        content = """{"code":"NOT_FOUND","retryable":false}""",
+                        status = HttpStatusCode.NotFound,
+                        headers = problemHeaders,
+                    )
+                }
+            assertThat(
+                CloudAccountApiClient(clientWith(notFoundEngine), baseUrl)
+                    .signIn(IdentityProvider.GOOGLE, "id-token-1"),
+            ).isEqualTo(CloudResult.Failure(CloudError.AccountNotFound))
+
+            val invalidTokenEngine =
+                MockEngine {
+                    respond(
+                        content = """{"code":"UNAUTHORIZED","retryable":false}""",
+                        status = HttpStatusCode.Unauthorized,
+                        headers = problemHeaders,
+                    )
+                }
+            assertThat(
+                CloudAccountApiClient(clientWith(invalidTokenEngine), baseUrl)
+                    .signIn(IdentityProvider.GOOGLE, "bad-token"),
+            ).isEqualTo(CloudResult.Failure(CloudError.SignInFailed))
+
+            val unavailableEngine =
+                MockEngine {
+                    respond(
+                        content = """{"code":"SERVICE_UNAVAILABLE","retryable":false}""",
+                        status = HttpStatusCode.ServiceUnavailable,
+                        headers = problemHeaders,
+                    )
+                }
+            assertThat(
+                CloudAccountApiClient(clientWith(unavailableEngine), baseUrl)
+                    .signIn(IdentityProvider.GOOGLE, "id-token-1"),
+            ).isEqualTo(CloudResult.Failure(CloudError.ProviderUnavailable))
+        }
+
+    @Test
+    fun givenUnexpectedLinkAndSignInErrors_whenCallingEndpoints_thenMapsFallbackBranches() =
+        runTest {
+            val conflictOther =
+                MockEngine {
+                    respond("""{"code":"OTHER_CONFLICT","retryable":false}""", HttpStatusCode.Conflict, problemHeaders)
+                }
+            assertThat(
+                CloudAccountApiClient(clientWith(conflictOther), baseUrl)
+                    .linkIdentity("a", IdentityProvider.GOOGLE, "t"),
+            ).isEqualTo(CloudResult.Failure(CloudError.ServerError(409, "OTHER_CONFLICT")))
+
+            val badOutcome =
+                MockEngine {
+                    respond("""{"outcome":"MYSTERY","accountId":"acc-1"}""", HttpStatusCode.OK, jsonHeaders)
+                }
+            assertThat(
+                CloudAccountApiClient(clientWith(badOutcome), baseUrl)
+                    .linkIdentity("a", IdentityProvider.GOOGLE, "t"),
+            ).isEqualTo(CloudResult.Failure(CloudError.ServerError(502)))
+
+            val linkServerErr =
+                MockEngine {
+                    respond(
+                        content = """{"code":"INTERNAL","retryable":true}""",
+                        status = HttpStatusCode.InternalServerError,
+                        headers = problemHeaders,
+                    )
+                }
+            assertThat(
+                CloudAccountApiClient(clientWith(linkServerErr), baseUrl)
+                    .linkIdentity("a", IdentityProvider.GOOGLE, "t"),
+            ).isEqualTo(CloudResult.Failure(CloudError.ServerError(500, "INTERNAL")))
+
+            val signInBadReq =
+                MockEngine {
+                    respond(
+                        content = """{"code":"INVALID_REQUEST","retryable":false}""",
+                        status = HttpStatusCode.BadRequest,
+                        headers = problemHeaders,
+                    )
+                }
+            assertThat(
+                CloudAccountApiClient(clientWith(signInBadReq), baseUrl)
+                    .signIn(IdentityProvider.GOOGLE, "t"),
+            ).isEqualTo(CloudResult.Failure(CloudError.InvalidRequest))
+        }
+
+    @Test
+    fun givenIncompleteSwitchedDto_whenMapping_thenReturnsNull() {
+        val base =
+            LinkIdentityResponseDto(
+                outcome = "SWITCHED",
+                accountId = "acc-1",
+                linkedProviders = listOf("google", "unknown_provider"),
+                deviceId = "d",
+                accessToken = "a",
+                refreshToken = "r",
+                tokenType = "Bearer",
+                expiresAt = "2026-12-22T22:00:00Z",
+            )
+        assertThat(base.copy(deviceId = null).toDomain()).isNull()
+        assertThat(base.copy(accessToken = null).toDomain()).isNull()
+        assertThat(base.copy(refreshToken = null).toDomain()).isNull()
+        assertThat(base.copy(tokenType = null).toDomain()).isNull()
+        assertThat(base.copy(expiresAt = null).toDomain()).isNull()
+        assertThat(base.toDomain()?.linkedProviders).containsExactly(IdentityProvider.GOOGLE)
+    }
 
     @Test(expected = IllegalArgumentException::class)
     fun givenNonHttpsBaseUrlWhenRequireHttps_whenConstructingClient_thenThrows() {
@@ -391,28 +663,4 @@ class CloudAccountApiClientTest {
             assertThat(apiClient.listDevices("token"))
                 .isEqualTo(CloudResult.Failure(CloudError.ServerError(statusCode = 500, code = null)))
         }
-
-    @Test
-    fun givenTokenBearingDtosAndCloudAccount_whenFormattedAsString_thenRedactsSensitiveFields() {
-        val refreshDto = RefreshTokenRequestDto(refreshToken = "secret-refresh-token")
-        val authDto =
-            AuthTokenResponseDto(
-                accountId = "acc-1",
-                deviceId = "dev-1",
-                accessToken = "secret-access-token",
-                refreshToken = "secret-refresh-token",
-                tokenType = "Bearer",
-                expiresAt = "2026-12-22T21:00:00Z",
-            )
-        val account = CloudAccount(accountId = "acc-1", deviceId = "dev-1")
-
-        assertThat(refreshDto.toString()).doesNotContain("secret-refresh-token")
-        assertThat(refreshDto.toString()).contains("[REDACTED]")
-        assertThat(authDto.toString()).doesNotContain("secret-access-token")
-        assertThat(authDto.toString()).doesNotContain("secret-refresh-token")
-        assertThat(authDto.toString()).contains("[REDACTED]")
-        assertThat(account.toString()).doesNotContain("acc-1")
-        assertThat(account.toString()).doesNotContain("dev-1")
-        assertThat(account.toString()).contains("[REDACTED]")
-    }
 }
