@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -26,6 +27,10 @@ import javax.inject.Singleton
  *   [CloudError.Disabled] without touching storage or the network.
  * - Initialization never sends network requests.
  * - Concurrent `401` responses coalesce onto at most one `POST /v1/auth/refresh` call.
+ * - Credential mutations (`createAnonymousAccount`, `saveCredential`, `clearCredentials`, and
+ *   token refresh) are serialized under [refreshMutex] and guarded by a mutation generation
+ *   counter plus `(accountId, deviceId)` verification so stale refresh responses never overwrite
+ *   or wipe a different account or trigger cross-account retries.
  * - Only a `401` from `/v1/auth/refresh` clears local credentials; transient errors keep them.
  */
 @Singleton
@@ -37,29 +42,39 @@ class CloudAccountRepositoryImpl
         private val featureFlags: FeatureFlags,
     ) : CloudAccountRepository {
         private val refreshMutex = Mutex()
+        internal val credentialGeneration = AtomicLong(0L)
+
+        private val isEnabled: Boolean
+            get() = featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)
 
         private val _currentAccount =
             MutableStateFlow(
-                if (isEnabled()) credentialStore.read()?.toAccount() else null,
+                if (isEnabled) credentialStore.read()?.toAccount() else null,
             )
 
         override val currentAccount: StateFlow<CloudAccount?> = _currentAccount.asStateFlow()
 
-        override suspend fun createAnonymousAccount(): CloudResult<CloudAccount> {
-            if (!isEnabled()) return CloudResult.Failure(CloudError.Disabled)
-            return when (val result = apiClient.createAccount()) {
-                is CloudResult.Success -> {
-                    credentialStore.save(result.data)
-                    val account = result.data.toAccount()
-                    _currentAccount.value = account
-                    CloudResult.Success(account)
-                }
+        override suspend fun createAnonymousAccount(): CloudResult<CloudAccount> =
+            if (!isEnabled) {
+                CloudResult.Failure(CloudError.Disabled)
+            } else {
+                refreshMutex.withLock {
+                    if (!isEnabled) {
+                        CloudResult.Failure(CloudError.Disabled)
+                    } else {
+                        when (val result = apiClient.createAccount()) {
+                            is CloudResult.Success -> {
+                                saveCredentialLocked(result.data)
+                                CloudResult.Success(result.data.toAccount())
+                            }
 
-                is CloudResult.Failure -> {
-                    result
+                            is CloudResult.Failure -> {
+                                result
+                            }
+                        }
+                    }
                 }
             }
-        }
 
         override suspend fun listDevices(): CloudResult<List<CloudDevice>> =
             executeAuthenticated { accessToken ->
@@ -67,33 +82,45 @@ class CloudAccountRepositoryImpl
             }
 
         override suspend fun revokeDevice(deviceId: String): CloudResult<Unit> {
-            val currentDeviceId = if (isEnabled()) credentialStore.read()?.deviceId else null
+            val initial = if (isEnabled) refreshMutex.withLock { credentialStore.read() } else null
             return when {
-                !isEnabled() -> {
+                !isEnabled -> {
                     CloudResult.Failure(CloudError.Disabled)
                 }
 
-                currentDeviceId == null -> {
+                initial == null -> {
                     CloudResult.Failure(CloudError.NotSignedIn)
                 }
 
                 else -> {
                     val result =
-                        executeAuthenticated { accessToken ->
+                        executeAuthenticated(initial) { accessToken ->
                             apiClient.revokeDevice(accessToken = accessToken, deviceId = deviceId)
                         }
-                    if (result is CloudResult.Success && deviceId == currentDeviceId) {
-                        clearCredentials()
+                    if (result is CloudResult.Success && deviceId == initial.deviceId) {
+                        clearCredentialsIfMatching(accountId = initial.accountId, deviceId = initial.deviceId)
                     }
                     result
                 }
             }
         }
 
-        private suspend fun <T> executeAuthenticated(block: suspend (String) -> CloudResult<T>): CloudResult<T> {
-            val initial = if (isEnabled()) credentialStore.read() else null
+        internal suspend fun saveCredential(credential: CloudCredential) {
+            refreshMutex.withLock { saveCredentialLocked(credential) }
+        }
+
+        internal suspend fun clearCredentials() {
+            refreshMutex.withLock { clearCredentialsLocked() }
+        }
+
+        private suspend fun <T> executeAuthenticated(
+            knownInitial: CloudCredential? = null,
+            block: suspend (String) -> CloudResult<T>,
+        ): CloudResult<T> {
+            val initial =
+                knownInitial ?: if (isEnabled) refreshMutex.withLock { credentialStore.read() } else null
             return when {
-                !isEnabled() -> {
+                !isEnabled -> {
                     CloudResult.Failure(CloudError.Disabled)
                 }
 
@@ -104,7 +131,7 @@ class CloudAccountRepositoryImpl
                 else -> {
                     val firstResult = block(initial.accessToken)
                     if (firstResult is CloudResult.Failure && firstResult.error == CloudError.SessionRevoked) {
-                        when (val refreshResult = refreshAccessToken(staleAccessToken = initial.accessToken)) {
+                        when (val refreshResult = refreshAccessTokenLocked(initial)) {
                             is CloudResult.Success -> block(refreshResult.data)
                             is CloudResult.Failure -> refreshResult
                         }
@@ -115,40 +142,82 @@ class CloudAccountRepositoryImpl
             }
         }
 
-        private suspend fun refreshAccessToken(staleAccessToken: String): CloudResult<String> =
+        private suspend fun refreshAccessTokenLocked(initial: CloudCredential): CloudResult<String> =
             refreshMutex.withLock {
                 val current = credentialStore.read()
-                if (current == null) {
-                    _currentAccount.value = null
-                    return@withLock CloudResult.Failure(CloudError.SessionRevoked)
+                when {
+                    current == null -> {
+                        _currentAccount.value = null
+                        CloudResult.Failure(CloudError.SessionRevoked)
+                    }
+
+                    !current.sameIdentityAs(initial) -> {
+                        CloudResult.Failure(CloudError.SessionRevoked)
+                    }
+
+                    current.accessToken != initial.accessToken -> {
+                        CloudResult.Success(current.accessToken)
+                    }
+
+                    else -> {
+                        performRefreshLocked(current)
+                    }
                 }
-                if (current.accessToken != staleAccessToken) {
-                    return@withLock CloudResult.Success(current.accessToken)
-                }
-                when (val result = apiClient.refresh(current.refreshToken)) {
+            }
+
+        private suspend fun performRefreshLocked(current: CloudCredential): CloudResult<String> {
+            val generationBeforeRefresh = credentialGeneration.get()
+            val result = apiClient.refresh(current.refreshToken)
+            val after = credentialStore.read()
+            val stateChanged =
+                credentialGeneration.get() != generationBeforeRefresh ||
+                    after == null ||
+                    !after.sameIdentityAs(current) ||
+                    after.accessToken != current.accessToken
+            return if (stateChanged) {
+                CloudResult.Failure(CloudError.SessionRevoked)
+            } else {
+                when (result) {
                     is CloudResult.Success -> {
-                        saveCredential(result.data)
+                        saveCredentialLocked(result.data)
                         CloudResult.Success(result.data.accessToken)
                     }
 
                     is CloudResult.Failure -> {
                         if (result.error == CloudError.SessionRevoked) {
-                            clearCredentials()
+                            clearCredentialsLocked()
                         }
                         result
                     }
                 }
             }
+        }
 
-        private fun saveCredential(credential: CloudCredential) {
+        private suspend fun clearCredentialsIfMatching(
+            accountId: String,
+            deviceId: String,
+        ) {
+            refreshMutex.withLock {
+                val current = credentialStore.read()
+                if (current != null && current.accountId == accountId && current.deviceId == deviceId) {
+                    clearCredentialsLocked()
+                }
+            }
+        }
+
+        private fun saveCredentialLocked(credential: CloudCredential) {
             credentialStore.save(credential)
+            credentialGeneration.incrementAndGet()
             _currentAccount.value = credential.toAccount()
         }
 
-        private fun clearCredentials() {
+        private fun clearCredentialsLocked() {
             credentialStore.clear()
+            credentialGeneration.incrementAndGet()
             _currentAccount.value = null
         }
-
-        private fun isEnabled(): Boolean = featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)
     }
+
+private fun CloudCredential.sameIdentityAs(other: CloudCredential): Boolean =
+    accountId == other.accountId &&
+        deviceId == other.deviceId

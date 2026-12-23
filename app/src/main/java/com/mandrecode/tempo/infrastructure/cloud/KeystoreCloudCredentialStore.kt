@@ -13,6 +13,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.security.GeneralSecurityException
+import java.security.ProviderException
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
@@ -54,9 +55,14 @@ class KeystoreCloudCredentialStore internal constructor(
         val current = aliasInUse()
         val next = if (current == KEY_ALIAS) KEY_ALIAS_ALTERNATE else KEY_ALIAS
         val plain = json.encodeToString(credential.toDto()).encodeToByteArray()
+        var committed = false
         try {
             val key = keyProvider.createFreshKey(next)
-            val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key) }
+            val cipher =
+                Cipher.getInstance(TRANSFORMATION).apply {
+                    init(Cipher.ENCRYPT_MODE, key)
+                    updateAAD(next.encodeToByteArray())
+                }
             val blob =
                 Base64.Default.encode(cipher.iv) + SEPARATOR + Base64.Default.encode(cipher.doFinal(plain))
             val saved =
@@ -66,28 +72,29 @@ class KeystoreCloudCredentialStore internal constructor(
                     .putString(KEY_ALIAS_IN_USE, next)
                     .commit()
             check(saved) { "Failed to persist cloud credentials" }
-        } catch (e: GeneralSecurityException) {
-            keyProvider.deleteKey(next)
-            throw e
-        } catch (e: IllegalStateException) {
-            keyProvider.deleteKey(next)
-            throw e
+            committed = true
         } finally {
             plain.fill(0)
+            if (!committed) {
+                deleteKeySafely(next)
+            }
         }
-        keyProvider.deleteKey(current)
+        deleteKeySafely(current)
     }
 
     @Synchronized
     override fun read(): CloudCredential? {
         val blob = prefs.getString(KEY_BLOB, null)
+        val alias = aliasInUse()
         val key =
             try {
-                if (blob != null) keyProvider.getKey(aliasInUse()) else null
+                if (blob != null) keyProvider.getKey(alias) else null
             } catch (_: GeneralSecurityException) {
                 null
+            } catch (_: ProviderException) {
+                null
             }
-        return if (blob == null || key == null) null else unwrap(blob, key)
+        return if (blob == null || key == null) null else unwrap(blob = blob, key = key, alias = alias)
     }
 
     @Synchronized
@@ -96,8 +103,18 @@ class KeystoreCloudCredentialStore internal constructor(
             remove(KEY_BLOB)
             remove(KEY_ALIAS_IN_USE)
         }
-        keyProvider.deleteKey(KEY_ALIAS)
-        keyProvider.deleteKey(KEY_ALIAS_ALTERNATE)
+        deleteKeySafely(KEY_ALIAS)
+        deleteKeySafely(KEY_ALIAS_ALTERNATE)
+    }
+
+    private fun deleteKeySafely(alias: String) {
+        try {
+            keyProvider.deleteKey(alias)
+        } catch (_: GeneralSecurityException) {
+            // Cleanup must not mask the original error or fail after commit.
+        } catch (_: ProviderException) {
+            // Cleanup must not mask the original error or fail after commit.
+        }
     }
 
     private fun aliasInUse(): String = prefs.getString(KEY_ALIAS_IN_USE, null) ?: KEY_ALIAS
@@ -105,13 +122,16 @@ class KeystoreCloudCredentialStore internal constructor(
     private fun unwrap(
         blob: String,
         key: SecretKey,
+        alias: String,
     ): CloudCredential? =
         try {
             val parts = blob.split(SEPARATOR, limit = 2)
             val iv = Base64.Default.decode(parts[0])
+            require(iv.size == GCM_IV_LENGTH_BYTES) { "Invalid GCM IV length" }
             val cipher =
                 Cipher.getInstance(TRANSFORMATION).apply {
                     init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv))
+                    updateAAD(alias.encodeToByteArray())
                 }
             val plain = cipher.doFinal(Base64.Default.decode(parts[1]))
             try {
@@ -120,6 +140,8 @@ class KeystoreCloudCredentialStore internal constructor(
                 plain.fill(0)
             }
         } catch (_: GeneralSecurityException) {
+            null
+        } catch (_: ProviderException) {
             null
         } catch (_: SerializationException) {
             null
@@ -137,6 +159,7 @@ class KeystoreCloudCredentialStore internal constructor(
         internal const val KEY_ALIAS_ALTERNATE = "tempo_cloud_credential_key_b"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val SEPARATOR = "."
+        private const val GCM_IV_LENGTH_BYTES = 12
         private const val GCM_TAG_LENGTH_BITS = 128
     }
 }

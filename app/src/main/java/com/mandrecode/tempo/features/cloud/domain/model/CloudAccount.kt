@@ -4,11 +4,15 @@ import kotlin.time.Instant
 
 /**
  * Identity summary for the user's opt-in anonymous cloud account (#290).
+ *
+ * [toString] deliberately redacts identifiers so they cannot leak into logs or crash reports.
  */
 data class CloudAccount(
     val accountId: String,
     val deviceId: String,
-)
+) {
+    override fun toString(): String = "CloudAccount(accountId=[REDACTED], deviceId=[REDACTED])"
+}
 
 /**
  * A device registered under the authenticated cloud account (#290).
