@@ -127,6 +127,7 @@ class CloudAccountApiClient internal constructor(
         provider: IdentityProvider,
         idToken: String,
         confirmMerge: Boolean = false,
+        nonce: String? = null,
     ): CloudResult<AccountLinkResult> =
         executeRequest {
             val response =
@@ -138,6 +139,7 @@ class CloudAccountApiClient internal constructor(
                             provider = provider.wireName,
                             idToken = idToken,
                             confirmMerge = confirmMerge,
+                            nonce = nonce?.trim()?.takeIf { it.isNotEmpty() },
                         ),
                     )
                 }
@@ -147,12 +149,19 @@ class CloudAccountApiClient internal constructor(
     suspend fun signIn(
         provider: IdentityProvider,
         idToken: String,
+        nonce: String? = null,
     ): CloudResult<CloudCredential> =
         executeRequest {
             val response =
                 httpClient.post("$normalizedBaseUrl$SIGN_IN_PATH") {
                     contentType(ContentType.Application.Json)
-                    setBody(SignInRequestDto(provider = provider.wireName, idToken = idToken))
+                    setBody(
+                        SignInRequestDto(
+                            provider = provider.wireName,
+                            idToken = idToken,
+                            nonce = nonce?.trim()?.takeIf { it.isNotEmpty() },
+                        ),
+                    )
                 }
             if (response.status.isSuccess()) {
                 CloudResult.Success(response.body<AuthTokenResponseDto>().toCredential())

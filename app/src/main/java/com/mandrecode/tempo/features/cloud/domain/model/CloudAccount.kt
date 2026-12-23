@@ -13,7 +13,8 @@ data class CloudAccount(
     val localDisplayLabel: String? = null,
 ) {
     override fun toString(): String =
-        "CloudAccount(accountId=[REDACTED], deviceId=[REDACTED], localDisplayLabel=[REDACTED])"
+        "CloudAccount(accountId=[REDACTED], deviceId=[REDACTED], " +
+            "localDisplayLabel=[REDACTED])"
 }
 
 /**
@@ -40,7 +41,7 @@ data class CloudCredential(
     val expiresAt: Instant,
 ) {
     override fun toString(): String =
-        "CloudCredential(accountId=$accountId, deviceId=$deviceId, tokenType=$tokenType, " +
+        "CloudCredential(accountId=[REDACTED], deviceId=[REDACTED], tokenType=$tokenType, " +
             "expiresAt=$expiresAt, accessToken=[REDACTED], refreshToken=[REDACTED])"
 
     fun toAccount(localDisplayLabel: String? = null): CloudAccount =

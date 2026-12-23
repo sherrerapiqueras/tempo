@@ -376,7 +376,11 @@ class KeystoreCloudCredentialStoreTest {
         val store = KeystoreCloudCredentialStore(prefsProvider = { prefs }, keyProvider = keyProvider)
 
         val key = keyProvider.createFreshKey(KeystoreCloudCredentialStore.KEY_ALIAS)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key) }
+        val cipher =
+            Cipher.getInstance("AES/GCM/NoPadding").apply {
+                init(Cipher.ENCRYPT_MODE, key)
+                updateAAD(KeystoreCloudCredentialStore.KEY_ALIAS.encodeToByteArray())
+            }
         val legacyJson =
             """
             {

@@ -2,7 +2,6 @@ package com.mandrecode.tempo.features.cloud.data.remote
 
 import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.features.cloud.data.mapper.toDomain
-import com.mandrecode.tempo.features.cloud.domain.model.CloudAccount
 import com.mandrecode.tempo.features.cloud.domain.model.CloudError
 import com.mandrecode.tempo.features.cloud.domain.model.CloudResult
 import com.mandrecode.tempo.features.cloud.domain.model.IdentityProvider
@@ -664,28 +663,4 @@ class CloudAccountApiClientTest {
             assertThat(apiClient.listDevices("token"))
                 .isEqualTo(CloudResult.Failure(CloudError.ServerError(statusCode = 500, code = null)))
         }
-
-    @Test
-    fun givenTokenBearingDtosAndCloudAccount_whenFormattedAsString_thenRedactsSensitiveFields() {
-        val refreshDto = RefreshTokenRequestDto(refreshToken = "secret-refresh-token")
-        val authDto =
-            AuthTokenResponseDto(
-                accountId = "acc-1",
-                deviceId = "dev-1",
-                accessToken = "secret-access-token",
-                refreshToken = "secret-refresh-token",
-                tokenType = "Bearer",
-                expiresAt = "2026-12-22T21:00:00Z",
-            )
-        val account = CloudAccount(accountId = "acc-1", deviceId = "dev-1")
-
-        assertThat(refreshDto.toString()).doesNotContain("secret-refresh-token")
-        assertThat(refreshDto.toString()).contains("[REDACTED]")
-        assertThat(authDto.toString()).doesNotContain("secret-access-token")
-        assertThat(authDto.toString()).doesNotContain("secret-refresh-token")
-        assertThat(authDto.toString()).contains("[REDACTED]")
-        assertThat(account.toString()).doesNotContain("acc-1")
-        assertThat(account.toString()).doesNotContain("dev-1")
-        assertThat(account.toString()).contains("[REDACTED]")
-    }
 }

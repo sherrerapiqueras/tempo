@@ -42,6 +42,7 @@ interface CloudAccountRepository {
         idToken: String,
         displayLabel: String? = null,
         confirmMerge: Boolean = false,
+        nonce: String? = null,
     ): CloudResult<AccountLinkResult>
 
     /**
@@ -52,6 +53,7 @@ interface CloudAccountRepository {
     suspend fun signInWithGoogle(
         idToken: String,
         displayLabel: String? = null,
+        nonce: String? = null,
     ): CloudResult<CloudAccount>
 
     /** Lists all devices registered to the current account. */
