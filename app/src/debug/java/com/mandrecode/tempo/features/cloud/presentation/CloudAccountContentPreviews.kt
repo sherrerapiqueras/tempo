@@ -112,7 +112,7 @@ private fun CloudAccountContentPreview(
 @Composable
 private fun CloudAccountSettingsSectionPreview() {
     TempoTheme {
-        SettingsSection(title = stringResource(R.string.settings_backup)) {
+        SettingsSection(title = stringResource(R.string.settings_accounts_and_sync)) {
             cloudAccountEntry(isActive = false, onOpenCloudAccount = {})
             cloudAccountEntry(isActive = true, onOpenCloudAccount = {})
         }

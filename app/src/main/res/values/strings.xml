@@ -421,9 +421,10 @@
     <string name="settings_language_subtitle">App Language</string>
 
     <!-- BACKUP SECTION -->
-    <string name="settings_backup">Accounts &amp; sync</string>
+    <string name="settings_backup">Backup &amp; Restore</string>
+    <string name="settings_accounts_and_sync">Accounts &amp; sync</string>
     <string name="backup_export_title">Export data</string>
-    <string name="backup_export_description">Save your tasks and routines to a file</string>
+    <string name="backup_export_description">Save your tasks and routines as a JSON file</string>
     <string name="backup_import_title">Import data</string>
     <string name="backup_import_description">Restore data from an exported file</string>
     <string name="backup_export_success">Data exported</string>
@@ -462,12 +463,6 @@
     <string name="backup_issue_unknown_parent_task_suffix">\u0020references a missing parent task</string>
     <string name="backup_issue_unknown_chain">A chain membership references missing chain %1$s</string>
     <string name="backup_issue_unknown_habit">A chain membership references missing habit %1$s</string>
-    <string name="backup_export_passphrase_title">Set a passphrase</string>
-    <string name="backup_export_passphrase_message">Your export will be encrypted with this passphrase. Remember it — if you forget the passphrase, Tempo cannot recover the backup.</string>
-    <string name="backup_export_passphrase_label">Passphrase</string>
-    <string name="backup_export_passphrase_confirm_label">Confirm passphrase</string>
-    <string name="backup_export_passphrase_mismatch">Passphrases don\'t match</string>
-    <string name="backup_export_passphrase_confirm">Export</string>
     <string name="backup_import_passphrase_title">Enter passphrase</string>
     <string name="backup_import_passphrase_message">This backup is encrypted. Enter the passphrase used to create it.</string>
     <string name="backup_import_passphrase_label">Passphrase</string>

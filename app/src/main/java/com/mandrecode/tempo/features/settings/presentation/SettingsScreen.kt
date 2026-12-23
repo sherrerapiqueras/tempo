@@ -78,7 +78,7 @@ fun SettingsScreen(
                 effect = effect,
                 context = context,
                 launchExport = exportLauncher::launch,
-                launchImport = { importLauncher.launch(arrayOf("application/json")) },
+                launchImport = { importLauncher.launch(arrayOf("application/json", "application/octet-stream")) },
                 showReplacingToast = showReplacingToast,
             )
         }

@@ -434,9 +434,10 @@
     <string name="settings_language_subtitle">Idioma de la aplicación</string>
 
     <!-- BACKUP SECTION -->
-    <string name="settings_backup">Cuentas y sincronización</string>
+    <string name="settings_backup">Copia de seguridad y restauración</string>
+    <string name="settings_accounts_and_sync">Cuentas y sincronización</string>
     <string name="backup_export_title">Exportar datos</string>
-    <string name="backup_export_description">Guarda tus tareas y rutinas en un archivo</string>
+    <string name="backup_export_description">Guarda tus tareas y rutinas en un archivo JSON</string>
     <string name="backup_import_title">Importar datos</string>
     <string name="backup_import_description">Restaura datos desde un archivo exportado</string>
     <string name="backup_export_success">Datos exportados</string>
@@ -475,12 +476,6 @@
     <string name="backup_issue_unknown_parent_task_suffix">\u0020hace referencia a una tarea superior inexistente</string>
     <string name="backup_issue_unknown_chain">Una pertenencia a cadena hace referencia a la cadena inexistente %1$s</string>
     <string name="backup_issue_unknown_habit">Una pertenencia a cadena hace referencia al hábito inexistente %1$s</string>
-    <string name="backup_export_passphrase_title">Establece una contraseña</string>
-    <string name="backup_export_passphrase_message">Tu exportación se cifrará con esta contraseña. Recuérdala — si la olvidas, Tempo no podrá recuperar la copia de seguridad.</string>
-    <string name="backup_export_passphrase_label">Contraseña</string>
-    <string name="backup_export_passphrase_confirm_label">Confirmar contraseña</string>
-    <string name="backup_export_passphrase_mismatch">Las contraseñas no coinciden</string>
-    <string name="backup_export_passphrase_confirm">Exportar</string>
     <string name="backup_import_passphrase_title">Introduce la contraseña</string>
     <string name="backup_import_passphrase_message">Esta copia de seguridad está cifrada. Introduce la contraseña usada para crearla.</string>
     <string name="backup_import_passphrase_label">Contraseña</string>

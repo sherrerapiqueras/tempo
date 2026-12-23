@@ -21,7 +21,8 @@ The App is designed with a "privacy-first" and "local-first" approach.
 ### 2. Optional Cloud Features
 
 Scheduled Google Drive backup has been retired. Users who want an explicit backup file can use
-manual encrypted `.tempo` export and import in Settings → Backup.
+manual `.json` export and import in Settings → Accounts & sync (legacy encrypted `.tempo` files
+remain readable on import).
 
 Optional cloud account and sync features are disabled by default in production releases and, when
 enabled, only run after you explicitly opt in. See
@@ -57,10 +58,11 @@ The App requests the following permissions to function correctly:
   end-to-end encryption is available (`disableIfNoEncryptionCapabilities="true"`, requiring a device
   screen lock). On Android 7–11 (API 24–30), the database and attachments stay excluded from
   Android Auto Backup.
-* **Backup exports:** When you export a backup (Settings → Accounts & sync → Export data), the file
-  is encrypted with a passphrase you choose at export time. You must remember this passphrase to
-  restore the backup later — we cannot recover it or decrypt the file if it's lost, since we
-  never see or store it.
+* **Backup exports:** When you export a backup (Settings → Accounts & sync → Export data), Tempo
+  writes a plain `.json` file to the location you choose in the system file picker. Because the
+  file is not passphrase-encrypted, treat exported files according to your own storage security
+  preferences. Legacy encrypted `.tempo` backups remain readable on import using their original
+  passphrase.
 * Because your data is stored locally on your device, its overall security also depends on the
   security of your device itself. We recommend using device-level security features such as
   PINs, passwords, or biometric authentication to protect your information.

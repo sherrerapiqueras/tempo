@@ -62,9 +62,6 @@ object SettingsContract {
 
     /** Modal state of the Settings Backup section. */
     sealed interface BackupDialog {
-        /** Export was requested; the user must set a passphrase before the file is written. */
-        data object EnterExportPassphrase : BackupDialog
-
         /** A file was picked for import; the user chooses Merge or Replace. */
         data object ChooseImportMode : BackupDialog
 
@@ -149,11 +146,6 @@ object SettingsContract {
         ) : UiEvent
 
         data object ExportClicked : UiEvent
-
-        data class ExportPassphraseConfirmed(
-            val passphrase: CharArray,
-            val confirmation: CharArray,
-        ) : UiEvent
 
         data class ExportDestinationPicked(
             val uri: Uri,

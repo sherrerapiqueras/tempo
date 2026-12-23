@@ -1,48 +1,56 @@
 # Tempo Backup Format
 
-Tempo exports all user data as a single JSON document via **Settings → Backup → Export data**.
+Tempo exports all user data as a plain UTF-8 JSON document via **Settings → Backup → Export data**.
 This document is the stable, versioned contract for that file. Backup/sync features (present
 and future) must read and write this format.
 
-> Exports are **encrypted** with a passphrase the user sets at export time (see
-> [Encryption](#encryption) below). The user chooses where the file is stored via the system
-> file picker.
+> The suggested export filename is `tempo-backup-YYYYMMDD-HHMM.json`, kept distinct from
+> cloud account portability exports (`tempo-cloud-account-export.json`, which carry an
+> `"exportVersion"` field and are rejected by backup import). The user chooses where the file
+> is stored via the system file picker.
 
-## Encryption
+## Pre-import validation
 
-Every export is encrypted — there is no plaintext export option. At export time, the user sets
-a passphrase (with a confirmation field, since it cannot be recovered if forgotten); at import
-time, they re-enter it. The passphrase is never stored by the app.
+Before prompting the user to choose Merge or Replace, `BackupRepository.inspectBackup(content)`
+validates the selected document strictly without touching the local database:
 
-> **Note:** Scheduled Google Drive backups (`#306`) were retired in `#637`. Manual encrypted
-> `.tempo` export/import remains the supported user-controlled backup format. See
-> [`docs/design/drive-backup-key-model.md`](design/drive-backup-key-model.md) for historical
-> context.
+1. If the file decodes as a legacy encrypted envelope (`encryptionVersion = 1` with valid base64
+   fields), it returns `BackupInspection.Encrypted` and prompts for the legacy passphrase.
+2. Otherwise the root must be a JSON object and must **not** contain `"exportVersion"` (cloud
+   account export marker).
+3. `"schemaVersion"` must be a strict JSON integer (`>= 1` and `<= 2`; higher integers return
+   `UnsupportedVersion`).
+4. At least one recognized Tempo backup payload key (`categories`, `tasks`, `habits`,
+   `habitChains`, `habitChainMembers`, `settings`, `dailyFocusActivity`, `taskSections`,
+   `focusSessions`) must be present so unrelated JSON cannot wipe local data on Replace.
+5. Full `BackupFileDto` decoding, enum/date parsing, duplicate-ID checks, and referential
+   integrity checks must succeed before the import mode dialog is shown.
 
-The written file is a JSON **envelope** distinct from the record schema below, marked by an
-`encryptionVersion` field. This document describes **encryption version 1**:
+## Legacy encrypted `.tempo` compatibility
+
+> **Note:** Scheduled Google Drive backups (`#306`) were retired in `#637`, and passphrase
+> encryption for new manual exports was removed in favor of plain `.json` exports. Older
+> encrypted `.tempo` files remain decryptable on import for backwards compatibility.
+
+Legacy encrypted files are a JSON **envelope** distinct from the record schema below, marked by an
+`encryptionVersion` field (**encryption version 1**):
 
 | Field | Type | Description |
 |:---|:---|:---|
 | `encryptionVersion` | int | Encryption envelope format version. |
 | `kdf` | string | Key derivation function, currently always `"PBKDF2WithHmacSHA256"`. |
-| `iterations` | int | KDF iteration count, recorded per-file at export time so a stronger value can be adopted later without breaking older exports (currently 200,000). |
+| `iterations` | int | KDF iteration count, recorded per-file at export time (200,000). |
 | `salt` | string | Base64-encoded random salt, unique per export. |
 | `iv` | string | Base64-encoded AES-GCM initialization vector. |
 | `ciphertext` | string | Base64-encoded AES-256-GCM ciphertext of the plaintext record JSON described below. |
 
 Decrypting `ciphertext` with the passphrase-derived key yields the plaintext JSON document
-described in [Envelope](#envelope) onward. Encryption is a wrapper around that document, not a
-replacement for it — `encryptionVersion` and `schemaVersion` evolve independently. A wrong
-passphrase is detected via AES-GCM authentication failure, not garbled output.
+described in [Envelope](#envelope) onward, which is then passed through the same strict validation
+pipeline above. A wrong passphrase is detected via AES-GCM authentication failure, not garbled
+output.
 
-The suggested export filename uses the `.tempo` extension (e.g. `backup-20260721-1000.tempo`)
-rather than `.json`, signaling that the file is this encrypted envelope, not plain JSON. There is
-no unencrypted backup format to import: content that doesn't decode as an envelope is reported
-as corrupt rather than imported as-is.
-
-The encryption DTOs live in `BackupEncryptedEnvelopeDto` in the same `BackupFileDto.kt` file, and
-the KDF/cipher logic lives in `infrastructure/security/BackupEncryptionService.kt`.
+The encryption DTOs live in `BackupEncryptedEnvelopeDto` in `BackupFileDto.kt`, and the
+KDF/cipher logic lives in `infrastructure/security/BackupEncryptionService.kt`.
 
 ## Envelope
 

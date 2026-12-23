@@ -14,19 +14,19 @@ class ExportBackupUseCaseTest {
     @Test
     fun `returns repository json`() =
         runTest {
-            coEvery { backupRepository.exportEncrypted(any()) } returns """{"encryptionVersion":1}"""
+            coEvery { backupRepository.exportJson() } returns """{"schemaVersion":2,"categories":[]}"""
 
-            val export = useCase("passphrase".toCharArray())
+            val export = useCase()
 
-            assertThat(export.json).isEqualTo("""{"encryptionVersion":1}""")
+            assertThat(export.json).isEqualTo("""{"schemaVersion":2,"categories":[]}""")
         }
 
     @Test
-    fun `suggested file name follows the documented pattern`() =
+    fun `suggested file name follows the documented json pattern`() =
         runTest {
-            val export = useCase("passphrase".toCharArray())
+            val export = useCase()
 
             assertThat(export.suggestedFileName)
-                .matches("""backup-\d{8}-\d{4}\.tempo""")
+                .matches("""tempo-backup-\d{8}-\d{4}\.json""")
         }
 }
