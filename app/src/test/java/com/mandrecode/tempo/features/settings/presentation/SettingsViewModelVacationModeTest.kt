@@ -3,6 +3,7 @@ package com.mandrecode.tempo.features.settings.presentation
 import android.content.Context
 import android.content.SharedPreferences
 import com.google.common.truth.Truth.assertThat
+import com.mandrecode.tempo.core.data.preferences.FeatureFlagOverrides
 import com.mandrecode.tempo.core.data.preferences.ThemePreferencesRepository
 import com.mandrecode.tempo.core.data.preferences.VacationModePreferencesImpl
 import com.mandrecode.tempo.core.domain.model.FeatureFlag
@@ -188,6 +189,7 @@ class SettingsViewModelVacationModeTest {
                 mockk<BackupFileDataSource>(relaxed = true),
             ),
             driveBackupDelegate(),
+            SettingsFeatureFlagsDelegate(mockk<FeatureFlagOverrides>(relaxed = true)),
             vacationModeRepository,
             mockk<FocusSessionRepository>(relaxed = true) {
                 every { defaultLengthMinutes } returns MutableStateFlow(25)

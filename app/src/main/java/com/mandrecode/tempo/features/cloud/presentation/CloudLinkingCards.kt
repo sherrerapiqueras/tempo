@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,13 +19,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.R
+import com.mandrecode.tempo.core.ui.components.DialogCancelButton
+import com.mandrecode.tempo.core.ui.components.DialogConfirmButton
 import com.mandrecode.tempo.core.ui.glass.DialogWindowGlass
 import com.mandrecode.tempo.core.ui.theme.dialogTitle
 import com.mandrecode.tempo.features.settings.presentation.SettingsIcon
+import com.mandrecode.tempo.features.settings.presentation.SettingsItem
 import com.mandrecode.tempo.features.settings.presentation.SettingsItemPadding
 import com.mandrecode.tempo.features.settings.presentation.SettingsRowMinHeight
 import com.mandrecode.tempo.features.settings.presentation.SettingsSection
-import com.mandrecode.tempo.features.settings.presentation.SettingsSectionContentPadding
 
 internal const val CLOUD_ACCOUNT_LINK_GOOGLE_BUTTON_TEST_TAG = "cloud_account_link_google_button"
 internal const val CLOUD_ACCOUNT_LINKED_GOOGLE_ROW_TEST_TAG = "cloud_account_linked_google_row"
@@ -99,43 +99,15 @@ private fun GoogleLinkActionContent(
     isBusy: Boolean,
     onLinkGoogleClick: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(SettingsSectionContentPadding),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.Top,
-        ) {
-            SettingsIcon(icon = R.drawable.ic_shield)
-            Spacer(modifier = Modifier.width(16.dp))
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.cloud_account_link_google_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.cloud_account_link_google_description),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        OutlinedButton(
-            onClick = onLinkGoogleClick,
-            enabled = !isBusy,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag(CLOUD_ACCOUNT_LINK_GOOGLE_BUTTON_TEST_TAG),
-        ) {
-            Text(text = stringResource(R.string.cloud_account_link_google_action))
-        }
-    }
+    SettingsItem(
+        icon = R.drawable.ic_sync,
+        title = stringResource(R.string.cloud_account_link_google_action),
+        subtitle = stringResource(R.string.cloud_account_link_google_description),
+        trailingIcon = R.drawable.ic_chevron_right,
+        onClick = onLinkGoogleClick,
+        enabled = !isBusy,
+        modifier = Modifier.testTag(CLOUD_ACCOUNT_LINK_GOOGLE_BUTTON_TEST_TAG),
+    )
 }
 
 @Composable
@@ -160,14 +132,16 @@ internal fun MergeAccountsDialog(
             )
         },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(text = stringResource(R.string.cloud_account_merge_confirm))
-            }
+            DialogConfirmButton(
+                label = stringResource(R.string.cloud_account_merge_confirm),
+                onClick = onConfirm,
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = stringResource(R.string.cloud_account_cancel))
-            }
+            DialogCancelButton(
+                label = stringResource(R.string.cloud_account_cancel),
+                onClick = onDismiss,
+            )
         },
     )
 }

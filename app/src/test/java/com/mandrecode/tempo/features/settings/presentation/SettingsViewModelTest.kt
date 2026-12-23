@@ -4,6 +4,7 @@ import android.net.Uri
 import android.util.Log
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
+import com.mandrecode.tempo.core.data.preferences.FeatureFlagOverrides
 import com.mandrecode.tempo.core.data.preferences.ThemePreferencesRepository
 import com.mandrecode.tempo.core.domain.model.FeatureFlag
 import com.mandrecode.tempo.core.domain.model.FeatureFlags
@@ -702,10 +703,33 @@ class SettingsViewModelTest {
             assertThat(enabledVm.uiState.value.isCloudAccountAvailable).isTrue()
         }
 
+    @Test
+    fun `versionTapped delegates through feature flags delegate`() =
+        runTest {
+            val overrides =
+                mockk<FeatureFlagOverrides>(relaxed = true) {
+                    every { overridesAllowed } returns true
+                    every { isMenuUnlocked() } returns false
+                }
+            val vm = createViewModel(featureFlagOverrides = overrides)
+            advanceUntilIdle()
+
+            vm.uiEffect.test {
+                repeat(7) { vm.onEvent(SettingsContract.UiEvent.VersionTapped) }
+                assertThat(awaitItem()).isEqualTo(SettingsContract.UiEffect.ShowFeatureFlagsCountdown(3))
+                assertThat(awaitItem()).isEqualTo(SettingsContract.UiEffect.ShowFeatureFlagsCountdown(2))
+                assertThat(awaitItem()).isEqualTo(SettingsContract.UiEffect.ShowFeatureFlagsCountdown(1))
+                assertThat(awaitItem()).isEqualTo(SettingsContract.UiEffect.ShowFeatureFlagsUnlocked)
+            }
+            assertThat(vm.uiState.value.isFeatureFlagsMenuVisible).isTrue()
+            verify { overrides.setMenuUnlocked(true) }
+        }
+
     private fun createViewModel(
         driveBackupDelegate: SettingsDriveBackupDelegate = driveBackupDelegate(),
         driveBackupEnabled: Boolean = true,
         cloudAccountEnabled: Boolean = false,
+        featureFlagOverrides: FeatureFlagOverrides = mockk(relaxed = true),
     ): SettingsViewModel =
         SettingsViewModel(
             themePreferencesRepository,
@@ -716,6 +740,7 @@ class SettingsViewModelTest {
             missedReminderScheduler,
             SettingsBackupDelegate(exportBackup, importBackup, backupRepository, backupFileDataSource),
             driveBackupDelegate,
+            SettingsFeatureFlagsDelegate(featureFlagOverrides),
             vacationModeRepository,
             focusSessionRepository,
             todayWidgetRefresher,

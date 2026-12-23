@@ -33,5 +33,11 @@ internal fun SettingsContract.UiEvent.toOnboardingEvent(): OnboardingContract.Ui
         is SettingsContract.UiEvent.ImportModeChosen,
         is SettingsContract.UiEvent.BackupDialogDismissed,
         is SettingsContract.UiEvent.DriveBackup,
+        SettingsContract.UiEvent.VersionTapped,
+        is SettingsContract.UiEvent.FeatureFlagToggled,
+        is SettingsContract.UiEvent.FeatureFlagReset,
+        SettingsContract.UiEvent.ResetAllFeatureFlagsClicked,
+        SettingsContract.UiEvent.HideFeatureFlagsMenuClicked,
+        SettingsContract.UiEvent.RestartAppClicked,
         -> null
     }

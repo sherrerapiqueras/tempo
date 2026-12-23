@@ -3,6 +3,12 @@
 An index of what is written down and where. Start at [`AGENTS.md`](../AGENTS.md) for conventions and
 workflow; everything here is reference material.
 
+## Strategy & roadmap
+
+| Doc | Read it when |
+|:--|:--|
+| [`ROADMAP.md`](ROADMAP.md) | Checking Tempo's positioning, v1.22 → 3.0 sequence, OS-delegated backup direction, or on-device AI strategy |
+
 ## For agents and contributors
 
 | Doc | Read it when |

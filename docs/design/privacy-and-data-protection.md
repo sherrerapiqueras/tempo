@@ -216,7 +216,24 @@ below is complete:
 
 ---
 
-## 8. Changing This Document
+## 8. Forward-Looking Direction (v1.22 Cleanup & 2.1 AI Posture)
+
+Tracked in [`../ROADMAP.md`](../ROADMAP.md); live policy tables above continue to describe the
+currently implemented design until the corresponding PRs land:
+
+- **Planned v1.22 storage & backup simplification:** Tempo plans to retire SQLCipher (via a safe
+  one-time reverse migration) and scheduled Google Drive Backup (`#565`), relying instead on OS
+  File-Based Encryption + E2EE-gated Android Auto Backup (`disableIfNoEncryptionCapabilities="true"`)
+  while keeping manual encrypted `.tempo` export/import permanently. Block Store E2EE will carry
+  only the optional Tempo cloud account credential.
+- **On-device & OS-delegated AI posture (2.1 direction):** AI features are designed to run
+  on-device (Gemini Nano via AICore / ML Kit GenAI) or through explicit, user-triggered OS
+  delegation (Android `AppFunctions`, `#477`). Tempo operates zero AI servers and does not send user
+  data to third-party cloud LLM endpoints in 2.x.
+
+---
+
+## 9. Changing This Document
 
 Any change to encryption posture, data residency, retention windows, account deletion semantics, or
 collected data categories updates this document, [`privacy-policy-v2-draft.md`](privacy-policy-v2-draft.md)

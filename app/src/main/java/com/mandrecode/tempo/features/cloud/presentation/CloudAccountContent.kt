@@ -16,14 +16,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,6 +34,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.R
+import com.mandrecode.tempo.core.ui.components.glassCardElevation
+import com.mandrecode.tempo.core.ui.glass.glassCardColor
 import com.mandrecode.tempo.features.cloud.domain.model.CloudAccount
 import com.mandrecode.tempo.features.cloud.domain.model.CloudDevice
 import com.mandrecode.tempo.features.cloud.domain.model.CloudRestoreState
@@ -45,7 +45,6 @@ import com.mandrecode.tempo.features.settings.presentation.SettingsItem
 import com.mandrecode.tempo.features.settings.presentation.SettingsItemPadding
 import com.mandrecode.tempo.features.settings.presentation.SettingsRowMinHeight
 import com.mandrecode.tempo.features.settings.presentation.SettingsSection
-import com.mandrecode.tempo.features.settings.presentation.SettingsSectionContentPadding
 import kotlin.time.Instant
 
 internal const val CLOUD_ACCOUNT_ENTRY_TEST_TAG = "cloud_account_entry"
@@ -55,27 +54,19 @@ internal const val CLOUD_ACCOUNT_DEVICES_LIST_TEST_TAG = "cloud_account_devices_
 private const val SHORT_ID_LENGTH = 8
 
 /**
- * Row shown on the main Settings page when `FeatureFlag.CLOUD_ACCOUNT` is enabled (#290).
+ * Row shown inside the unified Accounts & Sync Settings section when `FeatureFlag.CLOUD_ACCOUNT`
+ * is enabled (#290).
  */
-@Composable
-internal fun CloudAccountSettingsSection(
-    onOpenCloudAccount: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    SettingsSection(
-        title = stringResource(R.string.cloud_account_section_title),
-        modifier = modifier,
-    ) {
-        item {
-            SettingsItem(
-                icon = R.drawable.ic_shield,
-                title = stringResource(R.string.cloud_account_title),
-                subtitle = stringResource(R.string.cloud_account_entry_disconnected),
-                trailingIcon = R.drawable.ic_chevron_right,
-                onClick = onOpenCloudAccount,
-                modifier = Modifier.testTag(CLOUD_ACCOUNT_ENTRY_TEST_TAG),
-            )
-        }
+internal fun SettingsGroupScope.cloudAccountEntry(onOpenCloudAccount: () -> Unit) {
+    item {
+        SettingsItem(
+            icon = R.drawable.ic_cloud,
+            title = stringResource(R.string.cloud_account_title),
+            subtitle = stringResource(R.string.cloud_account_entry_disconnected),
+            trailingIcon = R.drawable.ic_chevron_right,
+            onClick = onOpenCloudAccount,
+            modifier = Modifier.testTag(CLOUD_ACCOUNT_ENTRY_TEST_TAG),
+        )
     }
 }
 
@@ -168,54 +159,45 @@ private fun CloudAccountOptInCard(
     onCreateClick: () -> Unit,
     onSignInWithGoogleClick: () -> Unit,
 ) {
-    SettingsSection(title = stringResource(R.string.cloud_account_title)) {
-        item {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(SettingsSectionContentPadding),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.cloud_account_intro),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Button(
+    Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        Text(
+            text = stringResource(R.string.cloud_account_intro),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+        SettingsSection(title = stringResource(R.string.cloud_account_get_started_section)) {
+            if (isBusy) {
+                item {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    )
+                }
+            }
+            item {
+                SettingsItem(
+                    icon = R.drawable.ic_cloud,
+                    title =
+                        stringResource(
+                            if (isBusy) R.string.cloud_account_creating else R.string.cloud_account_create_action,
+                        ),
+                    subtitle = stringResource(R.string.cloud_account_create_description),
+                    trailingIcon = R.drawable.ic_chevron_right,
                     onClick = onCreateClick,
                     enabled = !isBusy,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag(CLOUD_ACCOUNT_CREATE_BUTTON_TEST_TAG),
-                ) {
-                    if (isBusy) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.cloud_account_creating))
-                    } else {
-                        Text(stringResource(R.string.cloud_account_create_action))
-                    }
-                }
-                Text(
-                    text = stringResource(R.string.cloud_account_sign_in_google_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag(CLOUD_ACCOUNT_CREATE_BUTTON_TEST_TAG),
                 )
-                OutlinedButton(
+            }
+            item {
+                SettingsItem(
+                    icon = R.drawable.ic_sync,
+                    title = stringResource(R.string.cloud_account_sign_in_google_action),
+                    subtitle = stringResource(R.string.cloud_account_sign_in_google_hint),
+                    trailingIcon = R.drawable.ic_chevron_right,
                     onClick = onSignInWithGoogleClick,
                     enabled = !isBusy,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag(CLOUD_ACCOUNT_SIGN_IN_GOOGLE_BUTTON_TEST_TAG),
-                ) {
-                    Text(text = stringResource(R.string.cloud_account_sign_in_google_action))
-                }
+                    modifier = Modifier.testTag(CLOUD_ACCOUNT_SIGN_IN_GOOGLE_BUTTON_TEST_TAG),
+                )
             }
         }
     }
@@ -233,7 +215,7 @@ private fun CloudAccountDetailsSection(account: CloudAccount) {
                         .padding(SettingsItemPadding),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SettingsIcon(icon = R.drawable.ic_shield)
+                SettingsIcon(icon = R.drawable.ic_cloud)
                 Spacer(modifier = Modifier.width(16.dp))
                 Column(
                     modifier = Modifier.weight(1f),
@@ -381,10 +363,14 @@ private fun CloudAccountErrorCard(
     message: String,
     onDismiss: () -> Unit,
 ) {
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+    Card(
+        shape = MaterialTheme.shapes.extraLarge,
+        colors =
+            CardDefaults.cardColors(
+                containerColor = glassCardColor(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ),
+        elevation = glassCardElevation(),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -395,17 +381,19 @@ private fun CloudAccountErrorCard(
             Icon(
                 painter = painterResource(id = R.drawable.ic_warning),
                 contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
                 modifier = Modifier.size(20.dp),
             )
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.weight(1f),
             )
             TextButton(onClick = onDismiss) {
                 Text(
                     text = stringResource(R.string.cloud_account_dismiss),
-                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

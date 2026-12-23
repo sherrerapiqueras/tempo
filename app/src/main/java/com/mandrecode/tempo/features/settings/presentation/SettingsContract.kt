@@ -57,6 +57,18 @@ object SettingsContract {
         val isDriveBackupAvailable: Boolean = true,
         /** Whether this build offers anonymous cloud accounts ([FeatureFlag.CLOUD_ACCOUNT]). */
         val isCloudAccountAvailable: Boolean = false,
+        /** Build-time feature flags and their debug overrides. */
+        val featureFlags: ImmutableList<FeatureFlagItemUiState> = persistentListOf(),
+        /** Whether the hidden Developer › Feature flags menu is unlocked and visible. */
+        val isFeatureFlagsMenuVisible: Boolean = false,
+    )
+
+    /** Display state of one [FeatureFlag] on the hidden Feature flags page. */
+    data class FeatureFlagItemUiState(
+        val flag: FeatureFlag,
+        val buildValue: Boolean,
+        val overrideValue: Boolean?,
+        val effectiveValue: Boolean,
     )
 
     /** Google Drive backup (#306, #291): its configuration and what is known about recent backups. */
@@ -206,6 +218,23 @@ object SettingsContract {
 
         data object BackupDialogDismissed : UiEvent
 
+        data object VersionTapped : UiEvent
+
+        data class FeatureFlagToggled(
+            val flag: FeatureFlag,
+            val enabled: Boolean,
+        ) : UiEvent
+
+        data class FeatureFlagReset(
+            val flag: FeatureFlag,
+        ) : UiEvent
+
+        data object ResetAllFeatureFlagsClicked : UiEvent
+
+        data object HideFeatureFlagsMenuClicked : UiEvent
+
+        data object RestartAppClicked : UiEvent
+
         /** Events of the Google Drive backup section (#306). */
         sealed interface DriveBackup : UiEvent {
             data object TurnOnClicked : DriveBackup
@@ -287,5 +316,15 @@ object SettingsContract {
             @param:StringRes val message: Int,
             val formatArgs: List<Any> = emptyList(),
         ) : UiEffect
+
+        data class ShowFeatureFlagsCountdown(
+            val stepsRemaining: Int,
+        ) : UiEffect
+
+        data object ShowFeatureFlagsUnlocked : UiEffect
+
+        data object ShowFeatureFlagsAlreadyUnlocked : UiEffect
+
+        data object RestartApp : UiEffect
     }
 }

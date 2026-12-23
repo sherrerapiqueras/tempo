@@ -434,7 +434,7 @@
     <string name="settings_language_subtitle">Idioma de la aplicación</string>
 
     <!-- BACKUP SECTION -->
-    <string name="settings_backup">Copia de seguridad y restauración</string>
+    <string name="settings_backup">Cuentas y sincronización</string>
     <string name="backup_export_title">Exportar datos</string>
     <string name="backup_export_description">Guarda tus tareas y rutinas en un archivo</string>
     <string name="backup_import_title">Importar datos</string>
@@ -845,11 +845,12 @@
     <string name="drive_restore_failed_unexpected">Algo salió mal al leer tu copia. No se ha cambiado nada. Vuelve a intentarlo.</string>
 
     <!-- Anonymous cloud account (#290) -->
-    <string name="cloud_account_section_title">Cuenta en la nube</string>
-    <string name="cloud_account_title">Cuenta anónima en la nube</string>
-    <string name="cloud_account_entry_disconnected">Opcional, sin correo electrónico</string>
-    <string name="cloud_account_intro">Crea una cuenta anónima en la nube para vincular tus dispositivos sin correo electrónico, número de teléfono ni contraseña. Tus datos siguen siendo locales en este dispositivo.</string>
-    <string name="cloud_account_create_action">Crear cuenta anónima</string>
+    <string name="cloud_account_title">Cuenta de Tempo</string>
+    <string name="cloud_account_entry_disconnected">Opcional · sincroniza y comparte entre dispositivos</string>
+    <string name="cloud_account_intro">Configura una cuenta opcional de Tempo para sincronizar listas compartidas entre tus dispositivos. Sin correo electrónico, teléfono ni contraseña — tus datos siguen siendo locales en este dispositivo.</string>
+    <string name="cloud_account_get_started_section">Primeros pasos</string>
+    <string name="cloud_account_create_action">Activar sincronización</string>
+    <string name="cloud_account_create_description">Crea una cuenta anónima sin correo ni contraseña</string>
     <string name="cloud_account_creating">Creando cuenta…</string>
     <string name="cloud_account_details_section">Cuenta</string>
     <string name="cloud_account_id_label">ID de cuenta</string>
@@ -895,9 +896,8 @@
 
     <!-- Google account linking and recovery (#292) -->
     <string name="cloud_account_sign_in_google_action">Iniciar sesión con Google</string>
-    <string name="cloud_account_sign_in_google_hint">¿Ya vinculaste una cuenta de Google en otro teléfono? Recupera aquí tu cuenta de Tempo.</string>
+    <string name="cloud_account_sign_in_google_hint">Recupera una cuenta de Tempo ya vinculada en otro teléfono</string>
     <string name="cloud_account_linking_section_title">Recuperación de la cuenta</string>
-    <string name="cloud_account_link_google_title">Vincular cuenta de Google</string>
     <string name="cloud_account_link_google_description">Opcional. Recupera tu cuenta en la nube en otro dispositivo sin perder el acceso. Tempo nunca guarda tu correo electrónico.</string>
     <string name="cloud_account_link_google_action">Vincular cuenta de Google</string>
     <string name="cloud_account_linked_google_title">Vinculada con Google</string>
@@ -932,4 +932,30 @@
     <string name="cloud_account_delete_confirm">Eliminar cuenta</string>
     <string name="cloud_account_delete_success">Cuenta en la nube eliminada. Tus datos locales no se han modificado.</string>
     <string name="cloud_account_deleting">Eliminando cuenta en la nube…</string>
+
+    <!-- Hidden Settings feature flags menu (debug builds) -->
+    <string name="feature_flags_section_title">Opciones para desarrolladores</string>
+    <string name="feature_flags_title">Feature Flags</string>
+    <string name="feature_flags_entry_subtitle">Sobrescribe los Feature Flags de compilación</string>
+    <string name="feature_flags_flags_section_title">Feature Flags</string>
+    <string name="feature_flags_actions_section_title">Acciones</string>
+    <string name="feature_flags_build_value">Activo definitivamente en #%1$d · esta compilación: %2$s</string>
+    <string name="feature_flags_on">activado</string>
+    <string name="feature_flags_off">desactivado</string>
+    <string name="feature_flags_overridden">Sobrescrito</string>
+    <string name="feature_flags_reset">Restablecer</string>
+    <string name="feature_flags_restart_note">Los cambios se aplican al reiniciar Tempo.</string>
+    <string name="feature_flags_restart">Reiniciar Tempo</string>
+    <string name="feature_flags_restart_description">Cierra y vuelve a abrir Tempo para aplicar los cambios</string>
+    <string name="feature_flags_reset_all">Restablecer todo</string>
+    <string name="feature_flags_reset_all_description">Devuelve cada Feature Flag a su valor de compilación</string>
+    <string name="feature_flags_hide_menu">Ocultar menú de Feature Flags</string>
+    <string name="feature_flags_hide_menu_description">Bloquea este menú hasta volver a desbloquearlo desde Acerca de</string>
+    <string name="feature_flags_unlocked">Menú de Feature Flags desbloqueado</string>
+    <string name="feature_flags_already_unlocked">El menú de Feature Flags ya está desbloqueado</string>
+    <plurals name="feature_flags_steps_remaining">
+        <item quantity="one">Estás a %1$d paso de desbloquear los Feature Flags.</item>
+        <item quantity="many">Estás a %1$d pasos de desbloquear los Feature Flags.</item>
+        <item quantity="other">Estás a %1$d pasos de desbloquear los Feature Flags.</item>
+    </plurals>
 </resources>

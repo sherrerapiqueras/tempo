@@ -13,11 +13,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +27,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.R
+import com.mandrecode.tempo.core.ui.components.DialogCancelButton
+import com.mandrecode.tempo.core.ui.components.DialogConfirmButton
 import com.mandrecode.tempo.core.ui.glass.DialogWindowGlass
 import com.mandrecode.tempo.core.ui.theme.dialogTitle
 import com.mandrecode.tempo.features.settings.presentation.SettingsItem
@@ -167,20 +169,22 @@ internal fun DeleteCloudAccountDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            DialogConfirmButton(
+                label = stringResource(R.string.cloud_account_delete_confirm),
                 onClick = onConfirm,
+                colors =
+                    ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
                 modifier = Modifier.testTag(CLOUD_ACCOUNT_DELETE_CONFIRM_BUTTON_TEST_TAG),
-            ) {
-                Text(
-                    text = stringResource(R.string.cloud_account_delete_confirm),
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = stringResource(R.string.cloud_account_cancel))
-            }
+            DialogCancelButton(
+                label = stringResource(R.string.cloud_account_cancel),
+                onClick = onDismiss,
+            )
         },
     )
 }
@@ -236,17 +240,21 @@ private fun RevokeDeviceDialog(
             )
         },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(
-                    text = stringResource(R.string.cloud_account_revoke_confirm),
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
+            DialogConfirmButton(
+                label = stringResource(R.string.cloud_account_revoke_confirm),
+                onClick = onConfirm,
+                colors =
+                    ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = stringResource(R.string.cloud_account_cancel))
-            }
+            DialogCancelButton(
+                label = stringResource(R.string.cloud_account_cancel),
+                onClick = onDismiss,
+            )
         },
     )
 }
