@@ -60,7 +60,7 @@ private const val SHORT_ID_LENGTH = 8
 internal fun SettingsGroupScope.cloudAccountEntry(onOpenCloudAccount: () -> Unit) {
     item {
         SettingsItem(
-            icon = R.drawable.ic_shield,
+            icon = R.drawable.ic_cloud,
             title = stringResource(R.string.cloud_account_title),
             subtitle = stringResource(R.string.cloud_account_entry_disconnected),
             trailingIcon = R.drawable.ic_chevron_right,
@@ -176,7 +176,7 @@ private fun CloudAccountOptInCard(
             }
             item {
                 SettingsItem(
-                    icon = R.drawable.ic_shield,
+                    icon = R.drawable.ic_cloud,
                     title =
                         stringResource(
                             if (isBusy) R.string.cloud_account_creating else R.string.cloud_account_create_action,
@@ -215,7 +215,7 @@ private fun CloudAccountDetailsSection(account: CloudAccount) {
                         .padding(SettingsItemPadding),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SettingsIcon(icon = R.drawable.ic_shield)
+                SettingsIcon(icon = R.drawable.ic_cloud)
                 Spacer(modifier = Modifier.width(16.dp))
                 Column(
                     modifier = Modifier.weight(1f),

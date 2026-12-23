@@ -7,17 +7,13 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -169,74 +165,143 @@ internal fun SettingsScaffold(
     // Keeps each page's saved state (its scroll position above all) while another page is shown,
     // so coming back from an inner page lands where the user left the main one.
     val pageStates = rememberSaveableStateHolder()
-    val backOffsetX = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val widthPx =
         with(LocalDensity.current) {
             LocalWindowInfo.current.containerSize.width
                 .toFloat()
         }
-    LaunchedEffect(page) { backOffsetX.snapTo(0f) }
+    val innerOffsetX = remember { Animatable(if (page == SettingsPage.MAIN) widthPx else 0f) }
+    var activeInnerPage by remember { mutableStateOf(page.takeIf { it != SettingsPage.MAIN }) }
+
+    LaunchedEffect(page, widthPx) {
+        if (page != SettingsPage.MAIN) {
+            if (activeInnerPage == null) innerOffsetX.snapTo(widthPx)
+            activeInnerPage = page
+            innerOffsetX.animateTo(0f, animationSpec = tween(TempoMotionTokens.DURATION_STANDARD_MILLIS))
+        } else if (activeInnerPage != null) {
+            innerOffsetX.animateTo(widthPx, animationSpec = tween(TempoMotionTokens.DURATION_STANDARD_MILLIS))
+            activeInnerPage = null
+        } else {
+            innerOffsetX.snapTo(widthPx)
+        }
+    }
+
     InnerPagePredictiveBackHandler(
         enabled = page != SettingsPage.MAIN,
         widthPx = widthPx,
-        backOffsetX = backOffsetX,
+        innerOffsetX = innerOffsetX,
         scope = scope,
         onNavigateBack = { page = SettingsPage.MAIN },
     )
 
-    AnimatedContent(
-        targetState = page,
-        transitionSpec = {
-            val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
-            (slideInHorizontally { width -> direction * width } + fadeIn()) togetherWith
-                (slideOutHorizontally { width -> -direction * width / UNDERLAY_SLIDE_DIVISOR } + fadeOut())
-        },
-        label = "settingsPage",
-        // Each page paints its own backdrop, and both fade during the switch. Without one under
-        // them, the tab behind the Settings overlay shows through mid-transition.
-        modifier = modifier.ambientBackground(),
-    ) { shown ->
-        pageStates.SaveableStateProvider(shown) {
+    SettingsPagesStack(
+        activeInnerPage = activeInnerPage,
+        innerOffsetX = innerOffsetX,
+        widthPx = widthPx,
+        pageStates = pageStates,
+        uiState = uiState,
+        onEvent = onEvent,
+        showBackButton = showBackButton,
+        showTitle = showTitle,
+        onBackClick = onBackClick,
+        onOnboardingClick = onOnboardingClick,
+        onPageChange = { page = it },
+        modifier = modifier,
+    )
+    DriveBackupDialogHost(uiState = uiState, onEvent = onEvent)
+}
+
+@Suppress("LongParameterList")
+@Composable
+private fun SettingsPagesStack(
+    activeInnerPage: SettingsPage?,
+    innerOffsetX: Animatable<Float, *>,
+    widthPx: Float,
+    pageStates: androidx.compose.runtime.saveable.SaveableStateHolder,
+    uiState: SettingsContract.UiState,
+    onEvent: (SettingsContract.UiEvent) -> Unit,
+    showBackButton: Boolean,
+    showTitle: Boolean,
+    onBackClick: () -> Unit,
+    onOnboardingClick: () -> Unit,
+    onPageChange: (SettingsPage) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier.fillMaxSize().ambientBackground()) {
+        pageStates.SaveableStateProvider(SettingsPage.MAIN) {
             SettingsPageContent(
-                page = shown,
+                page = SettingsPage.MAIN,
                 uiState = uiState,
                 onEvent = onEvent,
                 showBackButton = showBackButton,
                 showTitle = showTitle,
                 onBackClick = onBackClick,
                 onOnboardingClick = onOnboardingClick,
-                onPageChange = { page = it },
-                modifier =
-                    if (shown != SettingsPage.MAIN) {
-                        Modifier.offset { IntOffset(x = backOffsetX.value.roundToInt(), y = 0) }
-                    } else {
-                        Modifier
-                    },
+                onPageChange = onPageChange,
+                modifier = mainUnderlayModifier(activeInnerPage, innerOffsetX, widthPx),
             )
         }
+        activeInnerPage?.let { shownInner ->
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .offset { IntOffset(x = innerOffsetX.value.roundToInt(), y = 0) }
+                        .ambientBackground(),
+            ) {
+                pageStates.SaveableStateProvider(shownInner) {
+                    SettingsPageContent(
+                        page = shownInner,
+                        uiState = uiState,
+                        onEvent = onEvent,
+                        showBackButton = showBackButton,
+                        showTitle = showTitle,
+                        onBackClick = onBackClick,
+                        onOnboardingClick = onOnboardingClick,
+                        onPageChange = onPageChange,
+                    )
+                }
+            }
+        }
     }
-    DriveBackupDialogHost(uiState = uiState, onEvent = onEvent)
 }
+
+private fun mainUnderlayModifier(
+    activeInnerPage: SettingsPage?,
+    innerOffsetX: Animatable<Float, *>,
+    widthPx: Float,
+): Modifier =
+    if (activeInnerPage != null && widthPx > 0f) {
+        val reveal = (innerOffsetX.value / widthPx).coerceIn(0f, 1f)
+        Modifier.offset {
+            IntOffset(
+                x = (-(1f - reveal) * widthPx / UNDERLAY_SLIDE_DIVISOR).roundToInt(),
+                y = 0,
+            )
+        }
+    } else {
+        Modifier
+    }
 
 @OptIn(ExperimentalActivityApi::class)
 @Composable
 private fun InnerPagePredictiveBackHandler(
     enabled: Boolean,
     widthPx: Float,
-    backOffsetX: Animatable<Float, *>,
+    innerOffsetX: Animatable<Float, *>,
     scope: kotlinx.coroutines.CoroutineScope,
     onNavigateBack: () -> Unit,
 ) {
     PredictiveBackHandler(enabled = enabled) { progress ->
         try {
             progress.collect { backEvent ->
-                backOffsetX.snapTo(backEvent.progress * widthPx / UNDERLAY_SLIDE_DIVISOR)
+                innerOffsetX.snapTo(backEvent.progress * widthPx)
             }
             onNavigateBack()
         } catch (cancellation: CancellationException) {
             scope.launch {
-                backOffsetX.animateTo(0f, animationSpec = tween(TempoMotionTokens.DURATION_STANDARD_MILLIS))
+                innerOffsetX.animateTo(0f, animationSpec = tween(TempoMotionTokens.DURATION_STANDARD_MILLIS))
             }
             throw cancellation
         }
