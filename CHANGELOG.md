@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.23.0](https://github.com/sherrerapiqueras/tempo/compare/v1.22.0...v1.23.0) (2026-12-23)
+
+
+### Features
+
+* **#290:** anonymous device account issuance and token model ([#623](https://github.com/sherrerapiqueras/tempo/issues/623)) ([0c1acf6](https://github.com/sherrerapiqueras/tempo/commit/0c1acf60ee2c14f1e875c908ee15507cff0362a6)), refs [#290](https://github.com/sherrerapiqueras/tempo/issues/290)
+* **#291:** persist cloud secrets across device transfers via E2EE Block Store ([#624](https://github.com/sherrerapiqueras/tempo/issues/624)) ([4ad024c](https://github.com/sherrerapiqueras/tempo/commit/4ad024cb87d67a067aab23cc569486cf4d29e571))
+* **#292:** link an anonymous account to a Google or Apple identity ([#626](https://github.com/sherrerapiqueras/tempo/issues/626)) ([2f0087b](https://github.com/sherrerapiqueras/tempo/commit/2f0087b017161e9a7a5524cad7bbbf8aa8f6e3d0)), refs [#292](https://github.com/sherrerapiqueras/tempo/issues/292)
+* **#293:** account deletion and data export endpoints ([#627](https://github.com/sherrerapiqueras/tempo/issues/627)) ([cc1c746](https://github.com/sherrerapiqueras/tempo/commit/cc1c7465663640ae935b096d0ad6d84046aeb697)), refs [#293](https://github.com/sherrerapiqueras/tempo/issues/293)
+* move feature flags to a 7-tap hidden Settings menu ([#628](https://github.com/sherrerapiqueras/tempo/issues/628)) ([38541c4](https://github.com/sherrerapiqueras/tempo/commit/38541c4f58828b9b4bc69f600b34d201cb4b1698))
+
+
+### Bug Fixes
+
+* **#291:** polish cloud account UX, fix restore state race, and archive [#291](https://github.com/sherrerapiqueras/tempo/issues/291) ([#646](https://github.com/sherrerapiqueras/tempo/issues/646)) ([44e8293](https://github.com/sherrerapiqueras/tempo/commit/44e8293375f1833152cb5918b3cdfd04b2722cc1))
+* allow local network access for debug backend on Android 17 ([#645](https://github.com/sherrerapiqueras/tempo/issues/645)) ([b747257](https://github.com/sherrerapiqueras/tempo/commit/b7472570e3719b6b3a5a42f87189f8d9d316ad76))
+
 ## [1.22.0](https://github.com/sherrerapiqueras/tempo/compare/v1.21.0...v1.22.0) (2026-12-20)
 
 
