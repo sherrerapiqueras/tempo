@@ -1,19 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?><!--
    See https://developer.android.com/about/versions/12/backup-restore#xml-changes for details.
 
-   The encrypted Room database and the Keystore-wrapped passphrase blob are excluded from both
-   cloud backup and device-to-device transfer: the Android Keystore key that decrypts the
-   passphrase is hardware-bound and never leaves the original device by design, so restoring
-   these files without it would leave a database this install can never open (see
-   docs/DB_ENCRYPTION.md, "Unrecoverable key failure"). Excluding them means a restore/transfer
-   is indistinguishable from a fresh install instead of crash-looping. Users who want their data
-   on a new device should use Settings -> Backup export/import instead.
+   On API 31+, tempo_database uses standard Android SQLite protected at rest by OS File-Based
+   Encryption (see docs/DB_ENCRYPTION.md). Cloud backup is strictly gated on end-to-end
+   encryption capabilities via disableIfNoEncryptionCapabilities="true", so both tempo_database
+   and task attachments can be backed up and transferred across devices safely.
+
+   Hardware-bound Keystore-wrapped preference blobs, legacy retired Drive backup residue, and
+   debug feature flag overrides stay excluded from both cloud backup and device-to-device
+   transfer because they cannot (or should not) move between devices.
 -->
 <data-extraction-rules>
-    <cloud-backup>
-        <exclude domain="database" path="tempo_database"/>
-        <exclude domain="database" path="tempo_database-wal"/>
-        <exclude domain="database" path="tempo_database-shm"/>
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <!-- Legacy SQLCipher key blob (cleared after one-time migration, #638): hardware-bound. -->
         <exclude domain="sharedpref" path="tempo_secure_prefs.xml"/>
         <!-- Legacy retired Drive backup residue (#305/#306, retired in #637): keep excluded so stale
              files from earlier installs never transfer. -->
@@ -23,13 +22,9 @@
         <exclude domain="sharedpref" path="tempo_cloud_secret_prefs.xml"/>
         <!-- Debug feature flag overrides should stay local to the device where they were set. -->
         <exclude domain="sharedpref" path="feature_flag_overrides.xml"/>
-        <!-- Task attachments are only reachable through rows in the excluded database. -->
-        <exclude domain="file" path="attachments/"/>
     </cloud-backup>
     <device-transfer>
-        <exclude domain="database" path="tempo_database"/>
-        <exclude domain="database" path="tempo_database-wal"/>
-        <exclude domain="database" path="tempo_database-shm"/>
+        <!-- Legacy SQLCipher key blob (cleared after one-time migration, #638): hardware-bound. -->
         <exclude domain="sharedpref" path="tempo_secure_prefs.xml"/>
         <!-- Legacy retired Drive backup residue (#305/#306, retired in #637): keep excluded so stale
              files from earlier installs never transfer. -->
@@ -39,7 +34,5 @@
         <exclude domain="sharedpref" path="tempo_cloud_secret_prefs.xml"/>
         <!-- Debug feature flag overrides should stay local to the device where they were set. -->
         <exclude domain="sharedpref" path="feature_flag_overrides.xml"/>
-        <!-- Task attachments are only reachable through rows in the excluded database. -->
-        <exclude domain="file" path="attachments/"/>
     </device-transfer>
 </data-extraction-rules>

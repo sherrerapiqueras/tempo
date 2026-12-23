@@ -76,6 +76,44 @@ class KeystoreDbPassphraseProviderTest {
             assertThat(thrown).isInstanceOf(UnrecoverableDatabaseKeyException::class.java)
         }
 
+    @Test
+    fun getExistingPassphrase_whenBlobMissing_throwsUnrecoverableAndDoesNotCreateBlob() =
+        runTest {
+            val thrown =
+                runCatching { KeystoreDbPassphraseProvider(context).getExistingPassphrase() }
+                    .exceptionOrNull()
+
+            assertThat(thrown).isInstanceOf(UnrecoverableDatabaseKeyException::class.java)
+            val blob =
+                context
+                    .getSharedPreferences(SECURE_PREFS_FILE_NAME, Context.MODE_PRIVATE)
+                    .getString(KEY_PASSPHRASE_BLOB, null)
+            assertThat(blob).isNull()
+        }
+
+    @Test
+    fun clearPassphrase_removesStoredBlobAndKeystoreAlias() =
+        runTest {
+            val provider = KeystoreDbPassphraseProvider(context)
+            provider.getOrCreatePassphrase()
+
+            provider.clearPassphrase()
+
+            val blob =
+                context
+                    .getSharedPreferences(SECURE_PREFS_FILE_NAME, Context.MODE_PRIVATE)
+                    .getString(KEY_PASSPHRASE_BLOB, null)
+            val keyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
+            assertThat(blob).isNull()
+            assertThat(keyStore.containsAlias(KEY_ALIAS)).isFalse()
+        }
+
+    @Test
+    fun clearPassphrase_whenAlreadyAbsent_isSafeNoOp() =
+        runTest {
+            KeystoreDbPassphraseProvider(context).clearPassphrase()
+        }
+
     private companion object {
         const val ANDROID_KEY_STORE = "AndroidKeyStore"
         const val KEY_ALIAS = "tempo_db_passphrase_key"

@@ -7,8 +7,9 @@ import net.zetetic.database.sqlcipher.SQLiteDatabaseHook
  * The PBKDF2 iteration count ("kdf_iter") SQLCipher uses to stretch the database passphrase into
  * an encryption key. SQLCipher does not self-describe this value inside the file — whatever
  * count was used to key a database must be supplied identically on every later open, or the
- * derived key (and every read/write against it) is silently wrong. See
- * [DatabaseEncryptionMigrator] for how the on-disk database is brought to and kept at [CURRENT].
+ * derived key (and every read/write against it) is silently wrong. Retained transitionally so
+ * [DatabaseDecryptionMigrator] can decrypt both [CURRENT] and [LEGACY] v1.21 databases during
+ * the one-time reverse migration to standard Android SQLite (removal tracked in #642).
  *
  * The database passphrase (see [KeystoreDbPassphraseProvider]) is not a human password — it's 32
  * random bytes from a CSPRNG, already wrapped by a hardware-backed Android Keystore key. PBKDF2

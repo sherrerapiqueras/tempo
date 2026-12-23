@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?><!--
-   Legacy Auto Backup rules, used on API 23-30 (data_extraction_rules.xml covers API 31+).
+   Legacy Auto Backup rules, used on API 24-30 (data_extraction_rules.xml covers API 31+).
    See https://developer.android.com/guide/topics/data/autobackup for details.
 
-   Same exclusions as data_extraction_rules.xml and for the same reason: the Android Keystore
-   key that decrypts the passphrase blob never leaves the original device, so restoring the
-   encrypted database or the blob without it would leave a database that can never be opened
-   (see docs/DB_ENCRYPTION.md, "Unrecoverable key failure").
+   Unlike data_extraction_rules.xml on API 31+, legacy full-backup-content XML has no
+   disableIfNoEncryptionCapabilities="true" attribute, and Android Auto Backup on API 24-27 is
+   not end-to-end encrypted. To preserve a strict E2EE guarantee on all supported OS versions,
+   tempo_database* and attachments/ stay excluded on API 24-30 (see docs/DB_ENCRYPTION.md).
+   Users on API 24-30 can transfer data with manual encrypted .tempo export/import.
 -->
 <full-backup-content>
     <exclude domain="database" path="tempo_database"/>

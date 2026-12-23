@@ -53,14 +53,11 @@ class TempoApp :
     override fun onCreate() {
         val processStartedAtEpochMillis = System.currentTimeMillis()
         ComposeUiFlags.isMediaQueryIntegrationEnabled = true
-        // SQLCipher's native core must be loaded explicitly before any database access —
-        // unlike the deprecated android-database-sqlcipher library, this one does not do it
-        // automatically as part of opening a database.
-        System.loadLibrary("sqlcipher")
         super.onCreate()
-        // Warm up the encrypted database off the main thread as early as possible.
-        // DatabaseModule.provideTempoDatabase() blocks its caller on Keystore I/O and a
-        // potential one-time migration; Hilt's Lazy/Provider memoize on first resolution
+        // Warm up the database off the main thread as early as possible.
+        // DatabaseModule.provideTempoDatabase() blocks its caller on opening Room and a
+        // potential one-time SQLCipher-to-SQLite migration (which loads SQLCipher lazily only
+        // for legacy encrypted installs); Hilt's Lazy/Provider memoize on first resolution
         // (DoubleCheck), so triggering that resolution here means the first ViewModel that
         // needs the database moments later — on the main thread — finds it already built (or
         // waits only for whatever's left) instead of paying the full cost itself.
