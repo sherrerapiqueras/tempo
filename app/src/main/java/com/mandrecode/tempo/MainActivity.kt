@@ -102,14 +102,14 @@ class MainActivity :
         super.onCreate(savedInstanceState)
 
         // Hold the system splash screen — which users already expect to sit on briefly — until
-        // the encrypted database has finished its startup warm-up (see TempoApp.onCreate), or
+        // the database has finished its startup warm-up (see TempoApp.onCreate), or
         // MAX_SPLASH_HOLD_MS elapses, whichever comes first. Without this, the splash dismisses
         // on first frame (near-instant, since MainUiState.Loading only depends on DataStore
-        // preferences, not the database) and the SQLCipher key-derivation delay instead shows up
-        // moments later as the in-app loading indicator on whichever screen needs DAO data first
-        // — a much more jarring place for a startup cost to become visible. The bound keeps a
-        // slow device or a failed warm-up (see DatabaseWarmupSignal) from holding the splash
-        // indefinitely.
+        // preferences, not the database) and any DB open or one-time migration delay instead
+        // shows up moments later as the in-app loading indicator on whichever screen needs DAO
+        // data first — a much more jarring place for a startup cost to become visible. The bound
+        // keeps a slow device or a failed warm-up (see DatabaseWarmupSignal) from holding the
+        // splash indefinitely.
         //
         // It also holds while the app's own settings are loading and while the first screen is
         // still fetching its first content (StartupContentGate), so the splash hands over to a

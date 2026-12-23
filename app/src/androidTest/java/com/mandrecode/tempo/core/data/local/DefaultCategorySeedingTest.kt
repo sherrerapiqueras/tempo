@@ -9,7 +9,6 @@ import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.data.entity.CategoryEntity
 import com.mandrecode.tempo.core.data.entity.TaskEntity
-import com.mandrecode.tempo.core.data.local.security.DbKdfIterMarker
 import com.mandrecode.tempo.core.domain.model.DEFAULT_INBOX_UID
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -22,7 +21,7 @@ import java.util.UUID
 /**
  * The default category is ensured every time the database opens, so a database that lost it, or was
  * reset by a schema downgrade, is never left without one. Every database here is built through
- * [TempoDatabase.configure], the same configuration the app uses, apart from the SQLCipher factory.
+ * [TempoDatabase.configure], the same configuration the app uses.
  */
 @RunWith(AndroidJUnit4::class)
 class DefaultCategorySeedingTest {
@@ -39,8 +38,6 @@ class DefaultCategorySeedingTest {
     fun tearDown() {
         open.forEach { runCatching { it.close() } }
         context.deleteDatabase(dbName)
-        // Not scoped per database; creating files here writes it, and an absent one is always safe.
-        DbKdfIterMarker.clear(context)
     }
 
     @Test

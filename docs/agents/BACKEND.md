@@ -155,7 +155,7 @@ bash scripts/ci/test-classify-changed-paths.sh  # Verify CI path-filtering class
 
 `:backend` is exempt from Android-specific rules in `AGENTS.md` and the `:app` layer docs:
 - Jetpack Compose, Material 3, `@Preview` source-set placement, screenshot tests
-- Room entities, DAOs, KSP schema exports, SQLCipher
+- Room entities, DAOs, KSP schema exports, OS-protected SQLite (with transitional SQLCipher reverse migration, `#638`/`#642`)
 - `stringResource()` / Android localization parity (`values-*/strings.xml`)
 - `kotlinx.collections.immutable` UI state wrappers
 - Hilt DI and Android lifecycle / WorkManager / AlarmManager rules

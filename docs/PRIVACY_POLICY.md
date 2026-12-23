@@ -51,12 +51,14 @@ The App requests the following permissions to function correctly:
 
 ### 5. Data Security
 
-* **Local database:** Your tasks, habits, and routines are stored in an encrypted local database
-  (SQLCipher). The encryption key is generated on your device and protected by the Android
-  Keystore; it never leaves your device and you do not need to set or remember a password for
-  everyday use of the app.
-* **Backup exports:** When you export a backup (Settings → Backup → Export data), the file is
-  encrypted with a passphrase you choose at export time. You must remember this passphrase to
+* **Local database & OS backups:** Your tasks, habits, and routines are stored locally in a
+  standard SQLite database protected at rest by Android File-Based Encryption (FBE). On Android 12
+  (API 31) and newer, Tempo allows Android Auto Backup and device-to-device transfer **only** when
+  end-to-end encryption is available (`disableIfNoEncryptionCapabilities="true"`, requiring a device
+  screen lock). On Android 7–11 (API 24–30), the database and attachments stay excluded from
+  Android Auto Backup.
+* **Backup exports:** When you export a backup (Settings → Accounts & sync → Export data), the file
+  is encrypted with a passphrase you choose at export time. You must remember this passphrase to
   restore the backup later — we cannot recover it or decrypt the file if it's lost, since we
   never see or store it.
 * Because your data is stored locally on your device, its overall security also depends on the

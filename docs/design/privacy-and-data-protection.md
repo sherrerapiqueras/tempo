@@ -17,7 +17,7 @@ export/import remains available.)*
 
 | Surface | Protection | Who can read plaintext |
 |:---|:---|:---|
-| **Local database (`TempoDatabase`)** | SQLCipher AES-256 at rest; key hardware-bound in Android Keystore ([`DB_ENCRYPTION.md`](../DB_ENCRYPTION.md)) | Only this device |
+| **Local database (`TempoDatabase`)** | Standard Android SQLite protected by OS File-Based Encryption (FBE); E2EE-gated Auto Backup on API 31+ (`disableIfNoEncryptionCapabilities="true"`), excluded on API 24–30 ([`DB_ENCRYPTION.md`](../DB_ENCRYPTION.md)). One-time reverse migration from SQLCipher shipped in `#638` (`sqlcipher-android` removal tracked in `#642`). | Only this device (and the user's device-lock-protected E2EE OS backup on API 31+) |
 | **Manual `.tempo` export** | Client-side AES-256-GCM before save, keyed from user passphrase ([`BACKUP_FORMAT.md`](../BACKUP_FORMAT.md)) | Only someone with the export passphrase (not Tempo) |
 | **Shared-list sync backend (2.0)** | **TLS 1.3 in transit + provider-managed encryption at rest** (PostgreSQL encrypted volumes & encrypted backups). **Explicitly NOT end-to-end encrypted (E2EE) in 2.0.** | Shared-list members and the Tempo backend service |
 
@@ -213,10 +213,11 @@ Tracked in [`../ROADMAP.md`](../ROADMAP.md); live policy tables above continue t
 currently implemented design until the corresponding PRs land:
 
 - **v1.22 storage & backup simplification:** Scheduled Google Drive Backup was retired in `#637`.
-  Tempo plans to retire SQLCipher (via a safe one-time reverse migration, `#638`), relying instead
-  on OS File-Based Encryption + E2EE-gated Android Auto Backup
-  (`disableIfNoEncryptionCapabilities="true"`) while keeping manual encrypted `.tempo` export/import
-  permanently. Block Store E2EE carries only the optional Tempo cloud account credential (`#291`).
+  SQLCipher was retired via a safe one-time reverse migration in `#638` (transitional
+  `sqlcipher-android` removal tracked in `#642`), relying instead on OS File-Based Encryption +
+  E2EE-gated Android Auto Backup (`disableIfNoEncryptionCapabilities="true"`) on API 31+ (excluded
+  on API 24–30) while keeping manual encrypted `.tempo` export/import permanently. Block Store E2EE
+  carries only the optional Tempo cloud account credential (`#291`).
 - **On-device & OS-delegated AI posture (2.1 direction):** AI features are designed to run
   on-device (Gemini Nano via AICore / ML Kit GenAI) or through explicit, user-triggered OS
   delegation (Android `AppFunctions`, `#477`). Tempo operates zero AI servers and does not send user

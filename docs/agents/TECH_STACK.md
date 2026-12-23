@@ -15,7 +15,7 @@
 ## Mandatory Libraries
 - **Date/Time:** `kotlin.time` (Primary for durations), `kotlinx-datetime` (Secondary for dates/timestamps). *No `java.util.Date` or `java.time`*.
 - **Serialization:** `kotlinx.serialization`
-- **Database:** Room (with KSP for annotation processing), encrypted at rest via SQLCipher (`net.zetetic:sqlcipher-android`) — see [`docs/DB_ENCRYPTION.md`](../DB_ENCRYPTION.md)
+- **Database:** Room (with KSP for annotation processing) on standard Android SQLite protected by OS File-Based Encryption + E2EE-gated Auto Backup on API 31+ (`net.zetetic:sqlcipher-android` retained transitionally only for the one-time `#638` reverse migration; removal tracked in `#642`) — see [`docs/DB_ENCRYPTION.md`](../DB_ENCRYPTION.md)
 - **Collections:** `kotlinx.collections.immutable` (For stable Compose state)
 - **Adaptive layout:** `androidx.compose.material3.adaptive:adaptive` (BOM-managed) — window size classes via `currentWindowAdaptiveInfo()`; never use `LocalConfiguration` screen fields for layout decisions
 - **Background work:** `androidx.work:work-runtime-ktx` for deferrable work, `AlarmManager` for exact reminders and focus-session ends
