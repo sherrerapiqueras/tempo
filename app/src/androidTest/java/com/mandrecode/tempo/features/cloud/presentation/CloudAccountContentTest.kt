@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.R
@@ -74,9 +75,13 @@ class CloudAccountContentTest {
             }
         }
 
-        composeTestRule.onNodeWithText(localizedString(R.string.cloud_account_device_current)).assertIsDisplayed()
+        composeTestRule
+            .onNodeWithText(localizedString(R.string.cloud_account_device_current))
+            .performScrollTo()
+            .assertIsDisplayed()
         composeTestRule
             .onNodeWithContentDescription(localizedString(R.string.cloud_account_device_revoke_description, "99999999"))
+            .performScrollTo()
             .assertIsDisplayed()
             .performClick()
         assertThat(revokedId).isEqualTo(otherId)
