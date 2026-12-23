@@ -12,6 +12,7 @@ import org.junit.jupiter.api.assertThrows
 import java.util.Date
 import java.util.UUID
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 class TokenServiceTest {
@@ -188,6 +189,53 @@ class TokenServiceTest {
                 tokenPepper = pepperA,
             )
         }
+    }
+
+    @Test
+    fun `access token verification rejects non-positive lifetime and future nbf beyond clock skew`() {
+        val now = Instant.parse("2026-06-01T10:00:00Z")
+        val service = TokenService(jwtSecret = secretV1, tokenPepper = pepperA, clock = { now })
+        val secretBytes = secretV1.value.toByteArray(Charsets.UTF_8)
+        val accountId = UUID.randomUUID().toString()
+        val deviceId = UUID.randomUUID().toString()
+
+        fun mint(
+            iat: Instant,
+            exp: Instant,
+            nbf: Instant? = null,
+        ) = signCustomTimeJwt(service.activeKeyId(), accountId, deviceId, iat, exp, nbf, secretBytes)
+
+        assertThat(service.verifyAccessToken(mint(now - 5.seconds, now - 5.seconds))).isNull()
+        assertThat(service.verifyAccessToken(mint(now + 30.seconds, now + 10.seconds))).isNull()
+        assertThat(service.verifyAccessToken(mint(now, now + 15.minutes, now + 61.seconds))).isNull()
+        assertThat(service.verifyAccessToken(mint(now, now + 15.minutes, now + 30.seconds))).isNotNull()
+        assertThat(service.verifyAccessToken(mint(now - 10.seconds, now + 15.minutes, now - 5.seconds))).isNotNull()
+    }
+
+    private fun signCustomTimeJwt(
+        keyId: String,
+        subject: String,
+        deviceId: String,
+        issuedAt: Instant,
+        expiresAt: Instant,
+        notBefore: Instant?,
+        secretBytes: ByteArray,
+    ): String {
+        val header = JWSHeader.Builder(JWSAlgorithm.HS256).keyID(keyId).build()
+        val builder =
+            JWTClaimsSet
+                .Builder()
+                .subject(subject)
+                .claim("did", deviceId)
+                .issuer("tempo-backend")
+                .issueTime(Date(issuedAt.toEpochMilliseconds()))
+                .expirationTime(Date(expiresAt.toEpochMilliseconds()))
+        if (notBefore != null) {
+            builder.notBeforeTime(Date(notBefore.toEpochMilliseconds()))
+        }
+        return SignedJWT(header, builder.build())
+            .apply { sign(MACSigner(secretBytes)) }
+            .serialize()
     }
 
     private fun signTestJwt(

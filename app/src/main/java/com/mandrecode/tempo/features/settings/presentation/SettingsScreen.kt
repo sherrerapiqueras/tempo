@@ -209,7 +209,9 @@ private fun SettingsPageContent(
                     onEvent = onEvent,
                     onOnboardingClick = onOnboardingClick,
                     onOpenDriveBackup = { onPageChange(SettingsPage.DRIVE_BACKUP) },
-                    onOpenCloudAccount = { onPageChange(SettingsPage.CLOUD_ACCOUNT) },
+                    onOpenCloudAccount = {
+                        if (uiState.isCloudAccountAvailable) onPageChange(SettingsPage.CLOUD_ACCOUNT)
+                    },
                     modifier = Modifier.padding(padding),
                 )
             }
@@ -232,20 +234,25 @@ private fun SettingsPageContent(
         }
 
         SettingsPage.CLOUD_ACCOUNT -> {
-            SettingsPageScaffold(
-                title = stringResource(R.string.cloud_account_title),
-                showBackButton = true,
-                showTitle = true,
-                onBackClick = { onPageChange(SettingsPage.MAIN) },
-            ) { padding ->
-                CloudAccountScreen(
-                    onOpenDriveBackup = {
-                        if (uiState.isDriveBackupAvailable) {
-                            onPageChange(SettingsPage.DRIVE_BACKUP)
-                        }
-                    },
-                    modifier = Modifier.padding(padding),
-                )
+            if (uiState.isCloudAccountAvailable) {
+                SettingsPageScaffold(
+                    title = stringResource(R.string.cloud_account_title),
+                    showBackButton = true,
+                    showTitle = true,
+                    onBackClick = { onPageChange(SettingsPage.MAIN) },
+                ) { padding ->
+                    CloudAccountScreen(
+                        onOpenDriveBackup = {
+                            if (uiState.isDriveBackupAvailable) {
+                                onPageChange(SettingsPage.DRIVE_BACKUP)
+                            }
+                        },
+                        modifier = Modifier.padding(padding),
+                    )
+                }
+            } else {
+                val currentOnPageChange by rememberUpdatedState(onPageChange)
+                LaunchedEffect(Unit) { currentOnPageChange(SettingsPage.MAIN) }
             }
         }
     }

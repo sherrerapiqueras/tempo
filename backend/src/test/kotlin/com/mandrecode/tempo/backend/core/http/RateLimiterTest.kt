@@ -51,7 +51,7 @@ class RateLimiterTest {
     }
 
     @Test
-    fun `rolling window fails closed at maxTrackedKeys when unexpired and recovers after expiry`() {
+    fun `rolling window evicts stalest bucket at maxTrackedKeys and recovers after expiry`() {
         var now = Instant.parse("2026-06-01T12:00:00Z")
         val limiter =
             RollingWindowRateLimiter(
@@ -64,14 +64,36 @@ class RateLimiterTest {
         assertThat(limiter.check("k1")).isEqualTo(RateLimitResult.Allowed)
         assertThat(limiter.check("k2")).isEqualTo(RateLimitResult.Allowed)
 
-        // While k1 and k2 are both unexpired, a new key k3 fails closed without evicting tracked keys.
-        assertThat(limiter.check("k3")).isEqualTo(RateLimitResult.Denied(retryAfterSeconds = 1L))
-        assertThat(limiter.check("k1")).isEqualTo(RateLimitResult.Denied(retryAfterSeconds = 10L))
+        // New key k3 must NOT be locked out by global fail-closed 429; stalest key k1 is evicted.
+        assertThat(limiter.check("k3")).isEqualTo(RateLimitResult.Allowed)
+        // k2 is still tracked and denied.
+        assertThat(limiter.check("k2")).isEqualTo(RateLimitResult.Denied(retryAfterSeconds = 10L))
 
-        // After the window elapses, expired buckets are pruned and new keys are allowed again.
+        // After the window elapses, periodic pruning removes expired entries and keys are allowed again.
         now += 11.seconds
         assertThat(limiter.check("k3")).isEqualTo(RateLimitResult.Allowed)
+        assertThat(limiter.check("k2")).isEqualTo(RateLimitResult.Allowed)
         assertThat(limiter.check("k1")).isEqualTo(RateLimitResult.Allowed)
+    }
+
+    @Test
+    fun `rolling window stays bounded under random-IP flood without locking out legitimate callers`() {
+        val now = Instant.parse("2026-06-01T12:00:00Z")
+        val limiter =
+            RollingWindowRateLimiter(
+                maxRequests = 2,
+                window = 60.seconds,
+                nowProvider = { now },
+                maxTrackedKeys = 16,
+            )
+
+        // Flood with far more unique keys than maxTrackedKeys; every new caller is still admitted.
+        for (i in 0 until 500) {
+            assertThat(limiter.check("flood-$i")).isEqualTo(RateLimitResult.Allowed)
+        }
+        assertThat(limiter.check("legitimate-user")).isEqualTo(RateLimitResult.Allowed)
+        assertThat(limiter.check("legitimate-user")).isEqualTo(RateLimitResult.Allowed)
+        assertThat(limiter.check("legitimate-user")).isEqualTo(RateLimitResult.Denied(retryAfterSeconds = 60L))
     }
 
     @Test
@@ -102,6 +124,35 @@ class RateLimiterTest {
         assertThat(hasherA.extractClientIp(" , , ", "198.51.100.9")).isEqualTo("198.51.100.9")
         assertThat(hasherA.extractClientIp("   ", "198.51.100.9")).isEqualTo("198.51.100.9")
         assertThat(hasherA.extractClientIp(null, null)).isEqualTo("unknown")
+    }
+
+    @Test
+    fun `ClientIpHasher canonicalizes IPv4, IPv4-mapped IPv6, and buckets IPv6 to slash-64 prefix`() {
+        val hasher = ClientIpHasher(salt = ByteArray(32) { 7 })
+
+        // IPv4 with port and IPv4-mapped IPv6 normalize identically to plain IPv4.
+        val ipv4 = hasher.hashClientIp("203.0.113.10", null)
+        val ipv4WithPort = hasher.hashClientIp("203.0.113.10:8443", null)
+        val ipv4Mapped = hasher.hashClientIp("::ffff:203.0.113.10", null)
+        assertThat(ipv4WithPort).isEqualTo(ipv4)
+        assertThat(ipv4Mapped).isEqualTo(ipv4)
+
+        // Alternate IPv6 encodings and different interface IDs inside the same /64 match.
+        val v6Expanded = hasher.hashClientIp("2001:0db8:0000:0000:1111:2222:3333:4444", null)
+        val v6Compressed = hasher.hashClientIp("2001:DB8::5555:6666:7777:8888", null)
+        val v6BracketedPort = hasher.hashClientIp("[2001:db8::9999]:8080", null)
+        val v6WithZone = hasher.hashClientIp("2001:db8::1%eth0", null)
+        val v6OtherSubnet = hasher.hashClientIp("2001:db8:1::1", null)
+        assertThat(v6Compressed).isEqualTo(v6Expanded)
+        assertThat(v6BracketedPort).isEqualTo(v6Expanded)
+        assertThat(v6WithZone).isEqualTo(v6Expanded)
+        assertThat(v6OtherSubnet).isNotEqualTo(v6Expanded)
+
+        // Unparseable hosts fall back safely without throwing or triggering DNS lookups.
+        assertThat(hasher.canonicalizeIp("  Not-An-Ip.Invalid  ")).isEqualTo("not-an-ip.invalid")
+        assertThat(hasher.canonicalizeIp("[broken")).isEqualTo("[broken")
+        assertThat(hasher.canonicalizeIp("unknown")).isEqualTo("unknown")
+        assertThat(hasher.hashClientIp("not-an-ip.invalid", null)).hasLength(64)
     }
 
     @Test
