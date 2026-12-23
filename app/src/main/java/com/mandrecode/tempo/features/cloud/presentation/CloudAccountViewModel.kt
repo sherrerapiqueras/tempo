@@ -181,28 +181,32 @@ class CloudAccountViewModel
         private fun dispatchDataLifecycleEvent(event: CloudAccountContract.UiEvent) {
             when (event) {
                 CloudAccountContract.UiEvent.ExportCloudDataClicked -> {
-                    viewModelScope.launch {
-                        pendingExportJson =
-                            executeCloudExport(
-                                state = _uiState,
-                                effects = _uiEffect,
-                                exportCloudData = exportCloudData,
-                                onError = ::applyError,
-                            ) ?: pendingExportJson
+                    pendingExportJson = null
+                    if (!_uiState.value.isBusy && _uiState.value.account != null) {
+                        viewModelScope.launch {
+                            val exported =
+                                executeCloudExport(
+                                    state = _uiState,
+                                    effects = _uiEffect,
+                                    exportCloudData = exportCloudData,
+                                    onError = { applyCloudError(_uiState, it) },
+                                )
+                            pendingExportJson = if (_uiState.value.account != null) exported else null
+                        }
                     }
                 }
 
                 is CloudAccountContract.UiEvent.ExportDestinationPicked -> {
+                    val payload = pendingExportJson
+                    pendingExportJson = null
                     viewModelScope.launch {
-                        val cleared =
-                            writePendingCloudExport(
-                                uri = event.uri,
-                                payload = pendingExportJson,
-                                state = _uiState,
-                                effects = _uiEffect,
-                                backupFileDataSource = backupFileDataSource,
-                            )
-                        if (cleared) pendingExportJson = null
+                        writePendingCloudExport(
+                            uri = event.uri,
+                            payload = payload,
+                            state = _uiState,
+                            effects = _uiEffect,
+                            backupFileDataSource = backupFileDataSource,
+                        )
                     }
                 }
 
@@ -223,7 +227,7 @@ class CloudAccountViewModel
                                 state = _uiState,
                                 effects = _uiEffect,
                                 deleteCloudAccount = deleteCloudAccount,
-                                onError = ::applyError,
+                                onError = { applyCloudError(_uiState, it) },
                             )
                         if (deleted) pendingExportJson = null
                     }
@@ -269,7 +273,7 @@ class CloudAccountViewModel
                         _uiState.update { it.copy(isBusy = false, showMergeConfirmDialog = false) }
                     } else {
                         _uiState.update { it.copy(showMergeConfirmDialog = false) }
-                        applyError(event.result.toCloudError())
+                        applyCloudError(_uiState, event.result.toCloudError())
                     }
                 }
 
@@ -324,7 +328,7 @@ class CloudAccountViewModel
                     is CloudResult.Failure -> {
                         pendingMergeCredential = null
                         _uiState.update { it.copy(showMergeConfirmDialog = false) }
-                        applyError(result.error)
+                        applyCloudError(_uiState, result.error)
                     }
                 }
             }
@@ -373,7 +377,7 @@ class CloudAccountViewModel
                     }
 
                     is CloudResult.Failure -> {
-                        applyError(result.error)
+                        applyCloudError(_uiState, result.error)
                     }
                 }
             }
@@ -393,7 +397,7 @@ class CloudAccountViewModel
                     }
 
                     is CloudResult.Failure -> {
-                        applyError(result.error)
+                        applyCloudError(_uiState, result.error)
                     }
                 }
             }
@@ -408,7 +412,7 @@ class CloudAccountViewModel
                     }
 
                     is CloudResult.Failure -> {
-                        if (result.error == CloudError.SessionRevoked) applyError(result.error)
+                        if (result.error == CloudError.SessionRevoked) applyCloudError(_uiState, result.error)
                     }
                 }
             }
@@ -426,7 +430,7 @@ class CloudAccountViewModel
                     }
 
                     is CloudResult.Failure -> {
-                        applyError(result.error)
+                        applyCloudError(_uiState, result.error)
                     }
                 }
             }
@@ -450,23 +454,9 @@ class CloudAccountViewModel
                     }
 
                     is CloudResult.Failure -> {
-                        applyError(result.error)
+                        applyCloudError(_uiState, result.error)
                     }
                 }
-            }
-        }
-
-        private fun applyError(error: CloudError) {
-            val isExpired = error == CloudError.SessionRevoked
-            _uiState.update {
-                it.copy(
-                    isLoading = false,
-                    isBusy = false,
-                    isDeletingAccount = false,
-                    errorMessageRes = error.toMessageRes(),
-                    isSessionExpired = isExpired,
-                    devices = if (isExpired) persistentListOf() else it.devices,
-                )
             }
         }
 
@@ -474,6 +464,23 @@ class CloudAccountViewModel
             const val CLOUD_EXPORT_FILE_NAME = "tempo-cloud-export.json"
         }
     }
+
+private fun applyCloudError(
+    state: MutableStateFlow<CloudAccountContract.UiState>,
+    error: CloudError,
+) {
+    val isExpired = error == CloudError.SessionRevoked
+    state.update {
+        it.copy(
+            isLoading = false,
+            isBusy = false,
+            isDeletingAccount = false,
+            errorMessageRes = error.toMessageRes(),
+            isSessionExpired = isExpired,
+            devices = if (isExpired) persistentListOf() else it.devices,
+        )
+    }
+}
 
 private suspend fun executeCloudExport(
     state: MutableStateFlow<CloudAccountContract.UiState>,
@@ -505,18 +512,18 @@ private suspend fun writePendingCloudExport(
     state: MutableStateFlow<CloudAccountContract.UiState>,
     effects: Channel<CloudAccountContract.UiEffect>,
     backupFileDataSource: BackupFileDataSource,
-): Boolean {
+) {
     if (payload == null) {
         state.update { it.copy(errorMessageRes = R.string.cloud_account_error_export_write) }
-        return false
+        return
     }
     state.update { it.copy(isBusy = true, errorMessageRes = null) }
-    return try {
+    try {
         backupFileDataSource.write(uri, payload)
         state.update { it.copy(isBusy = false) }
         effects.trySend(CloudAccountContract.UiEffect.ShowMessage(R.string.cloud_account_export_success))
-        true
     } catch (e: CancellationException) {
+        state.update { it.copy(isBusy = false) }
         throw e
     } catch (
         @Suppress("TooGenericExceptionCaught") _: Exception,
@@ -527,7 +534,6 @@ private suspend fun writePendingCloudExport(
                 errorMessageRes = R.string.cloud_account_error_export_write,
             )
         }
-        false
     }
 }
 

@@ -23,7 +23,6 @@ import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -209,12 +208,7 @@ class CloudAccountApiClient internal constructor(
                     header(HttpHeaders.Authorization, "$BEARER_PREFIX$accessToken")
                 }
             if (response.status.isSuccess()) {
-                val body = response.bodyAsText()
-                if (body.isBlank()) {
-                    CloudResult.Failure(CloudError.ServerError(statusCode = MALFORMED_RESPONSE_STATUS))
-                } else {
-                    CloudResult.Success(body)
-                }
+                parseExportBody(response)
             } else {
                 CloudResult.Failure(mapError(response, json))
             }
@@ -265,6 +259,7 @@ class CloudAccountApiClient internal constructor(
         const val REFRESH_PATH = "/v1/auth/refresh"
         const val DEVICES_PATH = "/v1/account/devices"
         internal const val MAX_PROBLEM_BODY_BYTES = 64 * 1024
+        internal const val MAX_EXPORT_BODY_BYTES = 16 * 1024 * 1024
         private const val HTTPS_PREFIX = "https://"
         private const val BEARER_PREFIX = "Bearer "
         private const val EMPTY_JSON_OBJECT = "{}"
@@ -368,6 +363,20 @@ private fun mapProblemDetails(
                 code = problem?.code,
             )
         }
+    }
+}
+
+private suspend fun parseExportBody(response: HttpResponse): CloudResult<String> {
+    val contentType = response.contentType()
+    if (contentType == null || !contentType.match(ContentType.Application.Json)) {
+        response.bodyAsChannel().cancel(null)
+        return CloudResult.Failure(CloudError.ServerError(statusCode = MALFORMED_RESPONSE_STATUS))
+    }
+    val body = readTextCapped(response.bodyAsChannel(), CloudAccountApiClient.MAX_EXPORT_BODY_BYTES)
+    return if (body.isNullOrBlank()) {
+        CloudResult.Failure(CloudError.ServerError(statusCode = MALFORMED_RESPONSE_STATUS))
+    } else {
+        CloudResult.Success(body)
     }
 }
 
