@@ -910,8 +910,8 @@
     <string name="cloud_account_deleting">Deleting cloud account…</string>
 
     <!-- Hidden Settings feature flags menu (debug builds) -->
-    <string name="feature_flags_section_title">Developer</string>
-    <string name="feature_flags_title">Feature flags</string>
+    <string name="feature_flags_section_title">Developer options</string>
+    <string name="feature_flags_title">Feature Flags</string>
     <string name="feature_flags_entry_subtitle">Override build-time feature flags</string>
     <string name="feature_flags_flags_section_title">Flags</string>
     <string name="feature_flags_actions_section_title">Actions</string>

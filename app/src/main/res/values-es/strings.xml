@@ -934,10 +934,10 @@
     <string name="cloud_account_deleting">Eliminando cuenta en la nube…</string>
 
     <!-- Hidden Settings feature flags menu (debug builds) -->
-    <string name="feature_flags_section_title">Desarrollo</string>
-    <string name="feature_flags_title">Indicadores de funciones</string>
-    <string name="feature_flags_entry_subtitle">Sobrescribe los indicadores de compilación</string>
-    <string name="feature_flags_flags_section_title">Indicadores</string>
+    <string name="feature_flags_section_title">Opciones para desarrolladores</string>
+    <string name="feature_flags_title">Feature Flags</string>
+    <string name="feature_flags_entry_subtitle">Sobrescribe los Feature Flags de compilación</string>
+    <string name="feature_flags_flags_section_title">Feature Flags</string>
     <string name="feature_flags_actions_section_title">Acciones</string>
     <string name="feature_flags_build_value">Activo definitivamente en #%1$d · esta compilación: %2$s</string>
     <string name="feature_flags_on">activado</string>
@@ -948,14 +948,14 @@
     <string name="feature_flags_restart">Reiniciar Tempo</string>
     <string name="feature_flags_restart_description">Cierra y vuelve a abrir Tempo para aplicar los cambios</string>
     <string name="feature_flags_reset_all">Restablecer todo</string>
-    <string name="feature_flags_reset_all_description">Devuelve cada indicador a su valor de compilación</string>
-    <string name="feature_flags_hide_menu">Ocultar menú de indicadores</string>
+    <string name="feature_flags_reset_all_description">Devuelve cada Feature Flag a su valor de compilación</string>
+    <string name="feature_flags_hide_menu">Ocultar menú de Feature Flags</string>
     <string name="feature_flags_hide_menu_description">Bloquea este menú hasta volver a desbloquearlo desde Acerca de</string>
-    <string name="feature_flags_unlocked">Menú de indicadores desbloqueado</string>
-    <string name="feature_flags_already_unlocked">El menú de indicadores ya está desbloqueado</string>
+    <string name="feature_flags_unlocked">Menú de Feature Flags desbloqueado</string>
+    <string name="feature_flags_already_unlocked">El menú de Feature Flags ya está desbloqueado</string>
     <plurals name="feature_flags_steps_remaining">
-        <item quantity="one">Estás a %1$d paso de desbloquear los indicadores de funciones.</item>
-        <item quantity="many">Estás a %1$d pasos de desbloquear los indicadores de funciones.</item>
-        <item quantity="other">Estás a %1$d pasos de desbloquear los indicadores de funciones.</item>
+        <item quantity="one">Estás a %1$d paso de desbloquear los Feature Flags.</item>
+        <item quantity="many">Estás a %1$d pasos de desbloquear los Feature Flags.</item>
+        <item quantity="other">Estás a %1$d pasos de desbloquear los Feature Flags.</item>
     </plurals>
 </resources>
