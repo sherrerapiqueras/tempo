@@ -105,6 +105,7 @@ private fun Route.authenticatedAccountRoutes(
             "attachment; filename=\"${AccountExportResponse.EXPORT_FILENAME}\"",
         )
         call.response.header(HttpHeaders.CacheControl, "no-store")
+        call.response.header("X-Content-Type-Options", "nosniff")
         call.respond(HttpStatusCode.OK, response)
     }
 

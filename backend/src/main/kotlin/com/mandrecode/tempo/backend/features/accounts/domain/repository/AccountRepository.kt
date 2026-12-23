@@ -33,6 +33,8 @@ interface AccountRepository {
 
     suspend fun findById(accountId: UUID): Account?
 
+    fun findById(scope: AccountTransactionScope): Account?
+
     suspend fun delete(accountId: UUID): Boolean
 
     /**

@@ -17,6 +17,7 @@ internal fun escapeHtml(value: String): String =
 internal fun renderDeletionPageHtml(
     nonce: String,
     csrfToken: String,
+    oidcNonceHash: String,
     googleWebClientId: String,
 ): String {
     val webSection =
@@ -24,6 +25,7 @@ internal fun renderDeletionPageHtml(
             renderGoogleSignInSection(
                 nonce = nonce,
                 csrfToken = csrfToken,
+                oidcNonceHash = oidcNonceHash,
                 googleWebClientId = googleWebClientId,
             )
         } else {
@@ -101,16 +103,18 @@ private fun pageStyles(nonce: String): String =
 private fun renderGoogleSignInSection(
     nonce: String,
     csrfToken: String,
+    oidcNonceHash: String,
     googleWebClientId: String,
 ): String {
     val escapedNonce = escapeHtml(nonce)
     val escapedCsrf = escapeHtml(csrfToken)
+    val escapedOidcNonceHash = escapeHtml(oidcNonceHash)
     val escapedClientId = escapeHtml(googleWebClientId)
     return """
         <div class="card">
           <h2>Delete a Google-linked cloud account from the web</h2>
           <p>Sign in with the Google account linked to Tempo to permanently delete your cloud account.</p>
-          <div id="g_id_onload" data-client_id="$escapedClientId" data-callback="handleGoogleCredential" data-auto_prompt="false"></div>
+          <div id="g_id_onload" data-client_id="$escapedClientId" data-nonce="$escapedOidcNonceHash" data-callback="handleGoogleCredential" data-auto_prompt="false"></div>
           <div class="g_id_signin" data-type="standard" data-size="large" data-theme="outline"></div>
           <form method="post" action="$WEB_DELETE_PATH">
             <input type="hidden" name="$WEB_DELETE_CSRF_FIELD" value="$escapedCsrf" />

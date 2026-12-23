@@ -1,7 +1,7 @@
 package com.mandrecode.tempo.backend.features.accounts.domain
 
+import com.mandrecode.tempo.backend.core.db.AccountTransactionScope
 import kotlinx.serialization.json.JsonObject
-import java.util.UUID
 
 /**
  * Mutable collector matching the `backup` envelope (`schemaVersion = 2`) specified in
@@ -23,11 +23,11 @@ class AccountExportBackupBuilder {
 
 /**
  * Extension seam allowing future feature slices to contribute `BACKUP_FORMAT.md`-compatible
- * records to `GET /v1/account/export`.
+ * records to `GET /v1/account/export` inside the export's single RLS-scoped snapshot transaction.
  */
 fun interface AccountExportContributor {
-    suspend fun contribute(
-        accountId: UUID,
+    fun contribute(
+        scope: AccountTransactionScope,
         builder: AccountExportBackupBuilder,
     )
 }

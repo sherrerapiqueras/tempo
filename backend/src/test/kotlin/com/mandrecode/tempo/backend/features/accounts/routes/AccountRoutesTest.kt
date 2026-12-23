@@ -73,6 +73,8 @@ class AccountRoutesTest {
 
         override suspend fun findById(accountId: UUID): Account? = accounts[accountId]
 
+        override fun findById(scope: AccountTransactionScope): Account? = accounts[scope.accountId]
+
         override suspend fun delete(accountId: UUID): Boolean = deleteWithCleanup(accountId) {}
 
         override suspend fun deleteWithCleanup(
@@ -110,6 +112,9 @@ class AccountRoutesTest {
 
         override suspend fun listForAccount(accountId: UUID): List<Device> =
             devices.values.filter { it.accountId == accountId }.sortedBy { it.createdAt }
+
+        override fun listForAccount(scope: AccountTransactionScope): List<Device> =
+            devices.values.filter { it.accountId == scope.accountId }.sortedBy { it.createdAt }
 
         override suspend fun updateRefreshTokenAndLastSeen(
             accountId: UUID,

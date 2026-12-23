@@ -90,12 +90,10 @@ class PostgresAccountRepository(
 
     override suspend fun findById(accountId: UUID): Account? =
         databaseClient.inAccountTransaction(accountId) {
-            AccountsTable
-                .selectAll()
-                .where { AccountsTable.id eq accountId }
-                .singleOrNull()
-                ?.toAccount()
+            selectAccount(accountId)
         }
+
+    override fun findById(scope: AccountTransactionScope): Account? = selectAccount(scope.accountId)
 
     override suspend fun delete(accountId: UUID): Boolean = deleteWithCleanup(accountId) {}
 
@@ -107,6 +105,13 @@ class PostgresAccountRepository(
             cleanup(this)
             AccountsTable.deleteWhere { AccountsTable.id eq accountId } > 0
         }
+
+    private fun selectAccount(accountId: UUID): Account? =
+        AccountsTable
+            .selectAll()
+            .where { AccountsTable.id eq accountId }
+            .singleOrNull()
+            ?.toAccount()
 
     private fun ResultRow.toAccount(): Account =
         Account(

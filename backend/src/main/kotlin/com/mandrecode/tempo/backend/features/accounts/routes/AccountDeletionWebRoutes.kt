@@ -1,10 +1,12 @@
 package com.mandrecode.tempo.backend.features.accounts.routes
 
+import com.mandrecode.tempo.backend.core.config.SecretValue
 import com.mandrecode.tempo.backend.core.http.AccountRateLimiters
 import com.mandrecode.tempo.backend.core.http.RateLimitResult
 import com.mandrecode.tempo.backend.core.http.SkipProblemStatusPagesKey
 import com.mandrecode.tempo.backend.core.http.clientIpRateLimitKey
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountLifecycleService
+import com.mandrecode.tempo.backend.features.accounts.auth.AccountLinkingService
 import com.mandrecode.tempo.backend.features.accounts.auth.WebAccountDeletionOutcome
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -18,46 +20,64 @@ import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
-import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 
 const val WEB_DELETE_PATH = "/account/delete"
-const val WEB_DELETE_CSRF_COOKIE = "tempo_delete_csrf"
 const val WEB_DELETE_CSRF_FIELD = "csrfToken"
 const val WEB_DELETE_PROVIDER_FIELD = "provider"
 const val WEB_DELETE_ID_TOKEN_FIELD = "idToken"
 const val WEB_DELETE_DEFAULT_PROVIDER = "google"
 
 private const val CSRF_TOKEN_BYTES = 32
+private const val OIDC_NONCE_BYTES = 32
 private const val CSP_NONCE_BYTES = 16
 private const val SAME_SITE_ATTR = "SameSite"
 private const val SAME_SITE_STRICT = "Strict"
 
 private val secureRandom = SecureRandom()
+private val base64UrlEncoder: Base64.Encoder = Base64.getUrlEncoder().withoutPadding()
 
 /**
  * Unauthenticated Google Play public web account-deletion routes (`GET` / `POST /account/delete`).
  *
- * Enforces strict Content-Security-Policy headers, double-submit `HttpOnly; SameSite=Strict` CSRF
- * cookie validation in constant time, server-side OIDC verification, salted-IP rate limiting, and
- * zero-PII HTML responses.
+ * Enforces strict Content-Security-Policy and `X-Frame-Options: DENY` headers, HMAC-SHA256-signed
+ * `HttpOnly; SameSite=Strict` cookies (`__Host-` prefixed outside local), server-issued OIDC
+ * `nonce` binding, web-client-pinned OIDC verification, salted-IP rate limiting, and zero-PII HTML
+ * responses.
  */
 fun Route.accountDeletionWebRoutes(
     accountLifecycleService: AccountLifecycleService?,
     googleWebClientId: String,
     isLocalEnvironment: Boolean,
+    authTokenPepper: SecretValue,
     rateLimiters: AccountRateLimiters,
 ) {
     val trimmedWebClientId = googleWebClientId.trim()
+    val csrfKey = deriveWebDeleteCsrfKey(authTokenPepper)
 
     get(WEB_DELETE_PATH) {
-        val csrfToken = generateRandomToken(CSRF_TOKEN_BYTES)
-        val nonce = generateRandomToken(CSP_NONCE_BYTES)
-        call.setCsrfCookie(csrfToken, isLocalEnvironment)
-        call.applyWebSecurityHeaders(nonce = nonce, includeGoogleGsi = trimmedWebClientId.isNotEmpty())
+        val cspNonce = generateRandomToken(CSP_NONCE_BYTES)
+        val hasWebClientId = trimmedWebClientId.isNotEmpty()
+        call.applyWebSecurityHeaders(nonce = cspNonce, includeGoogleGsi = hasWebClientId)
+        val (csrfToken, oidcNonceHash) =
+            if (hasWebClientId) {
+                val issuedCsrf = generateRandomToken(CSRF_TOKEN_BYTES)
+                val issuedRawNonce = generateRandomToken(OIDC_NONCE_BYTES)
+                val signedCookie = signCsrfCookie(csrfKey, issuedCsrf, issuedRawNonce)
+                call.setCsrfCookie(signedCookie, isLocalEnvironment)
+                issuedCsrf to AccountLinkingService.sha256Hex(issuedRawNonce)
+            } else {
+                "" to ""
+            }
         call.respondText(
-            text = renderDeletionPageHtml(nonce, csrfToken, trimmedWebClientId),
+            text =
+                renderDeletionPageHtml(
+                    nonce = cspNonce,
+                    csrfToken = csrfToken,
+                    oidcNonceHash = oidcNonceHash,
+                    googleWebClientId = trimmedWebClientId,
+                ),
             contentType = ContentType.Text.Html.withCharset(Charsets.UTF_8),
             status = HttpStatusCode.OK,
         )
@@ -66,7 +86,9 @@ fun Route.accountDeletionWebRoutes(
     post(WEB_DELETE_PATH) {
         call.handleWebDeletePost(
             accountLifecycleService = accountLifecycleService,
+            googleWebClientId = trimmedWebClientId,
             isLocalEnvironment = isLocalEnvironment,
+            csrfKey = csrfKey,
             rateLimiters = rateLimiters,
         )
     }
@@ -74,25 +96,47 @@ fun Route.accountDeletionWebRoutes(
 
 private suspend fun ApplicationCall.handleWebDeletePost(
     accountLifecycleService: AccountLifecycleService?,
+    googleWebClientId: String,
     isLocalEnvironment: Boolean,
+    csrfKey: ByteArray,
     rateLimiters: AccountRateLimiters,
 ) {
+    clearCsrfCookie(isLocalEnvironment)
     val ipKey = clientIpRateLimitKey(rateLimiters.ipHasher)
     val limitResult = rateLimiters.webAccountDelete.check(ipKey)
-    if (limitResult is RateLimitResult.Denied) {
-        response.header(HttpHeaders.RetryAfter, limitResult.retryAfterSeconds.toString())
-        respondResultHtml(
-            status = HttpStatusCode.TooManyRequests,
-            heading = "Too many requests",
-            message = "Too many deletion attempts were made. Please wait a minute and try again.",
-        )
-    } else {
-        clearCsrfCookie(isLocalEnvironment)
-        processWebDeleteForm(accountLifecycleService)
+    when {
+        limitResult is RateLimitResult.Denied -> {
+            response.header(HttpHeaders.RetryAfter, limitResult.retryAfterSeconds.toString())
+            respondResultHtml(
+                status = HttpStatusCode.TooManyRequests,
+                heading = "Too many requests",
+                message = "Too many deletion attempts were made. Please wait a minute and try again.",
+            )
+        }
+
+        googleWebClientId.isEmpty() -> {
+            respondResultHtml(
+                status = HttpStatusCode.ServiceUnavailable,
+                heading = "Web sign-in deletion unavailable",
+                message = "Browser-based Google sign-in is not configured on this server.",
+            )
+        }
+
+        else -> {
+            processWebDeleteForm(
+                accountLifecycleService = accountLifecycleService,
+                isLocalEnvironment = isLocalEnvironment,
+                csrfKey = csrfKey,
+            )
+        }
     }
 }
 
-private suspend fun ApplicationCall.processWebDeleteForm(accountLifecycleService: AccountLifecycleService?) {
+private suspend fun ApplicationCall.processWebDeleteForm(
+    accountLifecycleService: AccountLifecycleService?,
+    isLocalEnvironment: Boolean,
+    csrfKey: ByteArray,
+) {
     val contentType = request.contentType().withoutParameters()
     if (!contentType.match(ContentType.Application.FormUrlEncoded)) {
         respondResultHtml(
@@ -104,10 +148,16 @@ private suspend fun ApplicationCall.processWebDeleteForm(accountLifecycleService
     }
 
     val parameters = receiveParameters()
-    val cookieToken = request.cookies[WEB_DELETE_CSRF_COOKIE]
+    val cookieValue = request.cookies[webDeleteCsrfCookieName(isLocalEnvironment)]
     val formToken = parameters[WEB_DELETE_CSRF_FIELD]
+    val verifiedCsrf =
+        verifyCsrfCookieAndForm(
+            cookieValue = cookieValue,
+            formToken = formToken,
+            csrfKey = csrfKey,
+        )
     when {
-        !isValidCsrfToken(cookieToken = cookieToken, formToken = formToken) -> {
+        verifiedCsrf == null -> {
             respondResultHtml(
                 status = HttpStatusCode.Forbidden,
                 heading = "Security check failed",
@@ -134,23 +184,11 @@ private suspend fun ApplicationCall.processWebDeleteForm(accountLifecycleService
                 accountLifecycleService.deleteLinkedAccountByIdentity(
                     providerRaw = providerRaw,
                     idToken = idToken,
+                    expectedNonce = verifiedCsrf.rawNonce,
                 )
             respondDeletionOutcome(outcome)
         }
     }
-}
-
-internal fun isValidCsrfToken(
-    cookieToken: String?,
-    formToken: String?,
-): Boolean {
-    if (cookieToken.isNullOrBlank() || formToken.isNullOrBlank()) {
-        return false
-    }
-    return MessageDigest.isEqual(
-        cookieToken.toByteArray(Charsets.UTF_8),
-        formToken.toByteArray(Charsets.UTF_8),
-    )
 }
 
 private suspend fun ApplicationCall.respondDeletionOutcome(outcome: WebAccountDeletionOutcome) {
@@ -210,27 +248,27 @@ private suspend fun ApplicationCall.respondResultHtml(
 }
 
 private fun ApplicationCall.setCsrfCookie(
-    csrfToken: String,
+    signedCookieValue: String,
     isLocalEnvironment: Boolean,
 ) {
     response.cookies.append(
-        name = WEB_DELETE_CSRF_COOKIE,
-        value = csrfToken,
+        name = webDeleteCsrfCookieName(isLocalEnvironment),
+        value = signedCookieValue,
         httpOnly = true,
         secure = !isLocalEnvironment,
-        path = WEB_DELETE_PATH,
+        path = webDeleteCsrfCookiePath(isLocalEnvironment),
         extensions = mapOf(SAME_SITE_ATTR to SAME_SITE_STRICT),
     )
 }
 
 private fun ApplicationCall.clearCsrfCookie(isLocalEnvironment: Boolean) {
     response.cookies.append(
-        name = WEB_DELETE_CSRF_COOKIE,
+        name = webDeleteCsrfCookieName(isLocalEnvironment),
         value = "",
         maxAge = 0L,
         httpOnly = true,
         secure = !isLocalEnvironment,
-        path = WEB_DELETE_PATH,
+        path = webDeleteCsrfCookiePath(isLocalEnvironment),
         extensions = mapOf(SAME_SITE_ATTR to SAME_SITE_STRICT),
     )
 }
@@ -252,6 +290,7 @@ private fun ApplicationCall.applyWebSecurityHeaders(
                 "frame-ancestors 'none'; base-uri 'none'"
         }
     response.header("Content-Security-Policy", csp)
+    response.header("X-Frame-Options", "DENY")
     response.header("X-Content-Type-Options", "nosniff")
     response.header("Referrer-Policy", "no-referrer")
     response.header(HttpHeaders.CacheControl, "no-store")
@@ -260,5 +299,5 @@ private fun ApplicationCall.applyWebSecurityHeaders(
 private fun generateRandomToken(byteCount: Int): String {
     val bytes = ByteArray(byteCount)
     secureRandom.nextBytes(bytes)
-    return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    return base64UrlEncoder.encodeToString(bytes)
 }
