@@ -241,7 +241,14 @@ private fun SettingsPageContent(
                     showTitle = true,
                     onBackClick = { onPageChange(SettingsPage.MAIN) },
                 ) { padding ->
-                    CloudAccountScreen(modifier = Modifier.padding(padding))
+                    CloudAccountScreen(
+                        onOpenDriveBackup = {
+                            if (uiState.isDriveBackupAvailable) {
+                                onPageChange(SettingsPage.DRIVE_BACKUP)
+                            }
+                        },
+                        modifier = Modifier.padding(padding),
+                    )
                 }
             } else {
                 val currentOnPageChange by rememberUpdatedState(onPageChange)

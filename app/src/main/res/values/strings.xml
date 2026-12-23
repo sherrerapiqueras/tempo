@@ -850,4 +850,22 @@
     <string name="cloud_account_error_unexpected">Something went wrong with the cloud service. Try again.</string>
     <string name="cloud_account_dismiss">Dismiss</string>
     <string name="cloud_account_cancel">Cancel</string>
+
+    <!-- Block Store cloud secret transfer (#291) -->
+    <string name="cloud_transfer_section_title">Device transfer recovery</string>
+    <string name="cloud_transfer_status_e2ee_title">End-to-end encrypted</string>
+    <string name="cloud_transfer_status_e2ee_description">Your anonymous cloud account transfers securely to a new device via Google Play Services Block Store.</string>
+    <string name="cloud_transfer_status_no_lock_title">Device-local only</string>
+    <string name="cloud_transfer_status_no_lock_description">Set a screen lock to enable end-to-end encrypted cloud transfer, or link a Google account when available. Your cloud credentials stay protected on this device only.</string>
+    <string name="cloud_transfer_status_unavailable_title">Transfer protection unavailable</string>
+    <string name="cloud_transfer_status_unavailable_description">Google Play Services Block Store is unavailable on this device. Tempo works normally and keeps your cloud credentials on this device only.</string>
+    <string name="cloud_restore_banner_title">Account restored</string>
+    <string name="cloud_restore_banner_message">Your anonymous cloud account transferred to this device, but no local data was found yet.</string>
+    <string name="cloud_restore_banner_drive_action">Restore from Google Drive</string>
+    <string name="drive_backup_transfer_passphrase_title">Save backup passphrase for device transfer</string>
+    <string name="drive_backup_transfer_passphrase_description">Opt in to additionally keep your passphrase in end-to-end encrypted Block Store so a new phone restores without typing it. Off by default.</string>
+    <string name="drive_backup_transfer_passphrase_no_lock">Requires a device screen lock for end-to-end encrypted transfer. Your passphrase stays on this device only.</string>
+    <string name="drive_backup_transfer_passphrase_unavailable">Google Play Services Block Store is unavailable on this device. Your passphrase stays on this device only.</string>
+    <string name="drive_backup_transfer_passphrase_failed">Couldn\'t update device transfer protection. Try again.</string>
+    <string name="drive_backup_transfer_passphrase_missing">Set a backup passphrase first before enabling device transfer.</string>
 </resources>

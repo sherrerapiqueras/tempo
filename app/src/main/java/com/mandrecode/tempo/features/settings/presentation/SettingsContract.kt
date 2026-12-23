@@ -13,6 +13,7 @@ import com.mandrecode.tempo.features.backup.domain.model.ImportMode
 import com.mandrecode.tempo.features.backup.domain.model.ValidationIssue
 import com.mandrecode.tempo.features.backup.presentation.DriveRestoreEvent
 import com.mandrecode.tempo.features.backup.presentation.DriveRestoreStep
+import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
 import com.mandrecode.tempo.features.tasks.domain.repository.CompletedTaskRetentionPreferences
 import com.mandrecode.tempo.features.tasks.domain.repository.MissedReminderPreferences
 import kotlinx.collections.immutable.ImmutableList
@@ -58,7 +59,7 @@ object SettingsContract {
         val isCloudAccountAvailable: Boolean = false,
     )
 
-    /** Google Drive backup (#306): its configuration and what is known about recent backups. */
+    /** Google Drive backup (#306, #291): its configuration and what is known about recent backups. */
     data class DriveBackupUiState(
         val enabled: Boolean = false,
         val frequency: BackupFrequency = BackupFrequency.DAILY,
@@ -69,6 +70,10 @@ object SettingsContract {
         val failure: DriveBackupFailure? = null,
         /** A backup is running right now. */
         val running: Boolean = false,
+        /** Opt-in (OFF by default): mirror backup passphrase in E2EE Block Store (#291). */
+        val transferPassphraseInBlockStore: Boolean = false,
+        /** Current Block Store E2EE availability (#291). */
+        val transferProtectionStatus: TransferProtectionStatus = TransferProtectionStatus.UNAVAILABLE,
     )
 
     /** Modal state of Google Drive backup in Settings: its row and its page. */
@@ -222,6 +227,10 @@ object SettingsContract {
             ) : DriveBackup
 
             data class WifiOnlyToggled(
+                val enabled: Boolean,
+            ) : DriveBackup
+
+            data class PassphraseTransferToggled(
                 val enabled: Boolean,
             ) : DriveBackup
 

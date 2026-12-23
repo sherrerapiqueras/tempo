@@ -10,6 +10,9 @@ import com.mandrecode.tempo.features.backup.domain.repository.CloudAuthorization
 import com.mandrecode.tempo.features.backup.domain.repository.CloudBackupStore
 import com.mandrecode.tempo.features.backup.domain.repository.DriveBackupPreferences
 import com.mandrecode.tempo.features.backup.domain.scheduler.DriveBackupScheduler
+import com.mandrecode.tempo.features.cloud.domain.model.CloudCredential
+import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
+import com.mandrecode.tempo.features.cloud.domain.repository.CloudSecretTransferStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.time.Clock
@@ -139,6 +142,68 @@ class SteppingClock(
     var millis: Long = 1_000L,
 ) : Clock {
     override fun now(): Instant = Instant.fromEpochMilliseconds(millis++)
+}
+
+class FakeCloudSecretTransferStore(
+    var status: TransferProtectionStatus = TransferProtectionStatus.E2EE_CLOUD_AVAILABLE,
+    var storedCredential: CloudCredential? = null,
+    var storedPassphrase: String? = null,
+) : CloudSecretTransferStore {
+    var checkCalls = 0
+    var saveCredentialCalls = 0
+    var readCredentialCalls = 0
+    var deleteCredentialCalls = 0
+    var savePassphraseCalls = 0
+    var deletePassphraseCalls = 0
+    var deleteCredentialResult = true
+    var failDeleteCredentialWith: Exception? = null
+    var onReadCredential: (suspend () -> Unit)? = null
+    var onSaveCredential: (suspend (CloudCredential) -> Unit)? = null
+
+    override suspend fun checkProtectionStatus(): TransferProtectionStatus {
+        checkCalls++
+        return status
+    }
+
+    override suspend fun saveCloudCredential(credential: CloudCredential): TransferProtectionStatus {
+        saveCredentialCalls++
+        onSaveCredential?.invoke(credential)
+        if (status == TransferProtectionStatus.E2EE_CLOUD_AVAILABLE) {
+            storedCredential = credential
+        }
+        return status
+    }
+
+    override suspend fun readCloudCredential(): CloudCredential? {
+        readCredentialCalls++
+        onReadCredential?.invoke()
+        return if (status == TransferProtectionStatus.UNAVAILABLE) null else storedCredential
+    }
+
+    override suspend fun deleteCloudCredential(): Boolean {
+        deleteCredentialCalls++
+        failDeleteCredentialWith?.let { throw it }
+        if (deleteCredentialResult) {
+            storedCredential = null
+        }
+        return deleteCredentialResult
+    }
+
+    override suspend fun saveDriveBackupPassphrase(passphrase: CharArray): TransferProtectionStatus {
+        savePassphraseCalls++
+        if (status == TransferProtectionStatus.E2EE_CLOUD_AVAILABLE) {
+            storedPassphrase = String(passphrase)
+        }
+        return status
+    }
+
+    override suspend fun readDriveBackupPassphrase(): CharArray? =
+        if (status == TransferProtectionStatus.UNAVAILABLE) null else storedPassphrase?.toCharArray()
+
+    override suspend fun deleteDriveBackupPassphrase() {
+        deletePassphraseCalls++
+        storedPassphrase = null
+    }
 }
 
 val StateFlow<DriveBackupStatus>.failure get() = value.currentFailure

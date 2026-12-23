@@ -9,6 +9,9 @@ import com.mandrecode.tempo.features.cloud.domain.model.CloudResult
 import com.mandrecode.tempo.features.cloud.domain.usecase.CreateAnonymousAccountUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ListCloudDevicesUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveCloudAccountUseCase
+import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveCloudRestoreStateUseCase
+import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveTransferProtectionStatusUseCase
+import com.mandrecode.tempo.features.cloud.domain.usecase.RefreshTransferProtectionStatusUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.RevokeCloudDeviceUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.collections.immutable.persistentListOf
@@ -23,7 +26,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Thin MVI ViewModel for the Anonymous Cloud Account screen (#290).
+ * Thin MVI ViewModel for the Anonymous Cloud Account screen (#290, #291).
  *
  * Strictly local-first: when no account exists locally, initialization performs zero network calls.
  */
@@ -35,10 +38,17 @@ class CloudAccountViewModel
         private val createAnonymousAccount: CreateAnonymousAccountUseCase,
         private val listCloudDevices: ListCloudDevicesUseCase,
         private val revokeCloudDevice: RevokeCloudDeviceUseCase,
+        observeCloudRestoreState: ObserveCloudRestoreStateUseCase,
+        observeTransferProtectionStatus: ObserveTransferProtectionStatusUseCase,
+        private val refreshTransferProtectionStatus: RefreshTransferProtectionStatusUseCase,
     ) : ViewModel() {
         private val _uiState =
             MutableStateFlow(
-                CloudAccountContract.UiState(account = observeCloudAccount().value),
+                CloudAccountContract.UiState(
+                    account = observeCloudAccount().value,
+                    transferProtectionStatus = observeTransferProtectionStatus().value,
+                    restoreState = observeCloudRestoreState().value,
+                ),
             )
         val uiState: StateFlow<CloudAccountContract.UiState> = _uiState.asStateFlow()
 
@@ -57,6 +67,19 @@ class CloudAccountViewModel
                     }
                 }
             }
+            viewModelScope.launch {
+                observeTransferProtectionStatus().collect { status ->
+                    _uiState.update { it.copy(transferProtectionStatus = status) }
+                }
+            }
+            viewModelScope.launch {
+                observeCloudRestoreState().collect { restoreState ->
+                    _uiState.update { it.copy(restoreState = restoreState) }
+                }
+            }
+            viewModelScope.launch {
+                refreshTransferProtectionStatus()
+            }
             if (observeCloudAccount().value != null) {
                 loadDevices()
             }
@@ -64,12 +87,33 @@ class CloudAccountViewModel
 
         fun onEvent(event: CloudAccountContract.UiEvent) {
             when (event) {
-                CloudAccountContract.UiEvent.CreateAccountClicked -> createAccount()
-                CloudAccountContract.UiEvent.RefreshDevicesClicked -> loadDevices()
-                is CloudAccountContract.UiEvent.RevokeDeviceClicked -> requestRevoke(event.deviceId)
-                CloudAccountContract.UiEvent.RevokeDeviceConfirmed -> confirmRevoke()
-                CloudAccountContract.UiEvent.RevokeDeviceDismissed -> clearPendingRevoke()
-                CloudAccountContract.UiEvent.DismissError -> _uiState.update { it.copy(errorMessageRes = null) }
+                CloudAccountContract.UiEvent.CreateAccountClicked -> {
+                    createAccount()
+                }
+
+                CloudAccountContract.UiEvent.RefreshDevicesClicked -> {
+                    loadDevices()
+                }
+
+                is CloudAccountContract.UiEvent.RevokeDeviceClicked -> {
+                    requestRevoke(event.deviceId)
+                }
+
+                CloudAccountContract.UiEvent.RevokeDeviceConfirmed -> {
+                    confirmRevoke()
+                }
+
+                CloudAccountContract.UiEvent.RevokeDeviceDismissed -> {
+                    clearPendingRevoke()
+                }
+
+                CloudAccountContract.UiEvent.DismissError -> {
+                    _uiState.update { it.copy(errorMessageRes = null) }
+                }
+
+                CloudAccountContract.UiEvent.OpenDriveRestoreClicked -> {
+                    _uiEffect.trySend(CloudAccountContract.UiEffect.NavigateToDriveBackup)
+                }
             }
         }
 

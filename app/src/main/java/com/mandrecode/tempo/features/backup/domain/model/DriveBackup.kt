@@ -10,12 +10,17 @@ enum class BackupFrequency(
 
 private const val DAYS_IN_WEEK = 7
 
-/** The user's Drive backup configuration (#306). */
+/** The user's Drive backup configuration (#306, #291). */
 data class DriveBackupSettings(
     val enabled: Boolean = false,
     val frequency: BackupFrequency = BackupFrequency.DAILY,
     /** Back up only on unmetered networks (Wi-Fi), so a backup never uses mobile data. */
     val unmeteredOnly: Boolean = true,
+    /**
+     * Opt-in (OFF by default): additionally mirror the backup passphrase to E2EE Block Store so
+     * a device transfer restores without re-typing it (#291). Only this boolean is stored in prefs.
+     */
+    val transferPassphraseInBlockStore: Boolean = false,
 )
 
 /** Why a Drive backup did not complete. Each cause has its own message and action. */

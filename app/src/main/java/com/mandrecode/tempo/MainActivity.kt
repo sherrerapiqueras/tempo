@@ -28,6 +28,9 @@ import androidx.navigation3.runtime.NavKey
 import com.mandrecode.tempo.core.data.local.security.DatabaseWarmupSignal
 import com.mandrecode.tempo.core.data.preferences.NavigationPreferencesRepository
 import com.mandrecode.tempo.core.data.preferences.ThemePreferencesRepository
+import com.mandrecode.tempo.core.di.IoDispatcher
+import com.mandrecode.tempo.core.domain.model.FeatureFlag
+import com.mandrecode.tempo.core.domain.model.FeatureFlags
 import com.mandrecode.tempo.core.domain.model.TempoTab
 import com.mandrecode.tempo.core.domain.model.ThemeMode
 import com.mandrecode.tempo.core.ui.MainViewModel
@@ -43,6 +46,7 @@ import com.mandrecode.tempo.core.ui.navigation.tabViewModel
 import com.mandrecode.tempo.core.ui.navigation.tabViewModelKey
 import com.mandrecode.tempo.core.ui.theme.ApplyApplicationNightMode
 import com.mandrecode.tempo.core.ui.theme.TempoTheme
+import com.mandrecode.tempo.features.cloud.domain.repository.CloudAccountRepository
 import com.mandrecode.tempo.features.focus.domain.repository.FocusSessionRepository
 import com.mandrecode.tempo.features.focus.presentation.FocusViewModel
 import com.mandrecode.tempo.features.routines.presentation.RoutinesViewModel
@@ -55,6 +59,7 @@ import com.mandrecode.tempo.infrastructure.reminders.receivers.MarkAsCompletedRe
 import com.mandrecode.tempo.infrastructure.reminders.receivers.TaskReminderReceiver
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
@@ -76,6 +81,16 @@ class MainActivity :
 
     @Inject
     lateinit var databaseWarmupSignal: DatabaseWarmupSignal
+
+    @Inject
+    lateinit var featureFlags: FeatureFlags
+
+    @Inject
+    lateinit var cloudAccountRepository: dagger.Lazy<CloudAccountRepository>
+
+    @Inject
+    @IoDispatcher
+    lateinit var ioDispatcher: CoroutineDispatcher
 
     private val mainViewModel: MainViewModel by viewModels()
 
@@ -217,6 +232,24 @@ class MainActivity :
         }
 
         handleIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)) return
+        // Re-check Block Store status/restore after returning from Settings (e.g., setting a device lock).
+        lifecycleScope.launch(ioDispatcher) {
+            databaseWarmupSignal.isReady.first { it }
+            try {
+                cloudAccountRepository.get().checkSecretRestore()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (
+                @Suppress("TooGenericExceptionCaught") _: Exception,
+            ) {
+                // Best-effort local probe; never interrupt resuming the app.
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

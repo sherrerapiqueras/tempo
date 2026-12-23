@@ -5,8 +5,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import com.mandrecode.tempo.core.ui.theme.TempoTheme
 import com.mandrecode.tempo.features.backup.domain.model.DriveBackupFailure
+import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
 
-private val on = SettingsContract.DriveBackupUiState(enabled = true, lastSuccessAt = 1_794_909_600_000)
+private val on =
+    SettingsContract.DriveBackupUiState(
+        enabled = true,
+        lastSuccessAt = 1_794_909_600_000,
+        transferProtectionStatus = TransferProtectionStatus.E2EE_CLOUD_AVAILABLE,
+    )
 
 @Composable
 private fun DriveBackupPreviewContent(state: SettingsContract.UiState) {
@@ -22,7 +28,7 @@ private fun DriveBackupOffPreview() = DriveBackupPreviewContent(SettingsContract
 
 @Preview(name = "Drive backup page - on", showBackground = true, heightDp = 900)
 @Composable
-private fun DriveBackupOnPreview() = DriveBackupPreviewContent(SettingsContract.UiState(driveBackup = on))
+private fun DriveBackupOnPreview() = DriveBackupPreviewContent(SettingsContract.UiState(driveBackup = on, isCloudAccountAvailable = true))
 
 @Preview(
     name = "Drive backup page - on - Dark",
@@ -31,7 +37,18 @@ private fun DriveBackupOnPreview() = DriveBackupPreviewContent(SettingsContract.
     uiMode = Configuration.UI_MODE_NIGHT_YES,
 )
 @Composable
-private fun DriveBackupOnDarkPreview() = DriveBackupPreviewContent(SettingsContract.UiState(driveBackup = on))
+private fun DriveBackupOnDarkPreview() =
+    DriveBackupPreviewContent(SettingsContract.UiState(driveBackup = on, isCloudAccountAvailable = true))
+
+@Preview(name = "Drive backup page - no device lock", showBackground = true, heightDp = 900)
+@Composable
+private fun DriveBackupNoLockPreview() =
+    DriveBackupPreviewContent(
+        SettingsContract.UiState(
+            driveBackup = on.copy(transferProtectionStatus = TransferProtectionStatus.LOCAL_ONLY_NO_DEVICE_LOCK),
+            isCloudAccountAvailable = true,
+        ),
+    )
 
 @Preview(name = "Drive backup page - authorisation lost", showBackground = true, heightDp = 900)
 @Composable

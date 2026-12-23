@@ -348,12 +348,15 @@ internal fun driveRestoreFlow(
     preferences: FakeDrivePreferences = FakeDrivePreferences(),
     scheduler: FakeScheduler = FakeScheduler(),
     ioDispatcher: CoroutineDispatcher = UnconfinedTestDispatcher(),
+    secretTransferStore: com.mandrecode.tempo.features.backup.domain.usecase.FakeCloudSecretTransferStore =
+        com.mandrecode.tempo.features.backup.domain.usecase
+            .FakeCloudSecretTransferStore(),
 ) = DriveRestoreFlow(
     authorization = consent,
     listBackups = ListDriveBackupsUseCase(auth, cloud),
     restore = RestoreDriveBackupUseCase(auth, cloud, importBackup),
     hasLocalData = HasLocalDataUseCase(repository),
-    enableBackup = EnableDriveBackupUseCase(store, preferences, scheduler),
+    enableBackup = EnableDriveBackupUseCase(store, preferences, scheduler, secretTransferStore),
     backupPreferences = preferences,
     ioDispatcher = ioDispatcher,
 )

@@ -9,6 +9,8 @@ import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.ui.theme.TempoTheme
 import com.mandrecode.tempo.features.cloud.domain.model.CloudAccount
 import com.mandrecode.tempo.features.cloud.domain.model.CloudDevice
+import com.mandrecode.tempo.features.cloud.domain.model.CloudRestoreState
+import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
 import kotlinx.collections.immutable.persistentListOf
 import kotlin.time.Instant
 
@@ -25,6 +27,7 @@ private class CloudAccountUiStateProvider : PreviewParameterProvider<CloudAccoun
             CloudAccountContract.UiState(),
             CloudAccountContract.UiState(
                 account = sampleAccount,
+                transferProtectionStatus = TransferProtectionStatus.E2EE_CLOUD_AVAILABLE,
                 devices =
                     persistentListOf(
                         CloudDevice(
@@ -39,6 +42,15 @@ private class CloudAccountUiStateProvider : PreviewParameterProvider<CloudAccoun
                             lastSeenAt = sampleTime,
                             isCurrent = false,
                         ),
+                    ),
+            ),
+            CloudAccountContract.UiState(
+                account = sampleAccount,
+                transferProtectionStatus = TransferProtectionStatus.LOCAL_ONLY_NO_DEVICE_LOCK,
+                restoreState =
+                    CloudRestoreState.RestoredWithoutLocalData(
+                        account = sampleAccount,
+                        driveBackupAvailable = true,
                     ),
             ),
             CloudAccountContract.UiState(

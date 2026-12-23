@@ -2,7 +2,11 @@ package com.mandrecode.tempo.core.di
 
 import com.mandrecode.tempo.BuildConfig
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudCredentialStore
+import com.mandrecode.tempo.features.cloud.domain.repository.CloudSecretTransferStore
+import com.mandrecode.tempo.infrastructure.cloud.BlockStoreCloudSecretTransferStore
+import com.mandrecode.tempo.infrastructure.cloud.BlockStoreGateway
 import com.mandrecode.tempo.infrastructure.cloud.KeystoreCloudCredentialStore
+import com.mandrecode.tempo.infrastructure.cloud.PlayServicesBlockStoreGateway
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -29,6 +33,14 @@ abstract class CloudAccountModule {
     @Binds
     @Singleton
     abstract fun bindCloudCredentialStore(impl: KeystoreCloudCredentialStore): CloudCredentialStore
+
+    @Binds
+    @Singleton
+    abstract fun bindBlockStoreGateway(impl: PlayServicesBlockStoreGateway): BlockStoreGateway
+
+    @Binds
+    @Singleton
+    abstract fun bindCloudSecretTransferStore(impl: BlockStoreCloudSecretTransferStore): CloudSecretTransferStore
 
     companion object {
         private const val REQUEST_TIMEOUT_MS = 15_000L

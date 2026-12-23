@@ -40,6 +40,7 @@ class SharedPrefsDriveBackupPreferences
                 putBoolean(KEY_ENABLED, settings.enabled)
                 putString(KEY_FREQUENCY, settings.frequency.name)
                 putBoolean(KEY_UNMETERED_ONLY, settings.unmeteredOnly)
+                putBoolean(KEY_TRANSFER_PASSPHRASE_BLOCK_STORE, settings.transferPassphraseInBlockStore)
             }
             _settings.value = settings
         }
@@ -84,6 +85,7 @@ class SharedPrefsDriveBackupPreferences
                     BackupFrequency.entries.firstOrNull { it.name == prefs.getString(KEY_FREQUENCY, null) }
                         ?: BackupFrequency.DAILY,
                 unmeteredOnly = prefs.getBoolean(KEY_UNMETERED_ONLY, true),
+                transferPassphraseInBlockStore = prefs.getBoolean(KEY_TRANSFER_PASSPHRASE_BLOCK_STORE, false),
             )
 
         private fun readStatus() =
@@ -102,6 +104,7 @@ class SharedPrefsDriveBackupPreferences
             private const val KEY_ENABLED = "enabled"
             private const val KEY_FREQUENCY = "frequency"
             private const val KEY_UNMETERED_ONLY = "unmetered_only"
+            private const val KEY_TRANSFER_PASSPHRASE_BLOCK_STORE = "transfer_passphrase_block_store"
             private const val KEY_LAST_SUCCESS = "last_success_at"
             private const val KEY_LAST_FAILURE_AT = "last_failure_at"
             private const val KEY_LAST_FAILURE = "last_failure"

@@ -6,10 +6,15 @@ import com.mandrecode.tempo.R
 import com.mandrecode.tempo.features.cloud.domain.model.CloudAccount
 import com.mandrecode.tempo.features.cloud.domain.model.CloudDevice
 import com.mandrecode.tempo.features.cloud.domain.model.CloudError
+import com.mandrecode.tempo.features.cloud.domain.model.CloudRestoreState
 import com.mandrecode.tempo.features.cloud.domain.model.CloudResult
+import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
 import com.mandrecode.tempo.features.cloud.domain.usecase.CreateAnonymousAccountUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ListCloudDevicesUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveCloudAccountUseCase
+import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveCloudRestoreStateUseCase
+import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveTransferProtectionStatusUseCase
+import com.mandrecode.tempo.features.cloud.domain.usecase.RefreshTransferProtectionStatusUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.RevokeCloudDeviceUseCase
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -39,7 +44,12 @@ class CloudAccountViewModelTest {
         CloudDevice(id = "dev-2", createdAt = sampleTime, lastSeenAt = sampleTime, isCurrent = false)
 
     private lateinit var accountFlow: MutableStateFlow<CloudAccount?>
+    private lateinit var restoreStateFlow: MutableStateFlow<CloudRestoreState>
+    private lateinit var protectionStatusFlow: MutableStateFlow<TransferProtectionStatus>
     private lateinit var observeAccount: ObserveCloudAccountUseCase
+    private lateinit var observeRestoreState: ObserveCloudRestoreStateUseCase
+    private lateinit var observeProtectionStatus: ObserveTransferProtectionStatusUseCase
+    private lateinit var refreshProtectionStatus: RefreshTransferProtectionStatusUseCase
     private lateinit var createAccount: CreateAnonymousAccountUseCase
     private lateinit var listDevices: ListCloudDevicesUseCase
     private lateinit var revokeDevice: RevokeCloudDeviceUseCase
@@ -48,10 +58,12 @@ class CloudAccountViewModelTest {
     fun setup() {
         Dispatchers.setMain(testDispatcher)
         accountFlow = MutableStateFlow(null)
-        observeAccount =
-            mockk {
-                every { this@mockk.invoke() } returns accountFlow
-            }
+        restoreStateFlow = MutableStateFlow(CloudRestoreState.Unknown)
+        protectionStatusFlow = MutableStateFlow(TransferProtectionStatus.UNAVAILABLE)
+        observeAccount = mockk { every { this@mockk.invoke() } returns accountFlow }
+        observeRestoreState = mockk { every { this@mockk.invoke() } returns restoreStateFlow }
+        observeProtectionStatus = mockk { every { this@mockk.invoke() } returns protectionStatusFlow }
+        refreshProtectionStatus = mockk(relaxed = true)
         createAccount = mockk(relaxed = true)
         listDevices = mockk(relaxed = true)
         revokeDevice = mockk(relaxed = true)
@@ -68,10 +80,13 @@ class CloudAccountViewModelTest {
             createAnonymousAccount = createAccount,
             listCloudDevices = listDevices,
             revokeCloudDevice = revokeDevice,
+            observeCloudRestoreState = observeRestoreState,
+            observeTransferProtectionStatus = observeProtectionStatus,
+            refreshTransferProtectionStatus = refreshProtectionStatus,
         )
 
     @Test
-    fun givenNoAccount_whenInitialized_thenDoesNotLoadDevices() =
+    fun givenNoAccount_whenInitialized_thenDoesNotLoadDevicesAndRefreshesProtectionStatus() =
         runTest {
             val viewModel = createViewModel()
             advanceUntilIdle()
@@ -79,6 +94,34 @@ class CloudAccountViewModelTest {
             assertThat(viewModel.uiState.value.account).isNull()
             assertThat(viewModel.uiState.value.devices).isEmpty()
             coVerify(exactly = 0) { listDevices() }
+            coVerify(exactly = 1) { refreshProtectionStatus() }
+        }
+
+    @Test
+    fun givenProtectionAndRestoreStateChanges_whenObserved_thenUpdatesUiStateAndNavigatesToDriveBackup() =
+        runTest {
+            val restored =
+                CloudRestoreState.RestoredWithoutLocalData(
+                    account = sampleAccount,
+                    driveBackupAvailable = true,
+                )
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+
+            protectionStatusFlow.value = TransferProtectionStatus.LOCAL_ONLY_NO_DEVICE_LOCK
+            restoreStateFlow.value = restored
+            advanceUntilIdle()
+
+            assertThat(viewModel.uiState.value.transferProtectionStatus)
+                .isEqualTo(TransferProtectionStatus.LOCAL_ONLY_NO_DEVICE_LOCK)
+            assertThat(viewModel.uiState.value.restoreState).isEqualTo(restored)
+
+            viewModel.uiEffect.test {
+                viewModel.onEvent(CloudAccountContract.UiEvent.OpenDriveRestoreClicked)
+                advanceUntilIdle()
+
+                assertThat(awaitItem()).isEqualTo(CloudAccountContract.UiEffect.NavigateToDriveBackup)
+            }
         }
 
     @Test

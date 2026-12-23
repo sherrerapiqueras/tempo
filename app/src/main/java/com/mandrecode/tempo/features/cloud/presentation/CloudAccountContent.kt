@@ -40,6 +40,7 @@ import com.mandrecode.tempo.core.ui.glass.DialogWindowGlass
 import com.mandrecode.tempo.core.ui.theme.dialogTitle
 import com.mandrecode.tempo.features.cloud.domain.model.CloudAccount
 import com.mandrecode.tempo.features.cloud.domain.model.CloudDevice
+import com.mandrecode.tempo.features.cloud.domain.model.CloudRestoreState
 import com.mandrecode.tempo.features.settings.presentation.SettingsGroupScope
 import com.mandrecode.tempo.features.settings.presentation.SettingsIcon
 import com.mandrecode.tempo.features.settings.presentation.SettingsItem
@@ -109,6 +110,14 @@ fun CloudAccountContent(
             )
         }
 
+        val restoreState = uiState.restoreState
+        if (restoreState is CloudRestoreState.RestoredWithoutLocalData) {
+            CloudRestoredWithoutLocalDataCard(
+                driveBackupAvailable = restoreState.driveBackupAvailable,
+                onOpenDriveRestore = { onEvent(CloudAccountContract.UiEvent.OpenDriveRestoreClicked) },
+            )
+        }
+
         val account = uiState.account
         if (account == null) {
             CloudAccountOptInCard(
@@ -117,6 +126,7 @@ fun CloudAccountContent(
             )
         } else {
             CloudAccountDetailsSection(account = account)
+            CloudTransferProtectionSection(status = uiState.transferProtectionStatus)
             CloudAccountDevicesSection(
                 uiState = uiState,
                 onEvent = onEvent,

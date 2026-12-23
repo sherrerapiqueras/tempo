@@ -32,6 +32,27 @@ Block Store remains an option later. Once #291 lands, it could *additionally* ca
 passphrase, so a device transfer restores without typing it. That would be an opt-in
 convenience, not a replacement, and the passphrase would still restore on its own.
 
+## Optional E2EE Block Store transfer (#291)
+
+The zero-knowledge passphrase model above remains the **default**. Drive Backup settings
+additionally offers an **opt-in toggle (OFF by default)** — *"Save backup passphrase for device
+transfer"* — when cloud account transfer features are enabled (`FeatureFlag.CLOUD_ACCOUNT`).
+
+- **Default (OFF):** The passphrase never leaves the device and `tempo_drive_backup_passphrase_v1`
+  is never written to Block Store.
+- **When opted ON:** Only after verifying `blockStoreClient.isEndToEndEncryptionAvailable()` returns
+  `true`, Tempo mirrors the passphrase to Google Play Services Block Store under key
+  `tempo_drive_backup_passphrase_v1` with `shouldBackupToCloud(true)`. Only the boolean opt-in
+  preference is stored in `drive_backup_prefs`; the passphrase itself is never written to ordinary
+  `SharedPreferences` and never logged.
+- **Strict E2EE gating:** If no device lock screen is configured or Play Services Block Store is
+  unavailable, the toggle is disabled with an explanation and Tempo **never** writes the passphrase
+  to non-E2EE cloud Block Store.
+- **Opting back OFF or disabling Drive backup:** Immediately deletes
+  `tempo_drive_backup_passphrase_v1` from Block Store and resets the preference to OFF.
+- **Zero-knowledge fallback preserved:** The passphrase itself continues to restore any Drive backup
+  on its own even if Block Store is unavailable or turned off.
+
 ## Storage on the device
 
 - The passphrase is encrypted with AES-256-GCM under a non-exportable Android Keystore key
@@ -75,8 +96,9 @@ passphrase-based envelope, so no reader needs to change.
 
 ## Without Block Store
 
-This model doesn't use Block Store, so its absence changes nothing. Scheduled backup works on
-any device with Google Play services and a Keystore.
+The default model doesn't use Block Store, so its absence changes nothing. Scheduled backup works on
+any device with Google Play services and a Keystore. When Block Store E2EE is unavailable, the
+optional transfer toggle in Drive Backup settings is disabled and explains why.
 
 ## Changing or forgetting the passphrase
 

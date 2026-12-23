@@ -2,6 +2,9 @@ package com.mandrecode.tempo.features.settings.presentation
 
 import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.di.IoDispatcher
+import com.mandrecode.tempo.core.domain.model.FeatureFlag
+import com.mandrecode.tempo.core.domain.model.FeatureFlags
+import com.mandrecode.tempo.features.backup.domain.model.TransferPassphraseResult
 import com.mandrecode.tempo.features.backup.domain.repository.CloudBackupException
 import com.mandrecode.tempo.features.backup.domain.repository.DriveBackupPreferences
 import com.mandrecode.tempo.features.backup.domain.scheduler.DriveBackupScheduler
@@ -11,8 +14,12 @@ import com.mandrecode.tempo.features.backup.domain.usecase.EnableDriveBackupUseC
 import com.mandrecode.tempo.features.backup.domain.usecase.PassphraseCheck
 import com.mandrecode.tempo.features.backup.domain.usecase.RefreshDriveBackupStatusUseCase
 import com.mandrecode.tempo.features.backup.domain.usecase.RunDriveBackupNowUseCase
+import com.mandrecode.tempo.features.backup.domain.usecase.SetDrivePassphraseTransferUseCase
 import com.mandrecode.tempo.features.backup.domain.usecase.UpdateDriveBackupScheduleUseCase
 import com.mandrecode.tempo.features.backup.presentation.DriveRestoreFlow
+import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
+import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveTransferProtectionStatusUseCase
+import com.mandrecode.tempo.features.cloud.domain.usecase.RefreshTransferProtectionStatusUseCase
 import com.mandrecode.tempo.infrastructure.backup.drive.GoogleDriveAuthorization
 import com.mandrecode.tempo.infrastructure.backup.drive.GoogleDriveAuthorization.ConsentOutcome
 import kotlinx.coroutines.CancellationException
@@ -27,7 +34,7 @@ import com.mandrecode.tempo.features.settings.presentation.SettingsContract.Driv
 import com.mandrecode.tempo.features.settings.presentation.SettingsContract.UiEvent.DriveBackup as Event
 
 /**
- * Owns Google Drive backup in Settings (#306) for [SettingsViewModel], both its row on the main page
+ * Owns Google Drive backup in Settings (#306, #291) for [SettingsViewModel], both its row on the main page
  * and its own page: mirrors the stored settings and status into state, runs the consent →
  * passphrase setup, and the page's other actions through their use cases.
  */
@@ -44,6 +51,10 @@ class SettingsDriveBackupDelegate
         private val restoreFlow: DriveRestoreFlow,
         private val refreshStatus: RefreshDriveBackupStatusUseCase,
         private val scheduler: DriveBackupScheduler,
+        private val setPassphraseTransfer: SetDrivePassphraseTransferUseCase,
+        private val observeTransferProtectionStatus: ObserveTransferProtectionStatusUseCase,
+        private val refreshTransferProtectionStatus: RefreshTransferProtectionStatusUseCase,
+        private val featureFlags: FeatureFlags,
         @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     ) {
         /** What the consent being shown was asked for. */
@@ -67,7 +78,12 @@ class SettingsDriveBackupDelegate
         /** Keeps the section in step with the stored settings and backup status. */
         fun start(host: SettingsBackupDelegate.Host) {
             host.scope.launch {
-                combine(preferences.settings, preferences.status, scheduler.running) { settings, status, running ->
+                combine(
+                    preferences.settings,
+                    preferences.status,
+                    scheduler.running,
+                    observeTransferProtectionStatus(),
+                ) { settings, status, running, protectionStatus ->
                     SettingsContract.DriveBackupUiState(
                         enabled = settings.enabled,
                         frequency = settings.frequency,
@@ -75,6 +91,8 @@ class SettingsDriveBackupDelegate
                         lastSuccessAt = status.lastSuccessAt,
                         failure = status.currentFailure,
                         running = running,
+                        transferPassphraseInBlockStore = settings.transferPassphraseInBlockStore,
+                        transferProtectionStatus = protectionStatus,
                     )
                 }.collect { drive ->
                     // Turned on just now, here or by a restore's "keep backing up": its alerts, and its
@@ -87,6 +105,9 @@ class SettingsDriveBackupDelegate
                 }
             }
             host.scope.launch { refreshStatus() }
+            if (featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)) {
+                host.scope.launch(ioDispatcher) { refreshTransferProtectionStatus() }
+            }
         }
 
         fun onEvent(
@@ -112,6 +133,10 @@ class SettingsDriveBackupDelegate
 
                 is Event.FrequencySelected, is Event.WifiOnlyToggled -> {
                     onScheduleEvent(event)
+                }
+
+                is Event.PassphraseTransferToggled -> {
+                    togglePassphraseTransfer(event.enabled, host)
                 }
 
                 // The page's own progress says it started; no message on top.
@@ -143,6 +168,42 @@ class SettingsDriveBackupDelegate
 
                 Event.ManageStorageClicked -> {
                     host.sendEffect(SettingsContract.UiEffect.OpenGoogleStorage)
+                }
+            }
+        }
+
+        private fun togglePassphraseTransfer(
+            enabled: Boolean,
+            host: SettingsBackupDelegate.Host,
+        ) {
+            if (!featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)) return
+            host.scope.launch {
+                val result =
+                    passphraseWork.withLock {
+                        withContext(ioDispatcher) { setPassphraseTransfer(enabled) }
+                    }
+                when (result) {
+                    TransferPassphraseResult.Enabled,
+                    TransferPassphraseResult.Disabled,
+                    -> {
+                        Unit
+                    }
+
+                    TransferPassphraseResult.PassphraseMissing -> {
+                        host.sendEffect(
+                            SettingsContract.UiEffect.ShowMessage(R.string.drive_backup_transfer_passphrase_missing),
+                        )
+                    }
+
+                    is TransferPassphraseResult.Unavailable -> {
+                        val messageRes =
+                            if (result.status == TransferProtectionStatus.LOCAL_ONLY_NO_DEVICE_LOCK) {
+                                R.string.drive_backup_transfer_passphrase_no_lock
+                            } else {
+                                R.string.drive_backup_transfer_passphrase_failed
+                            }
+                        host.sendEffect(SettingsContract.UiEffect.ShowMessage(messageRes))
+                    }
                 }
             }
         }
