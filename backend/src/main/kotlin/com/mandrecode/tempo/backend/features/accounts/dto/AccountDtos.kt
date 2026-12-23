@@ -72,12 +72,14 @@ data class AccountLinkRequest(
     val provider: String,
     val idToken: String,
     val confirmMerge: Boolean = false,
+    val nonce: String? = null,
 ) {
     override fun toString(): String =
         "AccountLinkRequest(" +
             "provider=$provider, " +
             "idToken=[REDACTED], " +
-            "confirmMerge=$confirmMerge)"
+            "confirmMerge=$confirmMerge, " +
+            "nonce=${if (nonce != null) "[REDACTED]" else "null"})"
 }
 
 /**
@@ -122,6 +124,11 @@ data class AccountLinkResponse(
 data class SignInRequest(
     val provider: String,
     val idToken: String,
+    val nonce: String? = null,
 ) {
-    override fun toString(): String = "SignInRequest(provider=$provider, idToken=[REDACTED])"
+    override fun toString(): String =
+        "SignInRequest(" +
+            "provider=$provider, " +
+            "idToken=[REDACTED], " +
+            "nonce=${if (nonce != null) "[REDACTED]" else "null"})"
 }

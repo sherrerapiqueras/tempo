@@ -1,5 +1,6 @@
 package com.mandrecode.tempo.backend.features.accounts.domain.repository
 
+import com.mandrecode.tempo.backend.core.db.AccountTransactionScope
 import com.mandrecode.tempo.backend.features.accounts.domain.model.Device
 import java.util.UUID
 import kotlin.time.Clock
@@ -49,6 +50,11 @@ interface DeviceRepository {
         deviceId: UUID,
     ): Device?
 
+    fun findById(
+        scope: AccountTransactionScope,
+        deviceId: UUID,
+    ): Device?
+
     suspend fun listForAccount(accountId: UUID): List<Device>
 
     suspend fun updateRefreshTokenAndLastSeen(
@@ -56,6 +62,15 @@ interface DeviceRepository {
         deviceId: UUID,
         refreshTokenHash: String,
         lastSeenAt: Instant = Clock.System.now(),
+        clearPreviousToken: Boolean = false,
+    ): Device?
+
+    fun updateRefreshTokenAndLastSeen(
+        scope: AccountTransactionScope,
+        deviceId: UUID,
+        refreshTokenHash: String,
+        lastSeenAt: Instant = Clock.System.now(),
+        clearPreviousToken: Boolean = false,
     ): Device?
 
     suspend fun rotateRefreshToken(command: RefreshRotationCommand): RefreshRotationResult

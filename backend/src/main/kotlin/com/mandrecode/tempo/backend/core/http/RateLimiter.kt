@@ -261,6 +261,11 @@ data class AccountRateLimiters(
             maxRequests = DEFAULT_DEVICE_LIST_MAX,
             window = 1.minutes,
         ),
+    val accountSummary: RateLimiter =
+        RollingWindowRateLimiter(
+            maxRequests = DEFAULT_ACCOUNT_SUMMARY_MAX,
+            window = 1.minutes,
+        ),
     val accountLink: RateLimiter =
         RollingWindowRateLimiter(
             maxRequests = DEFAULT_ACCOUNT_LINK_MAX,
@@ -278,6 +283,7 @@ data class AccountRateLimiters(
         const val DEFAULT_TOKEN_REFRESH_MAX = 30
         const val DEFAULT_DEVICE_REVOKE_MAX = 20
         const val DEFAULT_DEVICE_LIST_MAX = 60
+        const val DEFAULT_ACCOUNT_SUMMARY_MAX = 60
         const val DEFAULT_ACCOUNT_LINK_MAX = 10
         const val DEFAULT_AUTH_SIGN_IN_MAX = 10
 
@@ -301,6 +307,11 @@ data class AccountRateLimiters(
                 deviceList =
                     RollingWindowRateLimiter(
                         maxRequests = DEFAULT_DEVICE_LIST_MAX,
+                        window = 1.minutes,
+                    ),
+                accountSummary =
+                    RollingWindowRateLimiter(
+                        maxRequests = DEFAULT_ACCOUNT_SUMMARY_MAX,
                         window = 1.minutes,
                     ),
                 accountLink =

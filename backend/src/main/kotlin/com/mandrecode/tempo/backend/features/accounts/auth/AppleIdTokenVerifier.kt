@@ -12,8 +12,10 @@ import com.mandrecode.tempo.backend.features.accounts.domain.model.IdentityProvi
 class AppleIdTokenVerifier : OidcTokenVerifier {
     override val provider: IdentityProvider = IdentityProvider.APPLE
 
-    override suspend fun verify(idToken: String): VerifiedOidcIdentity =
-        throw ServiceUnavailableException(detail = APPLE_NOT_CONFIGURED_DETAIL)
+    override suspend fun verify(
+        idToken: String,
+        expectedNonce: String?,
+    ): VerifiedOidcIdentity = throw ServiceUnavailableException(detail = APPLE_NOT_CONFIGURED_DETAIL)
 
     companion object {
         private const val APPLE_NOT_CONFIGURED_DETAIL = "Apple sign-in is not yet configured."

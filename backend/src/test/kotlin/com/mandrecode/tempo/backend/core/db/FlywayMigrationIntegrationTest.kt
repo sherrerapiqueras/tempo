@@ -54,8 +54,10 @@ class FlywayMigrationIntegrationTest {
             assertThat(securityDefinerFunctions).containsKey("merge_account_core")
             securityDefinerFunctions.values.forEach { (isSecurityDefiner, configArray) ->
                 assertThat(isSecurityDefiner).isTrue()
-                assertThat(configArray).contains("search_path=public")
+                assertThat(configArray).contains("search_path=pg_catalog, public, pg_temp")
             }
+
+            assertThat(hasTempPrivilege(config, TEST_APP_USER)).isFalse()
 
             val deviceRotationColumns = queryDeviceRotationColumns(config)
             assertThat(deviceRotationColumns).containsEntry("previous_refresh_token_hash", "text" to "YES")
@@ -108,6 +110,15 @@ class FlywayMigrationIntegrationTest {
                         }
                     }
                 assertThat(PostgresTestHarness.extractSqlState(flywayTableFailure))
+                    .isEqualTo(PG_INSUFFICIENT_PRIVILEGE_STATE)
+
+                val tempTableFailure =
+                    assertThrows<Throwable> {
+                        appClient.inSystemTransaction {
+                            transaction.exec("CREATE TEMP TABLE attacker_accounts (id UUID)")
+                        }
+                    }
+                assertThat(PostgresTestHarness.extractSqlState(tempTableFailure))
                     .isEqualTo(PG_INSUFFICIENT_PRIVILEGE_STATE)
             }
         }
@@ -245,4 +256,22 @@ class FlywayMigrationIntegrationTest {
         }
         return functions
     }
+
+    private fun hasTempPrivilege(
+        config: MigrationConfig,
+        roleName: String,
+    ): Boolean =
+        HikariDataSourceFactory.createMigratorDataSource(config).use { ds ->
+            ds.connection.use { connection ->
+                connection
+                    .prepareStatement("SELECT has_database_privilege(?, current_database(), 'TEMPORARY')")
+                    .use { stmt ->
+                        stmt.setString(1, roleName)
+                        stmt.executeQuery().use { rs ->
+                            assertThat(rs.next()).isTrue()
+                            rs.getBoolean(1)
+                        }
+                    }
+            }
+        }
 }

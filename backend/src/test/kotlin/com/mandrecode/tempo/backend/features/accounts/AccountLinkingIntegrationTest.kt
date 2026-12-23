@@ -3,14 +3,18 @@ package com.mandrecode.tempo.backend.features.accounts
 import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.backend.AppDependencies
 import com.mandrecode.tempo.backend.core.config.AppConfig
+import com.mandrecode.tempo.backend.core.db.AccountTransactionScope
+import com.mandrecode.tempo.backend.core.db.HikariDataSourceFactory
 import com.mandrecode.tempo.backend.core.db.PG_INSUFFICIENT_PRIVILEGE_STATE
 import com.mandrecode.tempo.backend.core.db.PostgresDatabaseClient
 import com.mandrecode.tempo.backend.core.db.PostgresTestHarness
+import com.mandrecode.tempo.backend.core.db.TEST_APP_USER
 import com.mandrecode.tempo.backend.core.http.ErrorCode
 import com.mandrecode.tempo.backend.core.http.ProblemDetails
 import com.mandrecode.tempo.backend.core.http.UnauthorizedException
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountAuthService
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountLinkingService
+import com.mandrecode.tempo.backend.features.accounts.auth.AccountLinkingStores
 import com.mandrecode.tempo.backend.features.accounts.auth.AccountMergeParticipant
 import com.mandrecode.tempo.backend.features.accounts.auth.OidcTokenVerifier
 import com.mandrecode.tempo.backend.features.accounts.auth.TokenService
@@ -19,7 +23,10 @@ import com.mandrecode.tempo.backend.features.accounts.data.repository.PostgresAc
 import com.mandrecode.tempo.backend.features.accounts.data.repository.PostgresDeviceRepository
 import com.mandrecode.tempo.backend.features.accounts.data.repository.PostgresLinkedIdentityRepository
 import com.mandrecode.tempo.backend.features.accounts.data.table.LinkedIdentitiesTable
+import com.mandrecode.tempo.backend.features.accounts.domain.model.Device
 import com.mandrecode.tempo.backend.features.accounts.domain.model.IdentityProvider
+import com.mandrecode.tempo.backend.features.accounts.domain.repository.RefreshRotationCommand
+import com.mandrecode.tempo.backend.features.accounts.domain.repository.RefreshRotationResult
 import com.mandrecode.tempo.backend.features.accounts.dto.AccountLinkOutcome
 import com.mandrecode.tempo.backend.features.accounts.dto.AccountLinkRequest
 import com.mandrecode.tempo.backend.features.accounts.dto.AccountLinkResponse
@@ -39,6 +46,8 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.test.runTest
+import org.jetbrains.exposed.v1.core.VarCharColumnType
+import org.jetbrains.exposed.v1.core.statements.StatementType
 import org.jetbrains.exposed.v1.jdbc.deleteAll
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
@@ -51,6 +60,7 @@ import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.postgresql.PostgreSQLContainer
 import java.util.UUID
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 @Tag("integration")
@@ -126,26 +136,31 @@ class AccountLinkingIntegrationTest {
         }
 
     @Test
-    fun `merge_account_core atomically moves devices and non-conflicting identities and validates guards`() =
+    fun `merge_account_core enforces caller auth, re-homes only caller device, clears grace hash, and drops ghosts`() =
         runTest {
             val source = accountRepo.create(now = baselineTime)
             val target = accountRepo.create(now = baselineTime)
-            val sourceDevice = deviceRepo.register(source.id, "hash-source", now = baselineTime)
+            val unrelated = accountRepo.create(now = baselineTime)
+            val callerDevice = seedRotatedCallerDevice(source.id)
+            val otherSourceDevice = deviceRepo.register(source.id, "hash-other-source", now = baselineTime)
             val targetDevice = deviceRepo.register(target.id, "hash-target", now = baselineTime)
-
             linkedIdentityRepo.link(target.id, IdentityProvider.GOOGLE, "target-google", now = baselineTime)
             linkedIdentityRepo.link(source.id, IdentityProvider.GOOGLE, "source-google", now = baselineTime)
             linkedIdentityRepo.link(source.id, IdentityProvider.APPLE, "source-apple", now = baselineTime)
 
-            assertThrows<IllegalArgumentException> {
-                linkedIdentityRepo.mergeAccountCore(source.id, source.id)
-            }
+            assertMergeAuthorizationGuards(source.id, target.id, unrelated.id, callerDevice.id, targetDevice.id)
 
-            linkedIdentityRepo.mergeAccountCore(source.id, target.id)
+            // Authorized merge succeeds: only callerDevice re-homed, otherSourceDevice deleted, grace cleared.
+            linkedIdentityRepo.mergeAccountCore(source.id, target.id, callerDevice.id)
 
             assertThat(accountRepo.findById(source.id)).isNull()
-            assertThat(deviceRepo.listForAccount(target.id).map { it.id })
-                .containsExactly(sourceDevice.id, targetDevice.id)
+            val targetDevices = deviceRepo.listForAccount(target.id)
+            assertThat(targetDevices.map { it.id }).containsExactly(callerDevice.id, targetDevice.id)
+            assertThat(targetDevices.map { it.id }).doesNotContain(otherSourceDevice.id)
+            val rehomedCaller = targetDevices.single { it.id == callerDevice.id }
+            assertThat(rehomedCaller.previousRefreshTokenHash).isNull()
+            assertThat(rehomedCaller.previousRefreshTokenExpiresAt).isNull()
+
             assertThat(linkedIdentityRepo.listProvidersForAccount(target.id))
                 .containsExactly(IdentityProvider.APPLE, IdentityProvider.GOOGLE)
                 .inOrder()
@@ -156,6 +171,157 @@ class AccountLinkingIntegrationTest {
             assertThat(linkedIdentityRepo.resolveAccountByLinkedIdentity(IdentityProvider.APPLE, "source-apple"))
                 .isEqualTo(target.id)
         }
+
+    private suspend fun seedRotatedCallerDevice(accountId: UUID): Device {
+        val callerDevice = deviceRepo.register(accountId, "hash-caller", now = baselineTime)
+        val rotation =
+            deviceRepo.rotateRefreshToken(
+                RefreshRotationCommand(
+                    accountId = accountId,
+                    deviceId = callerDevice.id,
+                    newRefreshTokenHash = "hash-caller-rotated",
+                    graceWindowExpiresAt = baselineTime + 5.minutes,
+                    now = baselineTime,
+                    matchesPresentedHash = { it == "hash-caller" },
+                ),
+            )
+        assertThat(rotation).isInstanceOf(RefreshRotationResult.Rotated::class.java)
+        assertThat(deviceRepo.findById(accountId, callerDevice.id)?.previousRefreshTokenHash)
+            .isEqualTo("hash-caller")
+        return callerDevice
+    }
+
+    private suspend fun assertMergeAuthorizationGuards(
+        sourceId: UUID,
+        targetId: UUID,
+        unrelatedId: UUID,
+        callerDeviceId: UUID,
+        targetDeviceId: UUID,
+    ) {
+        val nullContextFailure =
+            assertThrows<Throwable> {
+                client.inSystemTransaction { execMergeSql(transaction, sourceId, targetId, callerDeviceId) }
+            }
+        assertThat(PostgresTestHarness.extractSqlState(nullContextFailure))
+            .isEqualTo(PG_INSUFFICIENT_PRIVILEGE_STATE)
+
+        val mismatchedContextFailure =
+            assertThrows<Throwable> {
+                client.inAccountTransaction(unrelatedId) {
+                    execMergeSql(transaction, sourceId, targetId, callerDeviceId)
+                }
+            }
+        assertThat(PostgresTestHarness.extractSqlState(mismatchedContextFailure))
+            .isEqualTo(PG_INSUFFICIENT_PRIVILEGE_STATE)
+
+        assertThrows<IllegalArgumentException> {
+            linkedIdentityRepo.mergeAccountCore(sourceId, sourceId, callerDeviceId)
+        }
+        val wrongDeviceFailure =
+            assertThrows<Throwable> {
+                linkedIdentityRepo.mergeAccountCore(sourceId, targetId, targetDeviceId)
+            }
+        assertThat(PostgresTestHarness.extractSqlState(wrongDeviceFailure)).isEqualTo("P0002")
+    }
+
+    @Test
+    fun `atomic merge rolls back participant mutations, source account, devices, and links on failure`() =
+        runTest {
+            createTestMergeMarkerTable()
+            val source = accountRepo.create(now = baselineTime)
+            val target = accountRepo.create(now = baselineTime)
+            val callerDevice = deviceRepo.register(source.id, "hash-src-caller", now = baselineTime)
+            val extraDevice = deviceRepo.register(source.id, "hash-src-extra", now = baselineTime)
+            linkedIdentityRepo.link(target.id, IdentityProvider.GOOGLE, "sub-target", now = baselineTime)
+            linkedIdentityRepo.link(source.id, IdentityProvider.APPLE, "sub-src-apple", now = baselineTime)
+            val markerId = insertTestMergeMarker(source.id)
+
+            val linkingService = createFailingMergeLinkingService()
+            assertThrows<IllegalStateException> {
+                linkingService.linkIdentity(
+                    principal =
+                        com.mandrecode.tempo.backend.features.accounts.auth
+                            .DevicePrincipal(source.id, callerDevice.id),
+                    providerRaw = "google",
+                    idToken = "valid-token",
+                    confirmMerge = true,
+                )
+            }
+
+            assertThat(accountRepo.findById(source.id)).isNotNull()
+            assertThat(deviceRepo.listForAccount(source.id).map { it.id })
+                .containsExactly(callerDevice.id, extraDevice.id)
+            assertThat(linkedIdentityRepo.resolveAccountByLinkedIdentity(IdentityProvider.APPLE, "sub-src-apple"))
+                .isEqualTo(source.id)
+            assertThat(deviceRepo.listForAccount(target.id)).isEmpty()
+            assertThat(countTestMergeMarker(source.id, markerId)).isEqualTo(1)
+        }
+
+    private suspend fun insertTestMergeMarker(accountId: UUID): UUID {
+        val markerId = UUID.randomUUID()
+        client.inAccountTransaction(accountId) {
+            transaction.exec(
+                stmt = "INSERT INTO public.test_merge_marker (id, account_id) VALUES (?::uuid, ?::uuid)",
+                args =
+                    listOf(
+                        VarCharColumnType() to markerId.toString(),
+                        VarCharColumnType() to accountId.toString(),
+                    ),
+            )
+        }
+        return markerId
+    }
+
+    private suspend fun countTestMergeMarker(
+        accountId: UUID,
+        markerId: UUID,
+    ): Int =
+        client.inAccountTransaction(accountId) {
+            transaction.exec(
+                stmt = "SELECT count(*) FROM public.test_merge_marker WHERE id = ?::uuid",
+                args = listOf(VarCharColumnType() to markerId.toString()),
+                explicitStatementType = StatementType.SELECT,
+            ) { rs ->
+                if (rs.next()) rs.getInt(1) else 0
+            } ?: 0
+        }
+
+    private fun createFailingMergeLinkingService(): AccountLinkingService {
+        val failingParticipant =
+            object : AccountMergeParticipant {
+                override fun hasCloudData(scope: AccountTransactionScope): Boolean = true
+
+                override fun mergeInto(
+                    scope: AccountTransactionScope,
+                    targetAccountId: UUID,
+                ) {
+                    scope.transaction.exec(
+                        stmt = "DELETE FROM public.test_merge_marker WHERE account_id = ?::uuid",
+                        args = listOf(VarCharColumnType() to scope.accountId.toString()),
+                    )
+                    throw IllegalStateException("Simulated participant failure")
+                }
+            }
+        val verifier =
+            object : OidcTokenVerifier {
+                override val provider: IdentityProvider = IdentityProvider.GOOGLE
+
+                override suspend fun verify(
+                    idToken: String,
+                    expectedNonce: String?,
+                ): VerifiedOidcIdentity =
+                    VerifiedOidcIdentity(
+                        provider = IdentityProvider.GOOGLE,
+                        subject = "sub-target",
+                    )
+            }
+        return AccountLinkingService(
+            stores = AccountLinkingStores(client, accountRepo, deviceRepo, linkedIdentityRepo),
+            tokenService = TokenService.fromConfig(AppConfig.localDefaults()),
+            verifiers = mapOf(IdentityProvider.GOOGLE to verifier),
+            mergeParticipants = listOf(failingParticipant),
+        )
+    }
 
     @Test
     fun `end-to-end HTTP account linking, recovery sign-in, switch, and merge on Postgres 17`() =
@@ -187,6 +353,44 @@ class AccountLinkingIntegrationTest {
             )
         }
 
+    private fun execMergeSql(
+        tx: org.jetbrains.exposed.v1.jdbc.JdbcTransaction,
+        sourceId: UUID,
+        targetId: UUID,
+        callerDeviceId: UUID,
+    ) {
+        tx.exec(
+            stmt = "SELECT public.merge_account_core(?::uuid, ?::uuid, ?::uuid)",
+            args =
+                listOf(
+                    VarCharColumnType() to sourceId.toString(),
+                    VarCharColumnType() to targetId.toString(),
+                    VarCharColumnType() to callerDeviceId.toString(),
+                ),
+            explicitStatementType = StatementType.SELECT,
+        ) { rs ->
+            rs.next()
+        }
+    }
+
+    private fun createTestMergeMarkerTable() {
+        val sql =
+            """
+            CREATE TABLE public.test_merge_marker (
+                id UUID PRIMARY KEY,
+                account_id UUID NOT NULL REFERENCES public.accounts (id) ON DELETE CASCADE
+            );
+            GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.test_merge_marker TO $TEST_APP_USER;
+            """.trimIndent()
+        HikariDataSourceFactory.createMigratorDataSource(PostgresTestHarness.migratorConfig(postgres)).use { ds ->
+            ds.connection.use { conn ->
+                conn.createStatement().use { stmt ->
+                    stmt.execute(sql)
+                }
+            }
+        }
+    }
+
     private data class IntegrationContext(
         val deps: AppDependencies,
         val accountsWithData: MutableSet<UUID>,
@@ -200,20 +404,23 @@ class AccountLinkingIntegrationTest {
         val mergedPairs = mutableListOf<Pair<UUID, UUID>>()
         val mergeParticipant =
             object : AccountMergeParticipant {
-                override suspend fun hasCloudData(accountId: UUID): Boolean = accountId in accountsWithData
+                override fun hasCloudData(scope: AccountTransactionScope): Boolean = scope.accountId in accountsWithData
 
-                override suspend fun mergeInto(
-                    sourceAccountId: UUID,
+                override fun mergeInto(
+                    scope: AccountTransactionScope,
                     targetAccountId: UUID,
                 ) {
-                    mergedPairs += sourceAccountId to targetAccountId
+                    mergedPairs += scope.accountId to targetAccountId
                 }
             }
         val fakeVerifier =
             object : OidcTokenVerifier {
                 override val provider: IdentityProvider = IdentityProvider.GOOGLE
 
-                override suspend fun verify(idToken: String): VerifiedOidcIdentity =
+                override suspend fun verify(
+                    idToken: String,
+                    expectedNonce: String?,
+                ): VerifiedOidcIdentity =
                     if (idToken == "valid-google-token") {
                         VerifiedOidcIdentity(IdentityProvider.GOOGLE, "opaque-sub-123")
                     } else {
@@ -227,9 +434,7 @@ class AccountLinkingIntegrationTest {
                 accountAuthService = AccountAuthService(accountRepo, deviceRepo, tokenService),
                 accountLinkingService =
                     AccountLinkingService(
-                        accountRepository = accountRepo,
-                        deviceRepository = deviceRepo,
-                        linkedIdentityRepository = linkedIdentityRepo,
+                        stores = AccountLinkingStores(client, accountRepo, deviceRepo, linkedIdentityRepo),
                         tokenService = tokenService,
                         verifiers = mapOf(IdentityProvider.GOOGLE to fakeVerifier),
                         mergeParticipants = listOf(mergeParticipant),
@@ -243,9 +448,18 @@ class AccountLinkingIntegrationTest {
         json: kotlinx.serialization.json.Json,
     ) {
         val emptySource = createAccount(httpClient, json)
+        val extraDevice =
+            deviceRepo.register(
+                accountId = UUID.fromString(emptySource.accountId),
+                refreshTokenHash = "hash-dead-non-caller",
+                now = baselineTime,
+            )
         val switchRes = postLink(httpClient, json, emptySource.accessToken, "valid-google-token")
         val switchDto = json.decodeFromString<AccountLinkResponse>(switchRes.bodyAsText())
         assertThat(switchDto.outcome).isEqualTo(AccountLinkOutcome.SWITCHED)
+        val targetId = UUID.fromString(switchDto.accountId)
+        assertThat(deviceRepo.listForAccount(targetId).map { it.id }).doesNotContain(extraDevice.id)
+
         val refreshRes =
             httpClient.post("/v1/auth/refresh") {
                 contentType(ContentType.Application.Json)

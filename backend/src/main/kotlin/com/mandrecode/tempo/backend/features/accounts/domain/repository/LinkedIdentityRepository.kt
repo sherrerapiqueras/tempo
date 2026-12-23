@@ -1,5 +1,6 @@
 package com.mandrecode.tempo.backend.features.accounts.domain.repository
 
+import com.mandrecode.tempo.backend.core.db.AccountTransactionScope
 import com.mandrecode.tempo.backend.features.accounts.domain.model.IdentityProvider
 import com.mandrecode.tempo.backend.features.accounts.domain.model.LinkedIdentity
 import java.util.UUID
@@ -18,7 +19,17 @@ interface LinkedIdentityRepository {
         now: Instant = Clock.System.now(),
     ): LinkedIdentity
 
+    fun link(
+        scope: AccountTransactionScope,
+        provider: IdentityProvider,
+        providerSubject: String,
+        id: UUID = UUID.randomUUID(),
+        now: Instant = Clock.System.now(),
+    ): LinkedIdentity
+
     suspend fun listProvidersForAccount(accountId: UUID): List<IdentityProvider>
+
+    fun listProvidersForAccount(scope: AccountTransactionScope): List<IdentityProvider>
 
     suspend fun resolveAccountByLinkedIdentity(
         provider: IdentityProvider,
@@ -28,5 +39,12 @@ interface LinkedIdentityRepository {
     suspend fun mergeAccountCore(
         sourceAccountId: UUID,
         targetAccountId: UUID,
+        callerDeviceId: UUID,
+    )
+
+    fun mergeAccountCore(
+        scope: AccountTransactionScope,
+        targetAccountId: UUID,
+        callerDeviceId: UUID,
     )
 }
