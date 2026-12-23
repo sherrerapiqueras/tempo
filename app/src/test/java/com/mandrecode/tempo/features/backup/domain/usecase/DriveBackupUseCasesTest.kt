@@ -1,6 +1,8 @@
 package com.mandrecode.tempo.features.backup.domain.usecase
 
 import com.google.common.truth.Truth.assertThat
+import com.mandrecode.tempo.core.domain.model.FeatureFlag
+import com.mandrecode.tempo.core.domain.model.FeatureFlags
 import com.mandrecode.tempo.features.backup.domain.model.BackupFrequency
 import com.mandrecode.tempo.features.backup.domain.model.DriveBackupFailure
 import com.mandrecode.tempo.features.backup.domain.model.DriveBackupSettings
@@ -129,7 +131,13 @@ class DriveBackupUseCasesTest {
                 DriveBackupSettings(enabled = true, transferPassphraseInBlockStore = true),
             )
 
-            DisableDriveBackupUseCase(store, preferences, scheduler, secretTransfer)()
+            DisableDriveBackupUseCase(
+                store,
+                preferences,
+                scheduler,
+                secretTransfer,
+                FeatureFlags.of(FeatureFlag.CLOUD_ACCOUNT to true),
+            )()
 
             assertThat(preferences.settings.value.enabled).isFalse()
             assertThat(preferences.settings.value.transferPassphraseInBlockStore).isFalse()
@@ -137,6 +145,94 @@ class DriveBackupUseCasesTest {
             assertThat(store.stored).isNull()
             assertThat(secretTransfer.storedPassphrase).isNull()
             assertThat(secretTransfer.deletePassphraseCalls).isEqualTo(1)
+        }
+
+    @Test
+    fun `disabling with CLOUD_ACCOUNT off performs zero Block Store IPC`() =
+        runTest {
+            store.stored = "secret"
+            secretTransfer.storedPassphrase = "secret"
+            preferences.updateSettings(
+                DriveBackupSettings(enabled = true, transferPassphraseInBlockStore = true),
+            )
+
+            DisableDriveBackupUseCase(
+                store,
+                preferences,
+                scheduler,
+                secretTransfer,
+                FeatureFlags.of(FeatureFlag.CLOUD_ACCOUNT to false),
+            )()
+
+            assertThat(preferences.settings.value.enabled).isFalse()
+            assertThat(preferences.settings.value.transferPassphraseInBlockStore).isFalse()
+            assertThat(store.stored).isNull()
+            assertThat(secretTransfer.deletePassphraseCalls).isEqualTo(0)
+            assertThat(secretTransfer.checkCalls).isEqualTo(0)
+            assertThat(secretTransfer.savePassphraseCalls).isEqualTo(0)
+        }
+
+    @Test
+    fun `enabling rollback deletes Block Store passphrase when opted in and scheduling fails`() =
+        runTest {
+            preferences.updateSettings(
+                DriveBackupSettings(enabled = false, transferPassphraseInBlockStore = true),
+            )
+            scheduler.failEnablingWith = IllegalStateException("work manager")
+
+            val thrown =
+                runCatching {
+                    EnableDriveBackupUseCase(store, preferences, scheduler, secretTransfer)(
+                        "secret".toCharArray(),
+                        "secret".toCharArray(),
+                    )
+                }.exceptionOrNull()
+
+            assertThat(thrown).isInstanceOf(IllegalStateException::class.java)
+            assertThat(store.stored).isNull()
+            assertThat(secretTransfer.storedPassphrase).isNull()
+            assertThat(secretTransfer.deletePassphraseCalls).isEqualTo(1)
+        }
+
+    @Test
+    fun `enabling when opted in clears transfer flag and stale Block Store copy if E2EE becomes unavailable`() =
+        runTest {
+            secretTransfer.storedPassphrase = "stale"
+            secretTransfer.status = TransferProtectionStatus.LOCAL_ONLY_NO_DEVICE_LOCK
+            preferences.updateSettings(
+                DriveBackupSettings(enabled = false, transferPassphraseInBlockStore = true),
+            )
+
+            EnableDriveBackupUseCase(store, preferences, scheduler, secretTransfer)(
+                "new".toCharArray(),
+                "new".toCharArray(),
+            )
+
+            assertThat(store.stored).isEqualTo("new")
+            assertThat(secretTransfer.storedPassphrase).isNull()
+            assertThat(secretTransfer.deletePassphraseCalls).isEqualTo(1)
+            assertThat(preferences.settings.value.transferPassphraseInBlockStore).isFalse()
+        }
+
+    @Test
+    fun `changing passphrase deletes stale Block Store copy and disables transfer when E2EE becomes unavailable`() =
+        runTest {
+            store.stored = "old"
+            secretTransfer.storedPassphrase = "old"
+            secretTransfer.status = TransferProtectionStatus.LOCAL_ONLY_NO_DEVICE_LOCK
+            preferences.updateSettings(
+                DriveBackupSettings(enabled = true, transferPassphraseInBlockStore = true),
+            )
+
+            ChangeBackupPassphraseUseCase(store, preferences, scheduler, secretTransfer)(
+                "new".toCharArray(),
+                "new".toCharArray(),
+            )
+
+            assertThat(store.stored).isEqualTo("new")
+            assertThat(secretTransfer.storedPassphrase).isNull()
+            assertThat(secretTransfer.deletePassphraseCalls).isEqualTo(1)
+            assertThat(preferences.settings.value.transferPassphraseInBlockStore).isFalse()
         }
 
     @Test

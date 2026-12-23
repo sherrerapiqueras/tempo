@@ -12,24 +12,17 @@ import com.mandrecode.tempo.features.cloud.domain.model.CloudError
 import com.mandrecode.tempo.features.cloud.domain.model.CloudRestoreState
 import com.mandrecode.tempo.features.cloud.domain.model.CloudResult
 import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
-import com.mandrecode.tempo.features.cloud.domain.repository.CloudCredentialStore
-import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
-import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
-import io.ktor.serialization.kotlinx.json.json
-import io.mockk.coEvery
 import io.mockk.coVerify
-import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Instant
@@ -51,48 +44,9 @@ class CloudAccountRepositoryImplTest {
             expiresAt = sampleExpiry,
         )
 
-    private class FakeCredentialStore(
-        var stored: CloudCredential? = null,
-    ) : CloudCredentialStore {
-        var clearCalls = 0
-        var saveCalls = 0
-        var failSaveWith: Exception? = null
+    private fun backupRepo(hasData: Boolean): BackupRepository = testBackupRepo(hasData)
 
-        override fun read(): CloudCredential? = stored
-
-        override fun save(credential: CloudCredential) {
-            failSaveWith?.let { throw it }
-            saveCalls++
-            stored = credential
-        }
-
-        override fun clear() {
-            clearCalls++
-            stored = null
-        }
-    }
-
-    private fun backupRepo(hasData: Boolean): BackupRepository =
-        mockk {
-            coEvery { hasUserData() } returns hasData
-        }
-
-    private fun apiClient(engine: MockEngine): CloudAccountApiClient =
-        CloudAccountApiClient(
-            httpClient =
-                HttpClient(engine) {
-                    expectSuccess = false
-                    install(ContentNegotiation) {
-                        json(
-                            Json {
-                                ignoreUnknownKeys = true
-                                explicitNulls = false
-                            },
-                        )
-                    }
-                },
-            baseUrl = "https://api.tempo.test",
-        )
+    private fun apiClient(engine: MockEngine): CloudAccountApiClient = testCloudApiClient(engine)
 
     private fun createRepository(
         engine: MockEngine,
@@ -100,12 +54,12 @@ class CloudAccountRepositoryImplTest {
         transferStore: FakeCloudSecretTransferStore = FakeCloudSecretTransferStore(),
         backupRepository: BackupRepository = backupRepo(hasData = false),
         flags: FeatureFlags = enabledFlags,
-    ) = CloudAccountRepositoryImpl(
-        apiClient = apiClient(engine),
-        credentialStore = store,
-        secretTransferStore = transferStore,
-        hasLocalData = HasLocalDataUseCase(backupRepository),
-        featureFlags = flags,
+    ) = testCloudAccountRepository(
+        engine = engine,
+        store = store,
+        transferStore = transferStore,
+        backupRepository = backupRepository,
+        flags = flags,
     )
 
     @Test
@@ -120,7 +74,20 @@ class CloudAccountRepositoryImplTest {
             val store = FakeCredentialStore(stored = initialCredential)
             val transferStore = FakeCloudSecretTransferStore(storedCredential = initialCredential)
             val backupRepository = backupRepo(hasData = true)
-            val repository = createRepository(engine, store, transferStore, backupRepository, disabledFlags)
+            var prefsAccesses = 0
+            val prefs = InMemorySharedPreferences()
+            val repository =
+                CloudAccountRepositoryImpl(
+                    apiClient = apiClient(engine),
+                    credentialStore = store,
+                    secretTransferStore = transferStore,
+                    hasLocalData = HasLocalDataUseCase(backupRepository),
+                    featureFlags = disabledFlags,
+                    pendingDeletePrefsProvider = {
+                        prefsAccesses++
+                        prefs
+                    },
+                )
 
             assertThat(repository.currentAccount.value).isNull()
             assertThat(repository.createAnonymousAccount()).isEqualTo(CloudResult.Failure(CloudError.Disabled))
@@ -137,6 +104,7 @@ class CloudAccountRepositoryImplTest {
             assertThat(transferStore.readCredentialCalls).isEqualTo(0)
             assertThat(transferStore.saveCredentialCalls).isEqualTo(0)
             assertThat(transferStore.deleteCredentialCalls).isEqualTo(0)
+            assertThat(prefsAccesses).isEqualTo(0)
             coVerify(exactly = 0) { backupRepository.hasUserData() }
         }
 
@@ -583,328 +551,4 @@ class CloudAccountRepositoryImplTest {
             assertThat(state).isEqualTo(CloudRestoreState.LocalOnly)
             assertThat(repository.currentAccount.value).isNull()
         }
-
-    @Test
-    fun givenAccountSwitchedMidRefresh_whenRefreshReturns200_thenDoesNotOverwriteOrRetryAgainstAccount2() =
-        runTest {
-            val account2 =
-                CloudCredential(
-                    accountId = "acc-2",
-                    deviceId = "dev-2",
-                    accessToken = "acc2-access",
-                    refreshToken = "acc2-refresh",
-                    expiresAt = sampleExpiry,
-                )
-            val store = FakeCredentialStore(stored = initialCredential)
-            val deviceRequestsWithAcc2 = AtomicInteger(0)
-            val engine =
-                MockEngine { request ->
-                    when {
-                        request.url.encodedPath == CloudAccountApiClient.REFRESH_PATH -> {
-                            // Simulate account switch out-of-band during suspended refresh call.
-                            store.stored = account2
-                            respond(
-                                content =
-                                    """
-                                    {
-                                      "accountId": "acc-1",
-                                      "deviceId": "dev-1",
-                                      "accessToken": "acc1-fresh",
-                                      "refreshToken": "acc1-refresh-2",
-                                      "tokenType": "Bearer",
-                                      "expiresAt": "2026-12-22T21:15:00Z"
-                                    }
-                                    """.trimIndent(),
-                                status = HttpStatusCode.OK,
-                                headers = jsonHeaders,
-                            )
-                        }
-
-                        request.headers[HttpHeaders.Authorization] == "Bearer acc2-access" ||
-                            request.headers[HttpHeaders.Authorization] == "Bearer acc1-fresh" -> {
-                            deviceRequestsWithAcc2.incrementAndGet()
-                            respond("""{"devices":[]}""", HttpStatusCode.OK, jsonHeaders)
-                        }
-
-                        else -> {
-                            respond(
-                                content = """{"code":"UNAUTHORIZED","retryable":false}""",
-                                status = HttpStatusCode.Unauthorized,
-                                headers = jsonHeaders,
-                            )
-                        }
-                    }
-                }
-            val repository = createRepository(engine, store, flags = enabledFlags)
-
-            val result = repository.listDevices()
-
-            assertThat(result).isEqualTo(CloudResult.Failure(CloudError.SessionRevoked))
-            assertThat(store.stored).isEqualTo(account2)
-            assertThat(store.saveCalls).isEqualTo(0)
-            assertThat(deviceRequestsWithAcc2.get()).isEqualTo(0)
-        }
-
-    @Test
-    fun givenAccountSwitchedMidRefresh_whenRefreshReturns401_thenDoesNotClearAccount2() =
-        runTest {
-            val account2 =
-                CloudCredential(
-                    accountId = "acc-2",
-                    deviceId = "dev-2",
-                    accessToken = "acc2-access",
-                    refreshToken = "acc2-refresh",
-                    expiresAt = sampleExpiry,
-                )
-            val store = FakeCredentialStore(stored = initialCredential)
-            val engine =
-                MockEngine { request ->
-                    if (request.url.encodedPath == CloudAccountApiClient.REFRESH_PATH) {
-                        store.stored = account2
-                    }
-                    respond(
-                        content = """{"code":"UNAUTHORIZED","retryable":false}""",
-                        status = HttpStatusCode.Unauthorized,
-                        headers = jsonHeaders,
-                    )
-                }
-            val repository = createRepository(engine, store, flags = enabledFlags)
-
-            val result = repository.listDevices()
-
-            assertThat(result).isEqualTo(CloudResult.Failure(CloudError.SessionRevoked))
-            assertThat(store.stored).isEqualTo(account2)
-            assertThat(store.clearCalls).isEqualTo(0)
-        }
-
-    @Test
-    fun givenAccountClearedMidRefresh_whenRefreshReturns200_thenDoesNotResurrectAccount1() =
-        runTest {
-            val store = FakeCredentialStore(stored = initialCredential)
-            val engine =
-                MockEngine { request ->
-                    if (request.url.encodedPath == CloudAccountApiClient.REFRESH_PATH) {
-                        store.stored = null
-                        respond(
-                            content =
-                                """
-                                {
-                                  "accountId": "acc-1",
-                                  "deviceId": "dev-1",
-                                  "accessToken": "acc1-fresh",
-                                  "refreshToken": "acc1-refresh-2",
-                                  "tokenType": "Bearer",
-                                  "expiresAt": "2026-12-22T21:15:00Z"
-                                }
-                                """.trimIndent(),
-                            status = HttpStatusCode.OK,
-                            headers = jsonHeaders,
-                        )
-                    } else {
-                        respond(
-                            content = """{"code":"UNAUTHORIZED","retryable":false}""",
-                            status = HttpStatusCode.Unauthorized,
-                            headers = jsonHeaders,
-                        )
-                    }
-                }
-            val repository = createRepository(engine, store, flags = enabledFlags)
-
-            val result = repository.listDevices()
-
-            assertThat(result).isEqualTo(CloudResult.Failure(CloudError.SessionRevoked))
-            assertThat(store.stored).isNull()
-            assertThat(store.saveCalls).isEqualTo(0)
-        }
-
-    @Test
-    fun givenGenerationChangedMidRefresh_whenRefreshReturns200_thenIgnoresStaleOutcome() =
-        runTest {
-            val store = FakeCredentialStore(stored = initialCredential)
-            lateinit var repository: CloudAccountRepositoryImpl
-            val engine =
-                MockEngine { request ->
-                    if (request.url.encodedPath == CloudAccountApiClient.REFRESH_PATH) {
-                        repository.credentialGeneration.incrementAndGet()
-                        respond(
-                            content =
-                                """
-                                {
-                                  "accountId": "acc-1",
-                                  "deviceId": "dev-1",
-                                  "accessToken": "acc1-fresh",
-                                  "refreshToken": "acc1-refresh-2",
-                                  "tokenType": "Bearer",
-                                  "expiresAt": "2026-12-22T21:15:00Z"
-                                }
-                                """.trimIndent(),
-                            status = HttpStatusCode.OK,
-                            headers = jsonHeaders,
-                        )
-                    } else {
-                        respond(
-                            content = """{"code":"UNAUTHORIZED","retryable":false}""",
-                            status = HttpStatusCode.Unauthorized,
-                            headers = jsonHeaders,
-                        )
-                    }
-                }
-            repository = createRepository(engine, store, flags = enabledFlags)
-
-            val result = repository.listDevices()
-
-            assertThat(result).isEqualTo(CloudResult.Failure(CloudError.SessionRevoked))
-            assertThat(store.stored).isEqualTo(initialCredential)
-            assertThat(store.saveCalls).isEqualTo(0)
-        }
-
-    @Test
-    fun givenAccountChangedBeforeRefreshLock_whenListDevicesGets401_thenDoesNotReuseAccount2Token() =
-        runTest {
-            val account2 =
-                CloudCredential(
-                    accountId = "acc-2",
-                    deviceId = "dev-2",
-                    accessToken = "acc2-access",
-                    refreshToken = "acc2-refresh",
-                    expiresAt = sampleExpiry,
-                )
-            val store = FakeCredentialStore(stored = initialCredential)
-            val refreshCalls = AtomicInteger(0)
-            val acc2Calls = AtomicInteger(0)
-            val engine =
-                MockEngine { request ->
-                    when {
-                        request.url.encodedPath == CloudAccountApiClient.REFRESH_PATH -> {
-                            refreshCalls.incrementAndGet()
-                            respond("", HttpStatusCode.OK)
-                        }
-
-                        request.headers[HttpHeaders.Authorization] == "Bearer acc2-access" -> {
-                            acc2Calls.incrementAndGet()
-                            respond("""{"devices":[]}""", HttpStatusCode.OK, jsonHeaders)
-                        }
-
-                        else -> {
-                            store.stored = account2
-                            respond(
-                                content = """{"code":"UNAUTHORIZED","retryable":false}""",
-                                status = HttpStatusCode.Unauthorized,
-                                headers = jsonHeaders,
-                            )
-                        }
-                    }
-                }
-            val repository = createRepository(engine, store, flags = enabledFlags)
-
-            val result = repository.listDevices()
-
-            assertThat(result).isEqualTo(CloudResult.Failure(CloudError.SessionRevoked))
-            assertThat(refreshCalls.get()).isEqualTo(0)
-            assertThat(acc2Calls.get()).isEqualTo(0)
-            assertThat(store.stored).isEqualTo(account2)
-        }
-
-    @Test
-    fun givenAccountSwitchedDuringRevokeDevice_whenRevokeSucceeds_thenDoesNotClearAccount2() =
-        runTest {
-            val account2 =
-                CloudCredential(
-                    accountId = "acc-2",
-                    deviceId = "dev-2",
-                    accessToken = "acc2-access",
-                    refreshToken = "acc2-refresh",
-                    expiresAt = sampleExpiry,
-                )
-            val store = FakeCredentialStore(stored = initialCredential)
-            val engine =
-                MockEngine {
-                    store.stored = account2
-                    respond("", HttpStatusCode.NoContent)
-                }
-            val repository = createRepository(engine, store, flags = enabledFlags)
-
-            val result = repository.revokeDevice("dev-1")
-
-            assertThat(result).isEqualTo(CloudResult.Success(Unit))
-            assertThat(store.stored).isEqualTo(account2)
-            assertThat(store.clearCalls).isEqualTo(0)
-        }
-
-    @Test
-    fun givenConcurrentRefreshAndCreateAccount_whenRunningTogether_thenSerializedCreateAccountWins() =
-        runTest {
-            val refreshStarted = CompletableDeferred<Unit>()
-            val releaseRefresh = CompletableDeferred<Unit>()
-            val store = FakeCredentialStore(stored = initialCredential)
-            val engine = refreshAndCreateMockEngine(refreshStarted, releaseRefresh)
-            val repository = createRepository(engine, store, flags = enabledFlags)
-
-            val listDeferred = async { repository.listDevices() }
-            refreshStarted.await()
-            val createDeferred = async { repository.createAnonymousAccount() }
-            releaseRefresh.complete(Unit)
-
-            listDeferred.await()
-            val createResult = createDeferred.await()
-
-            assertThat(createResult).isInstanceOf(CloudResult.Success::class.java)
-            assertThat(store.stored?.accountId).isEqualTo("acc-new")
-            assertThat(repository.currentAccount.value?.accountId).isEqualTo("acc-new")
-        }
-
-    private fun refreshAndCreateMockEngine(
-        refreshStarted: CompletableDeferred<Unit>,
-        releaseRefresh: CompletableDeferred<Unit>,
-    ): MockEngine =
-        MockEngine { request ->
-            when {
-                request.url.encodedPath == CloudAccountApiClient.REFRESH_PATH -> {
-                    refreshStarted.complete(Unit)
-                    releaseRefresh.await()
-                    respond(
-                        content = authJson("acc-1", "dev-1", "acc1-fresh", "acc1-refresh-2"),
-                        status = HttpStatusCode.OK,
-                        headers = jsonHeaders,
-                    )
-                }
-
-                request.url.encodedPath == CloudAccountApiClient.ACCOUNTS_PATH -> {
-                    respond(
-                        content = authJson("acc-new", "dev-new", "acc-new-access", "acc-new-refresh"),
-                        status = HttpStatusCode.Created,
-                        headers = jsonHeaders,
-                    )
-                }
-
-                request.headers[HttpHeaders.Authorization] == "Bearer acc1-fresh" -> {
-                    respond("""{"devices":[]}""", HttpStatusCode.OK, jsonHeaders)
-                }
-
-                else -> {
-                    respond(
-                        content = """{"code":"UNAUTHORIZED","retryable":false}""",
-                        status = HttpStatusCode.Unauthorized,
-                        headers = jsonHeaders,
-                    )
-                }
-            }
-        }
-
-    private fun authJson(
-        accountId: String,
-        deviceId: String,
-        accessToken: String,
-        refreshToken: String,
-    ): String =
-        """
-        {
-          "accountId": "$accountId",
-          "deviceId": "$deviceId",
-          "accessToken": "$accessToken",
-          "refreshToken": "$refreshToken",
-          "tokenType": "Bearer",
-          "expiresAt": "2026-12-22T21:30:00Z"
-        }
-        """.trimIndent()
 }

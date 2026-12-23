@@ -155,6 +155,10 @@ class FakeCloudSecretTransferStore(
     var deleteCredentialCalls = 0
     var savePassphraseCalls = 0
     var deletePassphraseCalls = 0
+    var deleteCredentialResult = true
+    var failDeleteCredentialWith: Exception? = null
+    var onReadCredential: (suspend () -> Unit)? = null
+    var onSaveCredential: (suspend (CloudCredential) -> Unit)? = null
 
     override suspend fun checkProtectionStatus(): TransferProtectionStatus {
         checkCalls++
@@ -163,6 +167,7 @@ class FakeCloudSecretTransferStore(
 
     override suspend fun saveCloudCredential(credential: CloudCredential): TransferProtectionStatus {
         saveCredentialCalls++
+        onSaveCredential?.invoke(credential)
         if (status == TransferProtectionStatus.E2EE_CLOUD_AVAILABLE) {
             storedCredential = credential
         }
@@ -171,12 +176,17 @@ class FakeCloudSecretTransferStore(
 
     override suspend fun readCloudCredential(): CloudCredential? {
         readCredentialCalls++
+        onReadCredential?.invoke()
         return if (status == TransferProtectionStatus.UNAVAILABLE) null else storedCredential
     }
 
-    override suspend fun deleteCloudCredential() {
+    override suspend fun deleteCloudCredential(): Boolean {
         deleteCredentialCalls++
-        storedCredential = null
+        failDeleteCredentialWith?.let { throw it }
+        if (deleteCredentialResult) {
+            storedCredential = null
+        }
+        return deleteCredentialResult
     }
 
     override suspend fun saveDriveBackupPassphrase(passphrase: CharArray): TransferProtectionStatus {
