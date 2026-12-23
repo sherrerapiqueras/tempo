@@ -23,8 +23,12 @@ interface CloudSecretTransferStore {
     /** Reads the transferred cloud credential from Block Store, or `null` if absent/unreadable/unavailable. */
     suspend fun readCloudCredential(): CloudCredential?
 
-    /** Deletes [CLOUD_ACCOUNT_CREDENTIAL_KEY] from Block Store. */
-    suspend fun deleteCloudCredential()
+    /**
+     * Deletes [CLOUD_ACCOUNT_CREDENTIAL_KEY] from Block Store.
+     *
+     * @return `true` if deletion succeeded, or `false` if Play Services failed or was unavailable.
+     */
+    suspend fun deleteCloudCredential(): Boolean
 
     /**
      * Opt-in mirror of the Drive backup passphrase under [DRIVE_BACKUP_PASSPHRASE_KEY].
