@@ -6,12 +6,15 @@ import com.mandrecode.tempo.backend.core.db.DatabaseEnvironment
 import com.mandrecode.tempo.backend.core.db.PostgresTestHarness
 import com.mandrecode.tempo.backend.core.db.TEST_APP_PASSWORD
 import com.mandrecode.tempo.backend.core.db.TEST_APP_USER
+import com.mandrecode.tempo.backend.core.observability.LogFormatEncoder
 import com.mandrecode.tempo.backend.features.accounts.dto.AuthTokensResponse
 import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.testcontainers.junit.jupiter.Container
@@ -23,6 +26,23 @@ import org.testcontainers.postgresql.PostgreSQLContainer
 class LiveBackendRuntimeIntegrationTest {
     @Container
     private val postgres: PostgreSQLContainer = PostgresTestHarness.createContainer()
+
+    private var previousLogFormat: String? = null
+
+    @BeforeEach
+    fun saveLogFormat() {
+        previousLogFormat = System.getProperty(LogFormatEncoder.SYSTEM_PROPERTY_LOG_FORMAT)
+    }
+
+    @AfterEach
+    fun restoreLogFormat() {
+        val saved = previousLogFormat
+        if (saved == null) {
+            System.clearProperty(LogFormatEncoder.SYSTEM_PROPERTY_LOG_FORMAT)
+        } else {
+            System.setProperty(LogFormatEncoder.SYSTEM_PROPERTY_LOG_FORMAT, saved)
+        }
+    }
 
     @Test
     fun `live runtime serves ready health check and creates anonymous account via PostgreSQL`() =

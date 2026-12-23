@@ -21,8 +21,6 @@ interface ShutdownHookRegistrar {
 }
 
 internal object JvmShutdownHookRegistrar : ShutdownHookRegistrar {
-    private val logger = LoggerFactory.getLogger(JvmShutdownHookRegistrar::class.java)
-
     override fun register(hook: Thread) {
         Runtime.getRuntime().addShutdownHook(hook)
     }
@@ -32,14 +30,17 @@ internal object JvmShutdownHookRegistrar : ShutdownHookRegistrar {
             Runtime.getRuntime().removeShutdownHook(hook)
         } catch (ex: IllegalStateException) {
             // Expected when the JVM is already executing shutdown hooks.
-            logger.debug("Skipping shutdown hook removal: {}", ex.message)
+            LoggerFactory
+                .getLogger(JvmShutdownHookRegistrar::class.java)
+                .debug("Skipping shutdown hook removal: {}", ex.message)
         }
     }
 }
 
 /**
- * Holds the live database-backed backend runtime dependencies and enforces idempotent cleanup of
- * [databaseResources] across Ktor shutdown, JVM shutdown hooks, and startup failures.
+ * Holds the live database-backed backend runtime dependencies and enforces synchronized,
+ * idempotent cleanup of [databaseResources] across Ktor shutdown, pre-start JVM shutdown hooks,
+ * and startup failures.
  */
 class LiveBackendRuntime internal constructor(
     val config: AppConfig,
@@ -47,22 +48,39 @@ class LiveBackendRuntime internal constructor(
     val dependencies: AppDependencies,
     val databaseResources: DatabaseResources,
 ) : AutoCloseable {
-    private val logger = LoggerFactory.getLogger(LiveBackendRuntime::class.java)
-    private val closed = AtomicBoolean(false)
+    @Volatile
+    private var closed = false
+    private val preStartHookDetached = AtomicBoolean(false)
+
+    @Volatile
+    private var preStartHookCleanup: (() -> Unit)? = null
 
     val isClosed: Boolean
-        get() = closed.get()
+        get() = closed
 
+    /**
+     * Unregisters the pre-start JVM shutdown hook once Ktor begins running so Ktor's own graceful
+     * shutdown hook drains in-flight requests before `ApplicationStopped` calls [close].
+     */
+    fun detachPreStartShutdownHook() {
+        val cleanup = preStartHookCleanup ?: return
+        if (preStartHookDetached.compareAndSet(false, true)) {
+            cleanup()
+        }
+    }
+
+    @Synchronized
     override fun close() {
-        if (closed.compareAndSet(false, true)) {
-            logger.info("Closing backend database resources")
+        if (!closed) {
+            closed = true
+            LoggerFactory
+                .getLogger(LiveBackendRuntime::class.java)
+                .info("Closing backend database resources")
             databaseResources.close()
         }
     }
 
     companion object {
-        private val logger = LoggerFactory.getLogger(LiveBackendRuntime::class.java)
-
         fun create(
             env: Map<String, String>,
             initializeDatabase: (DatabaseConfig) -> DatabaseResources = { DatabaseBootstrap.initialize(it) },
@@ -71,6 +89,8 @@ class LiveBackendRuntime internal constructor(
             val config = AppConfig.fromEnv(env)
             val databaseConfig = DatabaseConfig.fromEnv(env)
             System.setProperty(LogFormatEncoder.SYSTEM_PROPERTY_LOG_FORMAT, config.logFormat.name)
+            // Resolve logger only after setting LOG_FORMAT so LogFormatEncoder reads it cleanly.
+            val logger = LoggerFactory.getLogger(LiveBackendRuntime::class.java)
             logger.info("Starting Tempo backend with {}", config.toSafeSummary())
             logger.info("Initializing PostgreSQL with {}", databaseConfig)
 
@@ -104,19 +124,26 @@ class LiveBackendRuntime internal constructor(
                     buildDependencies = buildDependencies,
                 )
             val hook = Thread({ runtime.close() }, SHUTDOWN_HOOK_NAME)
-            shutdownHookRegistrar.register(hook)
-
-            val result = runCatching { startServer(runtime) }
-            val primary = result.exceptionOrNull()
-            if (primary != null) {
-                runCatching { shutdownHookRegistrar.unregister(hook) }.onFailure(primary::addSuppressed)
+            runCatching {
+                shutdownHookRegistrar.register(hook)
+            }.onFailure { primary ->
                 runCatching { runtime.close() }.onFailure(primary::addSuppressed)
-                throw primary
-            }
-            try {
-                shutdownHookRegistrar.unregister(hook)
-            } finally {
-                runtime.close()
+            }.getOrThrow()
+            runtime.preStartHookCleanup = { shutdownHookRegistrar.unregister(hook) }
+
+            val primary = runCatching { startServer(runtime) }.exceptionOrNull()
+            val unregisterFailure = runCatching { runtime.detachPreStartShutdownHook() }.exceptionOrNull()
+            val closeFailure = runCatching { runtime.close() }.exceptionOrNull()
+
+            val toThrow = primary ?: unregisterFailure ?: closeFailure
+            if (toThrow != null) {
+                if (toThrow !== unregisterFailure && unregisterFailure != null) {
+                    toThrow.addSuppressed(unregisterFailure)
+                }
+                if (toThrow !== closeFailure && closeFailure != null) {
+                    toThrow.addSuppressed(closeFailure)
+                }
+                throw toThrow
             }
         }
 

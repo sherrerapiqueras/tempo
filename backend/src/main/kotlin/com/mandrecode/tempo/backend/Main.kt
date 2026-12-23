@@ -1,5 +1,6 @@
 package com.mandrecode.tempo.backend
 
+import io.ktor.server.application.ApplicationStarting
 import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
@@ -13,6 +14,10 @@ fun main() {
             port = runtime.config.port,
             host = DEFAULT_HOST,
             module = {
+                monitor.subscribe(ApplicationStarting) {
+                    // Hand shutdown ownership to Ktor so in-flight requests drain before pool close.
+                    runtime.detachPreStartShutdownHook()
+                }
                 monitor.subscribe(ApplicationStopped) {
                     runtime.close()
                 }

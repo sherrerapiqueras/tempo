@@ -22,6 +22,7 @@ import org.junit.jupiter.api.assertThrows
 import org.slf4j.LoggerFactory
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 class LiveBackendRuntimeTest {
@@ -83,7 +84,9 @@ class LiveBackendRuntimeTest {
 
         val dbPassword = "super-secret-db-password-123"
         val queryPassword = "super-secret-query-password-456"
+        val migratorPassword = "super-secret-migrator-password-789"
         val jwtSecret = "super-secret-jwt-key-at-least-32-bytes-long!"
+        val previousJwtSecret = "super-secret-prev-jwt-at-least-32-bytes-long!"
         val tokenPepper = "super-secret-token-pepper-at-least-32-bytes!"
 
         try {
@@ -103,7 +106,11 @@ class LiveBackendRuntimeTest {
                             "DATABASE_URL" to
                                 "jdbc:postgresql://tempo_app:$dbPassword@db.example/tempo?password=$queryPassword",
                             "DATABASE_APP_PASSWORD" to dbPassword,
+                            "DATABASE_MIGRATOR_URL" to
+                                "jdbc:postgresql://tempo_migrator:$migratorPassword@db.example/tempo",
+                            "DATABASE_MIGRATOR_PASSWORD" to migratorPassword,
                             "AUTH_JWT_SECRET" to jwtSecret,
+                            "AUTH_JWT_PREVIOUS_SECRET" to previousJwtSecret,
                             "AUTH_TOKEN_PEPPER" to tokenPepper,
                         ),
                     initializeDatabase = { resources },
@@ -115,9 +122,12 @@ class LiveBackendRuntimeTest {
             assertThat(logged).contains("DatabaseConfig(")
             assertThat(logged).contains("[REDACTED]")
             assertThat(logged).contains("appPassword=***")
+            assertThat(logged).contains("password=***")
             assertThat(logged).doesNotContain(dbPassword)
             assertThat(logged).doesNotContain(queryPassword)
+            assertThat(logged).doesNotContain(migratorPassword)
             assertThat(logged).doesNotContain(jwtSecret)
+            assertThat(logged).doesNotContain(previousJwtSecret)
             assertThat(logged).doesNotContain(tokenPepper)
             assertThat(System.getProperty(LogFormatEncoder.SYSTEM_PROPERTY_LOG_FORMAT)).isEqualTo("JSON")
         } finally {
@@ -210,13 +220,16 @@ class LiveBackendRuntimeTest {
         try {
             repeat(threads) {
                 executor.submit {
-                    startGate.await()
-                    runtime.close()
-                    doneGate.countDown()
+                    try {
+                        startGate.await()
+                        runtime.close()
+                    } finally {
+                        doneGate.countDown()
+                    }
                 }
             }
             startGate.countDown()
-            doneGate.await()
+            assertThat(doneGate.await(5, TimeUnit.SECONDS)).isTrue()
         } finally {
             executor.shutdownNow()
         }
@@ -296,6 +309,71 @@ class LiveBackendRuntimeTest {
     }
 
     @Test
+    fun `run closes resources when shutdown hook registration throws`() {
+        val client = mockk<DatabaseClient>(relaxed = true)
+        every { client.close() } throws IllegalStateException("close failure")
+        val resources =
+            DatabaseResources(
+                client = client,
+                healthCheck = DatabaseHealthCheck(client),
+                migrationSummary = null,
+                seededLocalData = false,
+            )
+        val registrar =
+            RecordingShutdownHookRegistrar(
+                registerError = IllegalStateException("shutdown in progress"),
+            )
+
+        val thrown =
+            assertThrows<IllegalStateException> {
+                LiveBackendRuntime.run(
+                    env = mapOf("TEMPO_ENV" to "local"),
+                    initializeDatabase = { resources },
+                    shutdownHookRegistrar = registrar,
+                ) {
+                    error("server should not start")
+                }
+            }
+
+        assertThat(thrown.message).isEqualTo("shutdown in progress")
+        assertThat(thrown.suppressed.map { it.message }).containsExactly("close failure")
+        verify(exactly = 1) { client.close() }
+    }
+
+    @Test
+    fun `run preserves unregister error on normal exit even if close also fails`() {
+        val client = mockk<DatabaseClient>(relaxed = true)
+        every { client.close() } throws IllegalStateException("close failure")
+        val resources =
+            DatabaseResources(
+                client = client,
+                healthCheck = DatabaseHealthCheck(client),
+                migrationSummary = null,
+                seededLocalData = false,
+            )
+        val registrar =
+            RecordingShutdownHookRegistrar(
+                unregisterError = IllegalStateException("unregister failure"),
+            )
+
+        val thrown =
+            assertThrows<IllegalStateException> {
+                LiveBackendRuntime.run(
+                    env = mapOf("TEMPO_ENV" to "local"),
+                    initializeDatabase = { resources },
+                    shutdownHookRegistrar = registrar,
+                ) { runtime ->
+                    assertThat(registrar.registered).hasSize(1)
+                    // Simulate ApplicationStarting handing shutdown over to Ktor.
+                    runtime.detachPreStartShutdownHook()
+                }
+            }
+
+        assertThat(thrown.message).isEqualTo("unregister failure")
+        assertThat(thrown.suppressed.map { it.message }).containsExactly("close failure")
+    }
+
+    @Test
     fun `JvmShutdownHookRegistrar registers and unregisters thread without throwing`() {
         val hook = Thread({}, "tempo-backend-test-hook")
         JvmShutdownHookRegistrar.register(hook)
@@ -303,12 +381,14 @@ class LiveBackendRuntimeTest {
     }
 
     private class RecordingShutdownHookRegistrar(
+        private val registerError: RuntimeException? = null,
         private val unregisterError: RuntimeException? = null,
     ) : ShutdownHookRegistrar {
         val registered = mutableListOf<Thread>()
         val unregistered = mutableListOf<Thread>()
 
         override fun register(hook: Thread) {
+            registerError?.let { throw it }
             registered += hook
         }
 
