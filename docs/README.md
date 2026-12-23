@@ -49,6 +49,13 @@ workflow; everything here is reference material.
 | [`operations/backend-deployment.md`](operations/backend-deployment.md) | Backend OCI container build, GCP/Neon testing bootstrap, pre-deploy migration ordering, production path, rollback, and cold-start measurement (#288) |
 | [`operations/backend-observability-runbook.md`](operations/backend-observability-runbook.md) | Backend metrics, Cloud Monitoring log-based metrics, anti-flap alerting, 14-day log retention, and incident triage runbook (#289) |
 
+## Releasing
+
+| Doc | Covers |
+|:--|:--|
+| [`implementation/play-release.md`](implementation/play-release.md) | Publishing to Google Play: open testing, then production on approval |
+| [`implementation/google-drive-setup.md`](implementation/google-drive-setup.md) | The Google Cloud project Drive backup needs |
+
 ## Design & implementation notes
 
 - [`design/`](design/) — visual design, typography, colour, and the release visual-consistency
