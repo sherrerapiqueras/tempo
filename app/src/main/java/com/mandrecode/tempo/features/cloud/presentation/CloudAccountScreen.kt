@@ -26,6 +26,7 @@ fun CloudAccountScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    LocalNetworkPermissionEffect()
     val googleSignInGateway: IdentitySignInGateway =
         remember(context) {
             CredentialManagerGoogleSignInGateway(
