@@ -33,6 +33,7 @@ class AppConfigTest {
         assertThat(config.authJwtPreviousSecret).isNull()
         assertThat(config.authTokenPepper).isEqualTo(SecretValue(AppConfig.LOCAL_DEFAULT_AUTH_TOKEN_PEPPER))
         assertThat(config.authJwtIssuer).isEqualTo(AppConfig.DEFAULT_AUTH_JWT_ISSUER)
+        assertThat(config.trustedProxyHops).isEqualTo(AppConfig.DEFAULT_TRUSTED_PROXY_HOPS)
     }
 
     @Test
@@ -81,6 +82,7 @@ class AppConfigTest {
                     AppConfig.ENV_LOG_FORMAT to "pretty",
                     AppConfig.ENV_READINESS_TIMEOUT_MS to " 750 ",
                     AppConfig.ENV_AUTH_JWT_ISSUER to "  custom-issuer  ",
+                    AppConfig.ENV_TRUSTED_PROXY_HOPS to " 3 ",
                 ),
             )
         assertThat(prod.environment).isEqualTo(AppEnvironment.PRODUCTION)
@@ -89,6 +91,7 @@ class AppConfigTest {
         assertThat(prod.readinessTimeoutMs).isEqualTo(750)
         assertThat(prod.readinessTimeout).isEqualTo(750.milliseconds)
         assertThat(prod.authJwtIssuer).isEqualTo("custom-issuer")
+        assertThat(prod.trustedProxyHops).isEqualTo(3)
         assertThat(prod.authJwtPreviousSecret).isNull()
     }
 
@@ -269,6 +272,20 @@ class AppConfigTest {
             assertThat(exception.errors).hasSize(1)
             assertThat(exception.errors.single()).contains(AppConfig.ENV_READINESS_TIMEOUT_MS)
         }
+
+        for (badHops in listOf("0", "-2", "abc")) {
+            val exception =
+                assertThrows<AppConfigException> {
+                    AppConfig.fromEnv(
+                        mapOf(
+                            AppConfig.ENV_TEMPO_ENV to "local",
+                            AppConfig.ENV_TRUSTED_PROXY_HOPS to badHops,
+                        ),
+                    )
+                }
+            assertThat(exception.errors).hasSize(1)
+            assertThat(exception.errors.single()).contains(AppConfig.ENV_TRUSTED_PROXY_HOPS)
+        }
     }
 
     @Test
@@ -298,6 +315,7 @@ class AppConfigTest {
         assertThat(safeSummary).contains("port=8080")
         assertThat(safeSummary).contains("logFormat=JSON")
         assertThat(safeSummary).contains("readinessTimeoutMs=2000")
+        assertThat(safeSummary).contains("trustedProxyHops=1")
         assertThat(safeSummary).contains("databaseUrl=${SecretValue.REDACTED}")
         assertThat(safeSummary).contains("authJwtSecret=${SecretValue.REDACTED}")
         assertThat(safeSummary).contains("authJwtPreviousSecret=${SecretValue.REDACTED}")
