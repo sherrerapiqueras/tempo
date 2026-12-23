@@ -42,10 +42,6 @@ A developer SHALL be able to override any flag for a single build with a Gradle 
 ### Requirement: Flags are retired after launch
 Once a flag is on in release builds for good, or the gated feature is retired, the flag and the code behind it SHALL be removed in the change that closes its activation or retirement issue.
 
-#### Scenario: Drive backup goes live
-- **WHEN** #565 turns `DRIVE_BACKUP` on in release
-- **THEN** the same change may instead delete the flag, the hidden-entry branches in Settings and onboarding, and its registry entries
-
 #### Scenario: Retired feature flag is removed
 - **WHEN** a gated feature such as `DRIVE_BACKUP` is retired (#637)
 - **THEN** the same change deletes the flag, the gated branches in Settings and onboarding, and its registry entries

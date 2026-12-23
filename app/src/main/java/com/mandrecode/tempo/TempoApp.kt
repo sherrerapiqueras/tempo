@@ -5,6 +5,7 @@ import androidx.compose.ui.ComposeUiFlags
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
+import androidx.work.WorkManager
 import com.mandrecode.tempo.core.data.local.TempoDatabase
 import com.mandrecode.tempo.core.data.local.security.DatabaseWarmupSignal
 import com.mandrecode.tempo.core.domain.model.FeatureFlag
@@ -97,6 +98,22 @@ class TempoApp :
             todayWidgetUpdater.get().start(applicationScope)
             // Local-only Block Store restore check (#291): gated behind CLOUD_ACCOUNT, zero server requests.
             checkCloudSecretRestoreIfEnabled()
+            // Cancel orphaned unique jobs left by retired scheduled Drive backup (#637) on older debug builds.
+            cancelRetiredDriveBackupWork()
+        }
+    }
+
+    private fun cancelRetiredDriveBackupWork() {
+        try {
+            val workManager = WorkManager.getInstance(this)
+            workManager.cancelUniqueWork(RETIRED_DRIVE_PERIODIC_WORK)
+            workManager.cancelUniqueWork(RETIRED_DRIVE_ONE_TIME_WORK)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (
+            @Suppress("TooGenericExceptionCaught") _: Exception,
+        ) {
+            // Best-effort cleanup of retired background work; never crash app startup.
         }
     }
 
@@ -119,4 +136,9 @@ class TempoApp :
                 .Builder()
                 .setWorkerFactory(workerFactory)
                 .build()
+
+    companion object {
+        private const val RETIRED_DRIVE_PERIODIC_WORK = "DriveBackupPeriodicWorker"
+        private const val RETIRED_DRIVE_ONE_TIME_WORK = "DriveBackupNowWorker"
+    }
 }
