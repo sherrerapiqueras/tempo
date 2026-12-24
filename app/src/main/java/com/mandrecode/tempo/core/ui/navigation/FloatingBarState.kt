@@ -10,6 +10,8 @@ data class FocusFloatingBarState(
 data class RoutinesFloatingBarState(
     val visible: Boolean = true,
     val onAddHabit: () -> Unit = {},
+    /** The Routines tab was tapped while already open. */
+    val onReselect: () -> Unit = {},
 )
 
 data class TasksFloatingBarState(

@@ -859,6 +859,43 @@ class RoutinesViewModelTest {
             assertThat(viewModel.uiState.value.habitForm.editingHabitChain).isEqualTo(ch)
         }
 
+    // --- Tab reselect (#629) ---
+
+    @Test
+    fun `reselecting the tab from another day moves back to today`() =
+        runTest {
+            val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
+            val picked = today.plus(DatePeriod(days = 3))
+            viewModel.onEvent(RoutinesContract.UiEvent.SelectDate(picked))
+
+            viewModel.onEvent(RoutinesContract.UiEvent.SelectToday)
+
+            assertThat(viewModel.uiState.value.selectedDate).isEqualTo(today)
+            assertThat(viewModel.lastSeenToday).isEqualTo(today)
+        }
+
+    @Test
+    fun `reselecting the tab when already on today keeps the same state`() =
+        runTest {
+            val before = viewModel.uiState.value
+
+            viewModel.selectTodayOn(today = before.selectedDate)
+
+            assertThat(viewModel.uiState.value).isSameInstanceAs(before)
+        }
+
+    @Test
+    fun `reselecting the tab after midnight selects the new day and updates lastSeenToday`() =
+        runTest {
+            val launchDay = viewModel.uiState.value.selectedDate
+            val nextDay = launchDay.plus(DatePeriod(days = 1))
+
+            viewModel.selectTodayOn(today = nextDay)
+
+            assertThat(viewModel.uiState.value.selectedDate).isEqualTo(nextDay)
+            assertThat(viewModel.lastSeenToday).isEqualTo(nextDay)
+        }
+
     // --- Tab shown (#438) ---
 
     @Test

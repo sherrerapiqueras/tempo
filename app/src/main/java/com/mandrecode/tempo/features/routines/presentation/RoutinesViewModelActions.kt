@@ -1015,20 +1015,13 @@ internal fun RoutinesViewModel.selectNextDay() {
 
 @OptIn(ExperimentalTime::class)
 internal fun RoutinesViewModel.selectToday() {
-    val today =
-        Clock.System
-            .now()
-            .toLocalDateTime(TimeZone.currentSystemDefault())
-            .date
-    mutableUiState.update { currentState ->
-        val (scheduled, unscheduled) =
-            computeTimelineItems(currentState.habits, currentState.habitChains, today)
-        currentState.copy(
-            selectedDate = today,
-            scheduledTimelineItems = scheduled,
-            unscheduledTimelineItems = unscheduled,
-        )
-    }
+    selectTodayOn(today = Clock.System.todayIn(TimeZone.currentSystemDefault()))
+}
+
+internal fun RoutinesViewModel.selectTodayOn(today: LocalDate) {
+    lastSeenToday = today
+    if (uiState.value.selectedDate == today) return
+    selectDate(today)
 }
 
 internal fun RoutinesViewModel.setRepeatDays(days: Set<DayOfWeek>?) {
