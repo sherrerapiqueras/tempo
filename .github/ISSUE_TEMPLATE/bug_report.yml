@@ -1,0 +1,49 @@
+name: Bug report
+description: Report something that isn't working as expected
+title: "fix: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Briefly describe the bug and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open...
+        2. Tap...
+        3. Observe...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Android app — Tasks
+        - Android app — Habits & routines
+        - Android app — Reminders & notifications
+        - Android app — Backup & sync
+        - Android app — Settings / UI
+        - Backend / API
+        - Other
+
+  - type: input
+    id: environment
+    attributes:
+      label: App version & device
+      description: From Settings → About, plus your device and Android version (skip for backend bugs).
+      placeholder: e.g. Tempo 1.23.0, Pixel 7, Android 16
+
+  - type: textarea
+    id: attachments
+    attributes:
+      label: Screenshots or logs
+      description: Optional. Drag and drop screenshots/recordings or paste a relevant stack trace.
