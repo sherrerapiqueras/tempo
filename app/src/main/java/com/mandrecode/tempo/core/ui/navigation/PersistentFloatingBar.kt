@@ -95,7 +95,7 @@ internal fun PersistentFloatingBar(
             currentRoute = barRoute,
             focusSessionRepository = focusSessionRepository,
             onNavigateToTopLevel = onNavigateToTopLevel,
-            onReselect = { route -> if (route == TasksRoute) tasksState.onReselect() },
+            onReselect = { route -> dispatchReselect(route, routinesState, tasksState) },
             onRouteChange = onRouteChange,
             onOpenSession = onOpenSession,
             // Tasks carries sort beside the pill and the add button; on a 360dp phone with every tab
@@ -372,6 +372,18 @@ internal fun rememberAddAction(
             null
         }
     }
+
+private fun dispatchReselect(
+    route: NavKey,
+    routinesState: RoutinesFloatingBarState,
+    tasksState: TasksFloatingBarState,
+) {
+    when (route) {
+        RoutinesRoute -> routinesState.onReselect()
+        TasksRoute -> tasksState.onReselect()
+        else -> Unit
+    }
+}
 
 internal data class AddAction(
     val label: String,

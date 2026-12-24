@@ -106,6 +106,7 @@ class RoutinesViewModel
                 is UiEvent.SetRepeatDays -> setRepeatDays(event.days)
                 is UiEvent.ClearHabitErrors -> clearHabitErrors()
                 is UiEvent.SelectDate -> selectDate(event.date)
+                is UiEvent.SelectToday -> selectToday()
                 is UiEvent.DismissPermissionRequestDialog -> dismissPermissionRequestDialog()
                 is UiEvent.DismissPermissionRevokedDialog -> dismissPermissionRevokedDialog()
                 is UiEvent.ConfirmClearAllHabitReminders -> confirmClearAllHabitReminders()
