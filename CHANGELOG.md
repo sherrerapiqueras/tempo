@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.24.0](https://github.com/sherrerapiqueras/tempo/compare/v1.23.0...v1.24.0) (2026-12-24)
+
+
+### Features
+
+* **#629:** default to today when reselecting Routines tab ([#657](https://github.com/sherrerapiqueras/tempo/issues/657)) ([8720f44](https://github.com/sherrerapiqueras/tempo/commit/8720f44b0706c8fea2422a0800e66f671f2be0fb)), refs [#629](https://github.com/sherrerapiqueras/tempo/issues/629)
+* **#630:** animate navPill with elastic moving indicator ([#658](https://github.com/sherrerapiqueras/tempo/issues/658)) ([72368fe](https://github.com/sherrerapiqueras/tempo/commit/72368fedef15a8dfd001ab727c6f843aecdf8e7c)), refs [#630](https://github.com/sherrerapiqueras/tempo/issues/630)
+
+
+### Bug Fixes
+
+* **#631:** place cursor at end when renaming a section ([#652](https://github.com/sherrerapiqueras/tempo/issues/652)) ([845d999](https://github.com/sherrerapiqueras/tempo/commit/845d99961dec7e213450f191af182284deb80438)), refs [#631](https://github.com/sherrerapiqueras/tempo/issues/631)
+
 ## [1.23.0](https://github.com/sherrerapiqueras/tempo/compare/v1.22.0...v1.23.0) (2026-12-23)
 
 
