@@ -60,8 +60,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.R
@@ -302,10 +304,12 @@ internal fun SectionNameField(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var name by remember(initialName) { mutableStateOf(initialName) }
+    var name by remember(initialName) {
+        mutableStateOf(TextFieldValue(text = initialName, selection = TextRange(initialName.length)))
+    }
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
-    val confirm = { if (name.isNotBlank()) onConfirm(name) else onDismiss() }
+    val confirm = { if (name.text.isNotBlank()) onConfirm(name.text) else onDismiss() }
 
     Row(
         modifier = modifier.fillMaxWidth().heightIn(min = SectionHeaderMinHeight),
@@ -361,15 +365,15 @@ internal fun SectionNameField(
 /** The borderless name input, styled as the header name it becomes. */
 @Composable
 private fun SectionNameInput(
-    name: String,
-    onNameChange: (String) -> Unit,
+    name: TextFieldValue,
+    onNameChange: (TextFieldValue) -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val label = stringResource(R.string.section_name_label)
     BasicTextField(
         value = name,
-        onValueChange = { if (it.length <= ValidationUtils.MAX_CATEGORY_NAME_LENGTH) onNameChange(it) },
+        onValueChange = { if (it.text.length <= ValidationUtils.MAX_CATEGORY_NAME_LENGTH) onNameChange(it) },
         singleLine = true,
         textStyle = MaterialTheme.typography.sectionHeader.copy(color = MaterialTheme.colorScheme.primary),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -379,7 +383,7 @@ private fun SectionNameInput(
         modifier = modifier.semantics { contentDescription = label },
         decorationBox = { innerTextField ->
             Box(contentAlignment = Alignment.CenterStart) {
-                if (name.isEmpty()) {
+                if (name.text.isEmpty()) {
                     Text(
                         text = label,
                         style = MaterialTheme.typography.sectionHeader,
