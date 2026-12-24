@@ -1,6 +1,7 @@
 package com.mandrecode.tempo.features.tasks.presentation
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextRange
 import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.core.ui.theme.TempoTheme
 import com.mandrecode.tempo.features.tasks.domain.model.Category
@@ -137,6 +139,21 @@ class TasksSectionedContentTest {
         composeTestRule.onNodeWithContentDescription("Save section name").performClick()
 
         assertThat(events).contains(TasksContract.UiEvent.RenameSection(cat.id, "Cats"))
+    }
+
+    @Test
+    fun renamePlacesCursorAtEnd() {
+        setContent()
+
+        composeTestRule.onNodeWithContentDescription("Cat section options").performClick()
+        composeTestRule.onNodeWithText("Rename").performClick()
+
+        val selection =
+            composeTestRule
+                .onNodeWithContentDescription("Section name")
+                .fetchSemanticsNode()
+                .config[SemanticsProperties.TextSelectionRange]
+        assertThat(selection).isEqualTo(TextRange(cat.name.length))
     }
 
     @Test
