@@ -1,32 +1,31 @@
 <!--
 Title format (Conventional Commits):
-  <type>(#<id>): <description>   e.g. fix(#679): preserve overdue periodic tasks
+  <type>(#<id>): <description>   e.g. fix(#631): place cursor at end when renaming a section
   <type>: <description>          when there is no issue
 Types: feat, fix, docs, style, refactor, perf, test, chore
 -->
 
 ## Summary
 
-<!-- What does this PR do and why? -->
+<!-- What changed and why? Keep it concise (1-3 bullets). -->
 
-## Related issue
-
-Closes #<!-- id -->
-
-## Changes
-
-<!-- Bullet the notable changes. -->
 -
 
-## Checklist
+Closes #<!-- id (remove if no linked issue) -->
 
-- [ ] Branch and PR title follow the conventions in [`AGENTS.md`](../AGENTS.md)
-- [ ] `./gradlew ktlintFormat` run; `./gradlew :app:detekt` clean (or baseline unchanged)
-- [ ] `./gradlew testDebugUnitTest` passes; coverage thresholds met
-- [ ] Room entities/migrations changed → `app/schemas/` regenerated and committed
-- [ ] `strings.xml` changed → translations added for every `values-<locale>/`
-- [ ] Substantive change → an OpenSpec change exists and validates (`openspec validate`)
+## Verification
+
+<!-- How was this tested? Mention automated checks and any manual/device testing. -->
+
+-
 
 ## Screenshots / recordings
 
-<!-- For UI changes, before/after. -->
+<!-- For UI changes, add before/after screenshots or a recording. Remove if not applicable. -->
+
+## Checklist
+
+- [ ] PR title follows Conventional Commits (`AGENTS.md`)
+- [ ] Local formatting, static analysis, and tests pass for the affected stack (`:app` / `:backend`)
+- [ ] Room schemas (`app/schemas/`), translations (`values-<locale>/`), or screenshot baselines updated if applicable
+- [ ] OpenSpec change updated/archived in this PR if applicable
