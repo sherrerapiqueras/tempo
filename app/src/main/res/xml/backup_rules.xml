@@ -1,21 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?><!--
-   Legacy Auto Backup rules, used on API 23-30 (data_extraction_rules.xml covers API 31+).
+   Legacy Auto Backup rules, used on API 24-30 (data_extraction_rules.xml covers API 31+).
    See https://developer.android.com/guide/topics/data/autobackup for details.
 
-   Same exclusions as data_extraction_rules.xml and for the same reason: the Android Keystore
-   key that decrypts the passphrase blob never leaves the original device, so restoring the
-   encrypted database or the blob without it would leave a database that can never be opened
-   (see docs/DB_ENCRYPTION.md, "Unrecoverable key failure").
+   Unlike data_extraction_rules.xml on API 31+, legacy full-backup-content XML has no
+   disableIfNoEncryptionCapabilities="true" attribute, and Android Auto Backup on API 24-27 is
+   not end-to-end encrypted. Android <exclude> matches exact paths (not wildcards), so excluding
+   "." under domain="database" guarantees tempo_database and all sidecar, temp, and legacy backup
+   files stay excluded on API 24-30 (see docs/DB_ENCRYPTION.md).
+   Users on API 24-30 can transfer data with manual encrypted .tempo export/import.
 -->
 <full-backup-content>
-    <exclude domain="database" path="tempo_database"/>
-    <exclude domain="database" path="tempo_database-wal"/>
-    <exclude domain="database" path="tempo_database-shm"/>
+    <exclude domain="database" path="."/>
     <exclude domain="sharedpref" path="tempo_secure_prefs.xml"/>
-    <!-- Drive backup (#305/#306): the passphrase blob is useless without its Keystore key, and
-         "backup on" without that passphrase would only fail on the new device. -->
+    <!-- Legacy retired Drive backup residue (#305/#306, retired in #637): keep excluded so stale
+         files from earlier installs never transfer. -->
     <exclude domain="sharedpref" path="tempo_backup_secret_prefs.xml"/>
     <exclude domain="sharedpref" path="drive_backup_prefs.xml"/>
+    <!-- Cloud account (#290): Keystore-wrapped tokens are hardware-bound and must never transfer. -->
+    <exclude domain="sharedpref" path="tempo_cloud_secret_prefs.xml"/>
+    <!-- Debug feature flag overrides should stay local to the device where they were set. -->
+    <exclude domain="sharedpref" path="feature_flag_overrides.xml"/>
     <!-- Task attachments are only reachable through rows in the excluded database. -->
     <exclude domain="file" path="attachments/"/>
 </full-backup-content>

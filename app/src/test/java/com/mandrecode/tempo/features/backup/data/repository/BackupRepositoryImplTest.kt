@@ -14,6 +14,7 @@ import com.mandrecode.tempo.core.domain.model.DayOfWeek
 import com.mandrecode.tempo.core.domain.model.Periodicity
 import com.mandrecode.tempo.core.domain.model.Priority
 import com.mandrecode.tempo.features.backup.data.mapper.toDto
+import com.mandrecode.tempo.features.backup.domain.model.BackupInspection
 import com.mandrecode.tempo.features.backup.domain.model.ImportMode
 import com.mandrecode.tempo.features.backup.domain.model.ImportOutcome
 import com.mandrecode.tempo.features.focus.domain.model.SavedSession
@@ -108,9 +109,10 @@ class BackupRepositoryImplTest : BackupRepositoryTestBase() {
     fun `merging an export of the same data inserts nothing`() =
         runTest {
             stubLocalData()
-            val json = repository.exportEncrypted(testPassphrase)
+            val json = repository.exportJson()
 
-            val outcome = repository.importFromJson(json, ImportMode.MERGE, testPassphrase) as ImportOutcome.Success
+            assertThat(repository.inspectBackup(json)).isEqualTo(BackupInspection.ValidPlaintext)
+            val outcome = repository.importFromJson(json, ImportMode.MERGE) as ImportOutcome.Success
 
             assertThat(outcome.summary.totalImported).isEqualTo(0)
             assertThat(outcome.summary.totalConflicts).isEqualTo(0)
@@ -126,7 +128,7 @@ class BackupRepositoryImplTest : BackupRepositoryTestBase() {
     fun `export then replace-import restores identical rows`() =
         runTest {
             stubLocalData()
-            val json = repository.exportEncrypted(testPassphrase)
+            val json = repository.exportJson()
 
             val insertedCategories = mutableListOf<CategoryEntity>()
             val insertedTasks = mutableListOf<TaskEntity>()
@@ -139,7 +141,7 @@ class BackupRepositoryImplTest : BackupRepositoryTestBase() {
             coEvery { habitChainDao.insertHabitChain(capture(insertedChains)) } returns 0
             coEvery { memberDao.insertMembers(capture(insertedMembers)) } returns Unit
 
-            val outcome = repository.importFromJson(json, ImportMode.REPLACE, testPassphrase)
+            val outcome = repository.importFromJson(json, ImportMode.REPLACE)
 
             assertThat(outcome).isInstanceOf(ImportOutcome.Success::class.java)
             coVerify { memberDao.deleteAllMembers() }
@@ -155,7 +157,7 @@ class BackupRepositoryImplTest : BackupRepositoryTestBase() {
         }
 
     @Test
-    fun `frozen v1 fixture still imports correctly once wrapped in an encrypted envelope`() =
+    fun `frozen v1 fixture still imports both as plain json and legacy encrypted envelope`() =
         runTest {
             val plaintextJson = readFixture("/backup/v1-backup.json")
             val envelope = BackupEncryptionService().encrypt(plaintextJson, testPassphrase)
@@ -163,8 +165,8 @@ class BackupRepositoryImplTest : BackupRepositoryTestBase() {
             val insertedTasks = mutableListOf<TaskEntity>()
             coEvery { taskDao.insertTask(capture(insertedTasks)) } returns 0
 
-            assertThat(repository.isEncryptedBackup(envelopeJson)).isTrue()
-            assertThat(repository.isEncryptedBackup(plaintextJson)).isFalse()
+            assertThat(repository.inspectBackup(envelopeJson)).isEqualTo(BackupInspection.Encrypted)
+            assertThat(repository.inspectBackup(plaintextJson)).isEqualTo(BackupInspection.ValidPlaintext)
 
             val outcome =
                 repository.importFromJson(envelopeJson, ImportMode.REPLACE, testPassphrase) as ImportOutcome.Success
@@ -186,9 +188,9 @@ class BackupRepositoryImplTest : BackupRepositoryTestBase() {
         }
 
     @Test
-    fun `wrong passphrase on an encrypted import is reported distinctly`() =
+    fun `wrong passphrase on a legacy encrypted import is reported distinctly`() =
         runTest {
-            val json = repository.exportEncrypted(testPassphrase)
+            val json = encryptedJsonOf("""{"schemaVersion":2,"categories":[]}""")
 
             val outcome = repository.importFromJson(json, ImportMode.MERGE, "wrong passphrase".toCharArray())
 
@@ -223,7 +225,7 @@ class BackupRepositoryImplTest : BackupRepositoryTestBase() {
                  "salt":"c2FsdA==","iv":"aXY=","ciphertext":"Y2lwaGVy"}
                 """.trimIndent()
 
-            assertThat(repository.isEncryptedBackup(json)).isFalse()
+            assertThat(repository.inspectBackup(json)).isEqualTo(BackupInspection.CorruptFile)
             val outcome = repository.importFromJson(json, ImportMode.MERGE, testPassphrase)
             assertThat(outcome).isEqualTo(ImportOutcome.CorruptFile)
         }
@@ -347,9 +349,9 @@ class BackupRepositoryImplTest : BackupRepositoryTestBase() {
     fun `export carries the current settings and replace-import applies them`() =
         runTest {
             stubLocalData()
-            val json = repository.exportEncrypted(testPassphrase)
+            val json = repository.exportJson()
 
-            repository.importFromJson(json, ImportMode.REPLACE, testPassphrase)
+            repository.importFromJson(json, ImportMode.REPLACE)
 
             io.mockk.verify { settingsDataSource.apply(backupSettings()) }
         }
@@ -358,9 +360,9 @@ class BackupRepositoryImplTest : BackupRepositoryTestBase() {
     fun `merge never applies the file settings`() =
         runTest {
             stubLocalData()
-            val json = repository.exportEncrypted(testPassphrase)
+            val json = repository.exportJson()
 
-            repository.importFromJson(json, ImportMode.MERGE, testPassphrase)
+            repository.importFromJson(json, ImportMode.MERGE)
 
             io.mockk.verify(exactly = 0) { settingsDataSource.apply(any()) }
         }
@@ -369,10 +371,10 @@ class BackupRepositoryImplTest : BackupRepositoryTestBase() {
     fun `replace still reports success when applying settings throws`() =
         runTest {
             stubLocalData()
-            val json = repository.exportEncrypted(testPassphrase)
+            val json = repository.exportJson()
             every { settingsDataSource.apply(any()) } throws IllegalStateException("prefs unavailable")
 
-            val outcome = repository.importFromJson(json, ImportMode.REPLACE, testPassphrase)
+            val outcome = repository.importFromJson(json, ImportMode.REPLACE)
 
             assertThat(outcome).isInstanceOf(ImportOutcome.Success::class.java)
         }
@@ -459,11 +461,11 @@ class BackupRepositoryImplTest : BackupRepositoryTestBase() {
         runTest {
             stubLocalData()
             coEvery { savedSessionDao.getAllSync() } returns listOf(study, reading)
-            val json = repository.exportEncrypted(testPassphrase)
+            val json = repository.exportJson()
             val inserted = mutableListOf<SavedSessionEntity>()
             coEvery { savedSessionDao.insert(capture(inserted)) } returns 0
 
-            val outcome = repository.importFromJson(json, ImportMode.REPLACE, testPassphrase)
+            val outcome = repository.importFromJson(json, ImportMode.REPLACE)
 
             assertThat(outcome).isInstanceOf(ImportOutcome.Success::class.java)
             coVerify { savedSessionDao.deleteAll() }
@@ -476,9 +478,9 @@ class BackupRepositoryImplTest : BackupRepositoryTestBase() {
         runTest {
             stubLocalData()
             coEvery { savedSessionDao.getAllSync() } returns listOf(study, reading)
-            val json = repository.exportEncrypted(testPassphrase)
+            val json = repository.exportJson()
 
-            repository.importFromJson(json, ImportMode.MERGE, testPassphrase)
+            repository.importFromJson(json, ImportMode.MERGE)
 
             coVerify(exactly = 0) { savedSessionDao.insert(any()) }
         }
@@ -489,15 +491,56 @@ class BackupRepositoryImplTest : BackupRepositoryTestBase() {
             stubLocalData()
             coEvery { savedSessionDao.getAllSync() } returns
                 listOf(study, study.copy(id = 9, title = "study"), reading)
-            val json = repository.exportEncrypted(testPassphrase)
+            val json = repository.exportJson()
             coEvery { savedSessionDao.getAllSync() } returns listOf(reading)
             val inserted = mutableListOf<SavedSessionEntity>()
             coEvery { savedSessionDao.insert(capture(inserted)) } returns 0
 
-            repository.importFromJson(json, ImportMode.MERGE, testPassphrase)
+            repository.importFromJson(json, ImportMode.MERGE)
 
             // "study" is the same topic as "Study", so the second copy is not added again.
             assertThat(inserted).containsExactly(study.copy(id = 0))
             coVerify { savedSessionDao.trimTo(SavedSession.RECENT_LIMIT) }
+        }
+
+    @Test
+    fun `strict inspection rejects cloud exports, unrelated json, arrays, and bad schemaVersion types`() =
+        runTest {
+            val invalidPayloads =
+                listOf(
+                    """{"exportVersion":1,"account":{"id":"abc"},"devices":[]}""",
+                    """{"exportVersion":1,"schemaVersion":2,"categories":[]}""",
+                    """{}""",
+                    """[]""",
+                    """"just a string"""",
+                    """{"schemaVersion":2,"foo":"bar"}""",
+                    """{"schemaVersion":"2","categories":[]}""",
+                    """{"schemaVersion":2.0,"categories":[]}""",
+                    """{"schemaVersion":true,"categories":[]}""",
+                    """{"schemaVersion":0,"categories":[]}""",
+                    """
+                    {"schemaVersion":2,"categories":[{"id":1,"name":"Work"}],
+                     "tasks":[{"id":1,"title":"T","categoryId":1,"priority":"BANANAS"}]}
+                    """.trimIndent(),
+                )
+
+            invalidPayloads.forEach { payload ->
+                assertThat(repository.inspectBackup(payload)).isEqualTo(BackupInspection.CorruptFile)
+                assertThat(repository.importFromJson(payload, ImportMode.REPLACE)).isEqualTo(ImportOutcome.CorruptFile)
+            }
+            coVerify(exactly = 0) { taskDao.deleteAllTasks() }
+            coVerify(exactly = 0) { categoryDao.deleteAllCategories() }
+        }
+
+    @Test
+    fun `strict inspection reports unsupported version and validation failures before import`() =
+        runTest {
+            assertThat(repository.inspectBackup("""{"schemaVersion":99}"""))
+                .isEqualTo(BackupInspection.UnsupportedVersion(fileVersion = 99, maxSupported = BACKUP_SCHEMA_VERSION))
+
+            val orphanJson =
+                """{"schemaVersion":2,"categories":[],"tasks":[{"id":1,"title":"Orphan","categoryId":42}]}"""
+            assertThat(repository.inspectBackup(orphanJson))
+                .isInstanceOf(BackupInspection.ValidationFailed::class.java)
         }
 }

@@ -5,8 +5,12 @@ import androidx.compose.ui.ComposeUiFlags
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
+import androidx.work.WorkManager
 import com.mandrecode.tempo.core.data.local.TempoDatabase
 import com.mandrecode.tempo.core.data.local.security.DatabaseWarmupSignal
+import com.mandrecode.tempo.core.domain.model.FeatureFlag
+import com.mandrecode.tempo.core.domain.model.FeatureFlags
+import com.mandrecode.tempo.features.cloud.domain.repository.CloudAccountRepository
 import com.mandrecode.tempo.features.tasks.domain.usecase.PruneOrphanedTaskAttachmentsUseCase
 import com.mandrecode.tempo.features.widget.presentation.TodayWidgetUpdater
 import dagger.Lazy
@@ -38,19 +42,22 @@ class TempoApp :
     @Inject
     lateinit var todayWidgetUpdater: Lazy<TodayWidgetUpdater>
 
+    @Inject
+    lateinit var featureFlags: Lazy<FeatureFlags>
+
+    @Inject
+    lateinit var cloudAccountRepository: Lazy<CloudAccountRepository>
+
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         val processStartedAtEpochMillis = System.currentTimeMillis()
         ComposeUiFlags.isMediaQueryIntegrationEnabled = true
-        // SQLCipher's native core must be loaded explicitly before any database access —
-        // unlike the deprecated android-database-sqlcipher library, this one does not do it
-        // automatically as part of opening a database.
-        System.loadLibrary("sqlcipher")
         super.onCreate()
-        // Warm up the encrypted database off the main thread as early as possible.
-        // DatabaseModule.provideTempoDatabase() blocks its caller on Keystore I/O and a
-        // potential one-time migration; Hilt's Lazy/Provider memoize on first resolution
+        // Warm up the database off the main thread as early as possible.
+        // DatabaseModule.provideTempoDatabase() blocks its caller on opening Room and a
+        // potential one-time SQLCipher-to-SQLite migration (which loads SQLCipher lazily only
+        // for legacy encrypted installs); Hilt's Lazy/Provider memoize on first resolution
         // (DoubleCheck), so triggering that resolution here means the first ViewModel that
         // needs the database moments later — on the main thread — finds it already built (or
         // waits only for whatever's left) instead of paying the full cost itself.
@@ -86,6 +93,37 @@ class TempoApp :
             }
             // Also after the warm-up: it reads the day from the database the moment it starts.
             todayWidgetUpdater.get().start(applicationScope)
+            // Local-only Block Store restore check (#291): gated behind CLOUD_ACCOUNT, zero server requests.
+            checkCloudSecretRestoreIfEnabled()
+            // Cancel orphaned unique jobs left by retired scheduled Drive backup (#637) on older debug builds.
+            cancelRetiredDriveBackupWork()
+        }
+    }
+
+    private fun cancelRetiredDriveBackupWork() {
+        try {
+            val workManager = WorkManager.getInstance(this)
+            workManager.cancelUniqueWork(RETIRED_DRIVE_PERIODIC_WORK)
+            workManager.cancelUniqueWork(RETIRED_DRIVE_ONE_TIME_WORK)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (
+            @Suppress("TooGenericExceptionCaught") _: Exception,
+        ) {
+            // Best-effort cleanup of retired background work; never crash app startup.
+        }
+    }
+
+    private suspend fun checkCloudSecretRestoreIfEnabled() {
+        if (!featureFlags.get().isEnabled(FeatureFlag.CLOUD_ACCOUNT)) return
+        try {
+            cloudAccountRepository.get().checkSecretRestore()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (
+            @Suppress("TooGenericExceptionCaught") _: Exception,
+        ) {
+            // Best-effort local probe; never crash app startup.
         }
     }
 
@@ -95,4 +133,9 @@ class TempoApp :
                 .Builder()
                 .setWorkerFactory(workerFactory)
                 .build()
+
+    companion object {
+        private const val RETIRED_DRIVE_PERIODIC_WORK = "DriveBackupPeriodicWorker"
+        private const val RETIRED_DRIVE_ONE_TIME_WORK = "DriveBackupNowWorker"
+    }
 }

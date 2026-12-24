@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Static picker preview of the Today widget for Android 12-14 launchers (Android 15+ get one
      generated from the real layout by TodayWidgetUpdater). Mirrors TodayWidgetContent's full size:
-     header strip, connected cards, add button. Colours: values-v31/widget_preview_colors.xml. -->
+     header strip, connected cards, add button. Colours: values-v31/widget_preview_colors.xml.
+     RemoteViews requires android:tint (app:tint is unsupported), which androidx.appcompat flags
+     transitively via credentials-play-services-auth. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
@@ -10,7 +12,7 @@
     android:backgroundTint="@color/widget_preview_background"
     android:orientation="vertical"
     android:padding="10dp"
-    tools:ignore="HardcodedText,UseCompoundDrawables">
+    tools:ignore="HardcodedText,UseAppTint,UseCompoundDrawables">
 
     <LinearLayout
         android:layout_width="match_parent"

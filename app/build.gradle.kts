@@ -42,16 +42,15 @@ kover {
                     "com.mandrecode.tempo.features.settings.presentation.FocusSection*",
                     "com.mandrecode.tempo.features.settings.presentation.VacationModeSection*",
                     "com.mandrecode.tempo.features.settings.presentation.BackupSection*",
-                    "com.mandrecode.tempo.features.settings.presentation.DriveBackupScreen*",
-                    "com.mandrecode.tempo.features.settings.presentation.DriveBackupDialogs*",
-                    "com.mandrecode.tempo.features.backup.presentation.DriveRestoreDialogs*",
                     "com.mandrecode.tempo.features.settings.presentation.ImportModeDialog*",
                     "com.mandrecode.tempo.features.*.presentation.*ExternalActions*",
                     "com.mandrecode.tempo.features.focus.presentation.FocusEditors*",
-                    // The onboarding page bodies, split out of OnboardingContent when it outgrew
-                    // the function limit. Same Compose UI, same instrumented tests, same reason as
-                    // the *Content* line above — only the file name changed.
+                    // Split out of OnboardingContent / SettingsScreen / CloudAccountContent when
+                    // they outgrew the detekt function limit. Same Compose UI / Android clipboard
+                    // helpers as the *Content* and *Screen* lines above — only the file name changed.
                     "com.mandrecode.tempo.features.onboarding.presentation.OnboardingEducationPages*",
+                    "com.mandrecode.tempo.features.settings.presentation.SettingsPageScaffold*",
+                    "com.mandrecode.tempo.features.cloud.presentation.CloudAccountFormatters*",
                     "com.mandrecode.tempo.*.presentation.*Content*",
                     "com.mandrecode.tempo.*.presentation.*Screen*",
                     "com.mandrecode.tempo.*.presentation.*Contract*",
@@ -105,17 +104,12 @@ kover {
                     // Notification builder: NotificationManager/PendingIntent only, was previously
                     // inlined in the (excluded) TaskReminderReceiver.
                     "com.mandrecode.tempo.infrastructure.notifications.TaskReminderNotifier*",
-                    // Google Drive backup (#306): Keystore, SharedPreferences, HttpURLConnection, Play
-                    // services AuthorizationClient, WorkManager and NotificationManager glue. The rules
-                    // (what runs, retention, failure causes, retry) live in the backup use cases and
-                    // DriveRestCloudStore, which are unit-tested against fakes.
-                    "com.mandrecode.tempo.infrastructure.backup.drive.KeystoreBackupPassphraseStore*",
-                    "com.mandrecode.tempo.infrastructure.backup.drive.SharedPrefsDriveBackupPreferences*",
-                    "com.mandrecode.tempo.infrastructure.backup.drive.UrlConnectionTransport*",
-                    "com.mandrecode.tempo.infrastructure.backup.drive.GoogleDriveAuthorization*",
-                    "com.mandrecode.tempo.infrastructure.backup.drive.DriveBackupNotifier*",
-                    "com.mandrecode.tempo.infrastructure.backup.drive.DriveBackupSchedulerImpl*",
-                    "com.mandrecode.tempo.infrastructure.backup.drive.DriveBackupWorker*",
+                    // Cloud account (#290, #291, #292): AndroidKeyStore KeyGenParameterSpec, Play Services
+                    // Block Store, and Credential Manager IPC glue only; store rotation, E2EE gating,
+                    // serialization, linking/merge, and fail-closed rules are unit-tested.
+                    "com.mandrecode.tempo.infrastructure.cloud.AndroidCloudKeyProvider*",
+                    "com.mandrecode.tempo.infrastructure.cloud.PlayServicesBlockStoreGateway*",
+                    "com.mandrecode.tempo.infrastructure.cloud.CredentialManagerGoogleSignInGateway*",
                     "com.mandrecode.tempo.core.ui.util.AnimationUtils*",
                     "com.mandrecode.tempo.core.ui.util.FrozenState*",
                     "com.mandrecode.tempo.util.AppVersionProviderImpl",
@@ -182,7 +176,7 @@ val appVersionCode: Int = calculatedVersionCode.toInt()
 
 // Feature flags: every FeatureFlag (core/domain/model/FeatureFlag.kt) with its value in debug and
 // release builds. Override one for a single build with -Ptempo.flag.<NAME>=true|false, e.g.
-// `./gradlew assembleRelease -Ptempo.flag.DRIVE_BACKUP=true`. When a flag is on in release for
+// `./gradlew assembleRelease -Ptempo.flag.CLOUD_ACCOUNT=true`. When a flag is on in release for
 // good, delete it here, in FeatureFlag and its "off" code (AGENTS.md, "Feature flags").
 data class FeatureFlagValues(
     val debug: Boolean,
@@ -191,9 +185,43 @@ data class FeatureFlagValues(
 
 val featureFlags =
     mapOf(
-        // Hidden in release until the OAuth consent screen is in production (#565).
-        "DRIVE_BACKUP" to FeatureFlagValues(debug = true, release = false),
+        // Hidden in release until milestone #274 cloud collaboration ships.
+        "CLOUD_ACCOUNT" to FeatureFlagValues(debug = true, release = false),
     )
+
+fun apiBaseUrlValue(defaultValue: String): String {
+    val raw = providers.gradleProperty("tempo.apiBaseUrl").orNull?.trim() ?: defaultValue
+    val escaped = raw.replace("\\", "\\\\").replace("\"", "\\\"")
+    return "\"$escaped\""
+}
+
+fun googleWebClientIdValue(): String {
+    val raw =
+        providers
+            .gradleProperty("tempo.googleWebClientId")
+            .orNull
+            ?.trim()
+            .orEmpty()
+    val escaped = raw.replace("\\", "\\\\").replace("\"", "\\\"")
+    return "\"$escaped\""
+}
+
+val releaseApiBaseUrl = providers.gradleProperty("tempo.apiBaseUrl").map { it.trim() }.orElse("")
+val validateReleaseApiBaseUrl =
+    tasks.register("validateReleaseApiBaseUrl") {
+        val apiBaseUrl = releaseApiBaseUrl
+        doLast {
+            val value = apiBaseUrl.get()
+            if (value.isNotEmpty() && !value.startsWith("https://", ignoreCase = true)) {
+                throw GradleException(
+                    "Release tempo.apiBaseUrl must start with https://, but found '$value'",
+                )
+            }
+        }
+    }
+tasks.matching { it.name == "preReleaseBuild" || it.name == "generateReleaseBuildConfig" }.configureEach {
+    dependsOn(validateReleaseApiBaseUrl)
+}
 
 fun featureFlagValue(
     name: String,
@@ -247,6 +275,7 @@ configure<com.android.build.api.dsl.ApplicationExtension> {
             "\"https://github.com/sherrerapiqueras/tempo/blob/main/docs/PRIVACY_POLICY.md\"",
         )
         buildConfigField("String", "COMMIT_SHA", "\"$appCommitSha\"")
+        buildConfigField("String", "TEMPO_GOOGLE_WEB_CLIENT_ID", googleWebClientIdValue())
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -272,11 +301,13 @@ configure<com.android.build.api.dsl.ApplicationExtension> {
             featureFlags.forEach { (name, values) ->
                 buildConfigField("boolean", "FLAG_$name", featureFlagValue(name, values.debug))
             }
+            buildConfigField("String", "TEMPO_API_BASE_URL", apiBaseUrlValue("http://10.0.2.2:8080"))
         }
         release {
             featureFlags.forEach { (name, values) ->
                 buildConfigField("boolean", "FLAG_$name", featureFlagValue(name, values.release))
             }
+            buildConfigField("String", "TEMPO_API_BASE_URL", apiBaseUrlValue(""))
             isMinifyEnabled = true
             isShrinkResources = true
             ndk {
@@ -369,9 +400,16 @@ dependencies {
     implementation(libs.kotlinx.collections.immutable)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.play.services)
-    implementation(libs.play.services.auth)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.googleid)
+    implementation(libs.play.services.auth.blockstore)
     implementation(libs.kotlinx.datetime)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.ktor.client.core)
+    implementation(libs.ktor.client.okhttp)
+    implementation(libs.ktor.client.content.negotiation)
+    implementation(libs.ktor.serialization.kotlinx.json)
     ksp(libs.android.hilt.compiler)
     // Hilt 2.61 pulls kotlin-metadata-jvm 2.3.x, which only reads metadata up to 2.4.0.
     // Keep it aligned with the Kotlin version until Hilt ships a 2.5-compatible metadata library.
@@ -384,6 +422,7 @@ dependencies {
     testImplementation(libs.turbine)
     testImplementation(libs.kotlinx.collections.immutable)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.ktor.client.mock)
 
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.mockk.android)

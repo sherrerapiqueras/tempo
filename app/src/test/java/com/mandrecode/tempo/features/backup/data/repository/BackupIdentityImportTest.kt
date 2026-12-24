@@ -58,11 +58,11 @@ class BackupIdentityImportTest : BackupRepositoryTestBase() {
                     )
                 }
             coEvery { categoryDao.getAllCategoriesSync() } returns identified
-            val json = repository.exportEncrypted(testPassphrase)
+            val json = repository.exportJson()
             val inserted = mutableListOf<CategoryEntity>()
             coEvery { categoryDao.insertCategory(capture(inserted)) } returns 0
 
-            repository.importFromJson(json, ImportMode.REPLACE, testPassphrase)
+            repository.importFromJson(json, ImportMode.REPLACE)
 
             assertThat(inserted).containsExactlyElementsIn(identified)
         }
@@ -80,13 +80,13 @@ class BackupIdentityImportTest : BackupRepositoryTestBase() {
             coEvery { taskDao.getAllTasksSync() } returns
                 listOf(TaskEntity(id = 3, title = "T", description = "", categoryId = 7))
             coEvery { sectionDao.getAllSectionsSync() } returns emptyList()
-            val json = repository.exportEncrypted(testPassphrase)
+            val json = repository.exportJson()
             val categories = mutableListOf<CategoryEntity>()
             val tasks = mutableListOf<TaskEntity>()
             coEvery { categoryDao.insertCategory(capture(categories)) } returns 0
             coEvery { taskDao.insertTask(capture(tasks)) } returns 0
 
-            repository.importFromJson(json, ImportMode.REPLACE, testPassphrase)
+            repository.importFromJson(json, ImportMode.REPLACE)
 
             val inbox = categories.single { it.isDefault }
             assertThat(inbox.uid).isEqualTo(DEFAULT_INBOX_UID)
@@ -99,11 +99,11 @@ class BackupIdentityImportTest : BackupRepositoryTestBase() {
             stubLocalData()
             val chain = localChains().single().copy(uid = CHAIN_UID, createdAt = 1_000L, updatedAt = 2_000L)
             coEvery { habitChainDao.getAllHabitChainsSync() } returns listOf(chain)
-            val json = repository.exportEncrypted(testPassphrase)
+            val json = repository.exportJson()
             val inserted = mutableListOf<HabitChainEntity>()
             coEvery { habitChainDao.insertHabitChain(capture(inserted)) } returns 0
 
-            repository.importFromJson(json, ImportMode.REPLACE, testPassphrase)
+            repository.importFromJson(json, ImportMode.REPLACE)
 
             assertThat(inserted.single().uid).isEqualTo(CHAIN_UID)
             assertThat(inserted.single().updatedAt).isEqualTo(2_000L)

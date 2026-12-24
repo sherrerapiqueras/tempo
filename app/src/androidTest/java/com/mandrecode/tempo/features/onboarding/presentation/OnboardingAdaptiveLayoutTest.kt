@@ -6,10 +6,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
-import com.google.common.truth.Truth.assertThat
+import androidx.test.platform.app.InstrumentationRegistry
+import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.ui.theme.TempoTheme
 import org.junit.Rule
 import org.junit.Test
@@ -33,27 +34,22 @@ class OnboardingAdaptiveLayoutTest {
     }
 
     @Test
-    fun givenShortWindow_whenWelcomeRendered_thenRestoreOfferCanBeReached() {
-        var restoreClicked = false
+    fun givenShortWindow_whenWelcomeRendered_thenLogoAndTaglineAreReachable() {
+        val tagline =
+            InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.onboarding_welcome_tagline)
         composeTestRule.setContent {
             TempoTheme {
                 // About what a phone in landscape leaves for the page between the progress bar and footer.
                 Box(modifier = Modifier.height(230.dp)) {
                     OnboardingWelcomePage(
                         layout = OnboardingLayout(isExpanded = false, isShort = true),
-                        onRestoreClick = { restoreClicked = true },
                     )
                 }
             }
         }
 
-        composeTestRule
-            .onNodeWithTag(OnboardingTestTags.RESTORE)
-            .performScrollTo()
-            .assertIsDisplayed()
-            .performClick()
-
-        assertThat(restoreClicked).isTrue()
+        composeTestRule.onNodeWithTag(OnboardingTestTags.WELCOME_LOGO).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(tagline).performScrollTo().assertIsDisplayed()
     }
 
     private fun setContent(layout: OnboardingLayout) {

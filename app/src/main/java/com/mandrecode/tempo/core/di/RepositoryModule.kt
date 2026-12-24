@@ -5,6 +5,8 @@ import com.mandrecode.tempo.core.domain.repository.DailyFocusActivityRepository
 import com.mandrecode.tempo.core.domain.usecase.DailyActivityRecorder
 import com.mandrecode.tempo.features.backup.data.repository.BackupRepositoryImpl
 import com.mandrecode.tempo.features.backup.domain.repository.BackupRepository
+import com.mandrecode.tempo.features.cloud.data.repository.CloudAccountRepositoryImpl
+import com.mandrecode.tempo.features.cloud.domain.repository.CloudAccountRepository
 import com.mandrecode.tempo.features.focus.data.FocusSessionRepositoryImpl
 import com.mandrecode.tempo.features.focus.data.SavedSessionRepositoryImpl
 import com.mandrecode.tempo.features.focus.domain.repository.FocusSessionRepository
@@ -62,6 +64,9 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindBackupRepository(impl: BackupRepositoryImpl): BackupRepository
+
+    @Binds
+    abstract fun bindCloudAccountRepository(impl: CloudAccountRepositoryImpl): CloudAccountRepository
 
     @Binds
     abstract fun bindDailyFocusActivityRepository(impl: DailyFocusActivityRepositoryImpl): DailyFocusActivityRepository
