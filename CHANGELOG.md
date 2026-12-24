@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.23.0](https://github.com/sherrerapiqueras/tempo/compare/v1.22.0...v1.23.0) (2026-12-23)
+
+
+### Features
+
+* Export local backups as plain JSON without requiring a passphrase, with strict pre-import validation and continued support for legacy encrypted Tempo backup files ([#647](https://github.com/sherrerapiqueras/tempo/issues/647)) ([53e5c2b](https://github.com/sherrerapiqueras/tempo/commit/53e5c2b7e83be74a9cdfe367bcdc82f365519444))
+* Enable automatic end-to-end encrypted Android Auto Backup for local data when switching devices ([#643](https://github.com/sherrerapiqueras/tempo/issues/643)) ([b880940](https://github.com/sherrerapiqueras/tempo/commit/b880940ad4c5d04b8f5f2a08e2e7175e557a53af))
+
 ## [1.22.0](https://github.com/sherrerapiqueras/tempo/compare/v1.21.0...v1.22.0) (2026-12-20)
 
 

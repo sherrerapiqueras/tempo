@@ -320,7 +320,10 @@ internal fun ColorDot(
 }
 
 @Composable
-internal fun SettingsIcon(icon: Int) {
+internal fun SettingsIcon(
+    icon: Int,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
     Box(
         modifier = Modifier.size(40.dp),
         contentAlignment = Alignment.Center,
@@ -328,7 +331,7 @@ internal fun SettingsIcon(icon: Int) {
         Icon(
             painter = painterResource(id = icon),
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = tint,
             modifier = Modifier.size(24.dp),
         )
     }

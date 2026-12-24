@@ -35,14 +35,10 @@ import com.mandrecode.tempo.core.data.local.dao.TaskAttachmentDao
 import com.mandrecode.tempo.core.data.local.dao.TaskDao
 import com.mandrecode.tempo.core.data.local.dao.TaskSectionDao
 import com.mandrecode.tempo.core.data.local.dao.TombstoneDao
-import com.mandrecode.tempo.core.data.local.security.DatabaseEncryptionMigrator
-import com.mandrecode.tempo.core.data.local.security.DbKdfIterMarker
-import com.mandrecode.tempo.core.data.local.security.DbPassphraseProvider
-import com.mandrecode.tempo.core.data.local.security.SqlCipherKdfIter
+import com.mandrecode.tempo.core.data.local.security.DatabaseDecryptionMigrator
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.TimeZone
-import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import kotlin.time.Clock
 
 @Database(
@@ -416,33 +412,23 @@ abstract class TempoDatabase : RoomDatabase() {
 
         suspend fun getDatabase(
             context: Context,
-            passphraseProvider: DbPassphraseProvider,
-            migrator: DatabaseEncryptionMigrator,
+            decryptionMigrator: DatabaseDecryptionMigrator,
         ): TempoDatabase =
             INSTANCE ?: instanceMutex.withLock {
                 INSTANCE ?: run {
                     val appContext = context.applicationContext
-                    val passphrase = passphraseProvider.getOrCreatePassphrase()
-                    // Guarantees that by the time Room opens this file below, it is already
-                    // keyed at SqlCipherKdfIter.CURRENT — either because it didn't exist yet
-                    // (fresh install, created below at CURRENT via the SupportOpenHelperFactory
-                    // hook) or because it's been re-keyed from SqlCipherKdfIter.LEGACY. Room can
-                    // therefore always open with CURRENT, unconditionally, below.
-                    migrator.migrateIfNeeded(DATABASE_NAME, passphrase)
+                    // Runs the one-time reverse migration from SQLCipher to standard Android
+                    // SQLite before Room opens the file. On fresh or already-migrated installs
+                    // this is a fast file/header check that neither loads SQLCipher nor touches
+                    // Android Keystore.
+                    decryptionMigrator.migrateIfNeeded(DATABASE_NAME)
                     val instance =
                         configure(
-                            Room
-                                .databaseBuilder(
-                                    appContext,
-                                    TempoDatabase::class.java,
-                                    DATABASE_NAME,
-                                ).openHelperFactory(
-                                    SupportOpenHelperFactory(
-                                        passphrase,
-                                        SqlCipherKdfIter.hookFor(SqlCipherKdfIter.CURRENT),
-                                        false,
-                                    ),
-                                ),
+                            Room.databaseBuilder(
+                                appContext,
+                                TempoDatabase::class.java,
+                                DATABASE_NAME,
+                            ),
                             appContext,
                             allowDestructiveDowngrade = BuildConfig.DEBUG,
                         ).build()
@@ -523,8 +509,7 @@ abstract class TempoDatabase : RoomDatabase() {
             }
 
         /**
-         * Keeps a default category in the database, and records a new file's [SqlCipherKdfIter]
-         * marker.
+         * Keeps a default category in the database.
          *
          * [onOpen][RoomDatabase.Callback.onOpen] runs after every way a database can come up: a
          * fresh file (after `onCreate`), a migration, and a destructive reset, which does *not* call
@@ -533,21 +518,10 @@ abstract class TempoDatabase : RoomDatabase() {
          * category: with one present it writes nothing, so a user's rename is never overwritten, and
          * a user who made another category the default and deleted the Inbox does not get it back as
          * a second default. The localized name is only used when a row is actually created.
-         *
-         * `onCreate` only fires when Room itself creates the underlying file (i.e. a genuine
-         * fresh install with no prior database) — the migrator's export/re-key paths always
-         * hand Room an already-populated file, which Room treats as existing (`onOpen`, not
-         * `onCreate`). So this is also the one place a freshly-created database's
-         * [SqlCipherKdfIter] marker needs to be recorded: [DatabaseEncryptionMigrator] only ever
-         * sees this file on its *next* launch, once it already exists.
          */
         @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
         internal fun inboxCallback(context: Context) =
             object : RoomDatabase.Callback() {
-                override fun onCreate(db: SupportSQLiteDatabase) {
-                    DbKdfIterMarker.write(context, SqlCipherKdfIter.CURRENT)
-                }
-
                 override fun onOpen(db: SupportSQLiteDatabase) {
                     db.execSQL(
                         """

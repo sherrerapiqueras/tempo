@@ -36,6 +36,29 @@ class NotFoundException(
         detail = detail,
     )
 
+class UnauthorizedException(
+    detail: String = "Authentication is required.",
+) : ApiException(
+        errorCode = ErrorCode.UNAUTHORIZED,
+        detail = detail,
+    )
+
+class AccountMergeRequiredException(
+    detail: String = "This identity is already linked to another account with cloud data. Confirm merge to continue.",
+) : ApiException(
+        errorCode = ErrorCode.ACCOUNT_MERGE_REQUIRED,
+        detail = detail,
+    )
+
+class RateLimitedException(
+    val retryAfterSeconds: Long,
+    detail: String = "Too many requests. Please try again later.",
+) : ApiException(
+        errorCode = ErrorCode.RATE_LIMITED,
+        detail = detail,
+        retryable = true,
+    )
+
 class ServiceUnavailableException(
     detail: String = "The service is temporarily unavailable.",
     cause: Throwable? = null,

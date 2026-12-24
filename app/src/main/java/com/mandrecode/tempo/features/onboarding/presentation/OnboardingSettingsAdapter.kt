@@ -24,7 +24,6 @@ internal fun SettingsContract.UiEvent.toOnboardingEvent(): OnboardingContract.Ui
         is SettingsContract.UiEvent.VacationModeToggled,
         is SettingsContract.UiEvent.VacationEndDateChanged,
         is SettingsContract.UiEvent.ExportClicked,
-        is SettingsContract.UiEvent.ExportPassphraseConfirmed,
         is SettingsContract.UiEvent.ExportDestinationPicked,
         is SettingsContract.UiEvent.ExportCancelled,
         is SettingsContract.UiEvent.ImportClicked,
@@ -32,6 +31,11 @@ internal fun SettingsContract.UiEvent.toOnboardingEvent(): OnboardingContract.Ui
         is SettingsContract.UiEvent.ImportPassphraseEntered,
         is SettingsContract.UiEvent.ImportModeChosen,
         is SettingsContract.UiEvent.BackupDialogDismissed,
-        is SettingsContract.UiEvent.DriveBackup,
+        SettingsContract.UiEvent.VersionTapped,
+        is SettingsContract.UiEvent.FeatureFlagToggled,
+        is SettingsContract.UiEvent.FeatureFlagReset,
+        SettingsContract.UiEvent.ResetAllFeatureFlagsClicked,
+        SettingsContract.UiEvent.HideFeatureFlagsMenuClicked,
+        SettingsContract.UiEvent.RestartAppClicked,
         -> null
     }

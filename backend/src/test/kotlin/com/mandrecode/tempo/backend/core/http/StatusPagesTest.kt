@@ -24,6 +24,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import org.junit.jupiter.api.Test
 import org.slf4j.LoggerFactory
+import java.sql.SQLException
 
 class StatusPagesTest {
     private val dependencies = AppDependencies.default()
@@ -42,6 +43,7 @@ class StatusPagesTest {
             "FORBIDDEN",
             "NOT_FOUND",
             "CONFLICT",
+            "ACCOUNT_MERGE_REQUIRED",
             "SYNC_CURSOR_EXPIRED",
             "INBOX_NOT_SHAREABLE",
             "RATE_LIMITED",
@@ -55,6 +57,10 @@ class StatusPagesTest {
         assertThat(ErrorCode.FORBIDDEN.httpStatus).isEqualTo(HttpStatusCode.Forbidden)
         assertThat(ErrorCode.NOT_FOUND.httpStatus).isEqualTo(HttpStatusCode.NotFound)
         assertThat(ErrorCode.CONFLICT.httpStatus).isEqualTo(HttpStatusCode.Conflict)
+        assertThat(ErrorCode.ACCOUNT_MERGE_REQUIRED.httpStatus).isEqualTo(HttpStatusCode.Conflict)
+        assertThat(ErrorCode.ACCOUNT_MERGE_REQUIRED.retryable).isFalse()
+        assertThat(ErrorCode.ACCOUNT_MERGE_REQUIRED.typeUri)
+            .isEqualTo("https://tempo.mandrecode.com/errors/account-merge-required")
         assertThat(ErrorCode.SYNC_CURSOR_EXPIRED.httpStatus).isEqualTo(HttpStatusCode.Gone)
         assertThat(ErrorCode.INBOX_NOT_SHAREABLE.httpStatus).isEqualTo(HttpStatusCode.UnprocessableEntity)
         assertThat(ErrorCode.RATE_LIMITED.httpStatus).isEqualTo(HttpStatusCode.TooManyRequests)
@@ -350,6 +356,54 @@ class StatusPagesTest {
                     .isEqualTo("SENSITIVE_DB_SECRET_LEAK_42")
                 assertThat(loggedEvent.formattedMessage).contains("corr-500")
                 assertThat(loggedEvent.mdcPropertyMap[CorrelationId.MDC_KEY]).isEqualTo("corr-500")
+            } finally {
+                statusLogger.detachAppender(appender)
+                appender.stop()
+            }
+        }
+
+    @Test
+    fun `unhandled SQLException returns 500 ProblemDetails and logs sanitized SQLState without detail text`() =
+        testApplication {
+            val statusLogger = LoggerFactory.getLogger("com.mandrecode.tempo.backend.core.http.StatusPages") as Logger
+            val appender = ListAppender<ILoggingEvent>().apply { start() }
+            statusLogger.addAppender(appender)
+            try {
+                application {
+                    module(dependencies)
+                    routing {
+                        get("/test/sql-boom") {
+                            throw IllegalStateException(
+                                "wrapper failure",
+                                SQLException(
+                                    "ERROR: duplicate key value violates unique constraint\n" +
+                                        "DETAIL: Key (provider_subject)=(SECRET_SUBJECT_XYZ) already exists.",
+                                    "23505",
+                                    7,
+                                ),
+                            )
+                        }
+                    }
+                }
+
+                val response =
+                    client.get("/test/sql-boom") {
+                        header(CorrelationId.HEADER_NAME, "corr-sql-500")
+                    }
+
+                assertThat(response.status).isEqualTo(HttpStatusCode.InternalServerError)
+                assertThat(response.bodyAsText()).doesNotContain("provider_subject")
+                assertThat(response.bodyAsText()).doesNotContain("SECRET_SUBJECT_XYZ")
+
+                assertThat(appender.list).hasSize(1)
+                val loggedEvent = appender.list.single()
+                assertThat(loggedEvent.throwableProxy).isNull()
+                assertThat(loggedEvent.formattedMessage).contains("corr-sql-500")
+                assertThat(loggedEvent.formattedMessage).contains("sqlState=23505")
+                assertThat(loggedEvent.formattedMessage).contains("errorCode=7")
+                assertThat(loggedEvent.formattedMessage).contains("IllegalStateException -> SQLException")
+                assertThat(loggedEvent.formattedMessage).doesNotContain("provider_subject")
+                assertThat(loggedEvent.formattedMessage).doesNotContain("SECRET_SUBJECT_XYZ")
             } finally {
                 statusLogger.detachAppender(appender)
                 appender.stop()

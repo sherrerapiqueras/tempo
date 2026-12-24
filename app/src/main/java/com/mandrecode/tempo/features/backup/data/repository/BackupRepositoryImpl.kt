@@ -7,7 +7,6 @@ import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.data.entity.DEFAULT_INBOX_CATEGORY_ENTITY
 import com.mandrecode.tempo.core.data.entity.HabitChainEntity
 import com.mandrecode.tempo.core.data.entity.HabitChainMemberEntity
-import com.mandrecode.tempo.core.data.local.EntityIdentitySchema
 import com.mandrecode.tempo.core.data.local.TempoDatabase
 import com.mandrecode.tempo.core.data.local.dao.SavedSessionDao
 import com.mandrecode.tempo.core.domain.model.DEFAULT_INBOX_UID
@@ -16,12 +15,8 @@ import com.mandrecode.tempo.core.domain.repository.DailyFocusActivityRepository
 import com.mandrecode.tempo.features.backup.data.BackupSettingsDataSource
 import com.mandrecode.tempo.features.backup.data.mapper.toDomain
 import com.mandrecode.tempo.features.backup.data.mapper.toDto
-import com.mandrecode.tempo.features.backup.data.mapper.toEnvelope
-import com.mandrecode.tempo.features.backup.data.model.BackupEncryptedEnvelopeDto
-import com.mandrecode.tempo.features.backup.data.model.BackupEnvelopeDto
-import com.mandrecode.tempo.features.backup.data.model.BackupFileDto
-import com.mandrecode.tempo.features.backup.data.model.ENCRYPTION_ENVELOPE_VERSION
 import com.mandrecode.tempo.features.backup.domain.model.BackupData
+import com.mandrecode.tempo.features.backup.domain.model.BackupInspection
 import com.mandrecode.tempo.features.backup.domain.model.BackupSettings
 import com.mandrecode.tempo.features.backup.domain.model.ChainMembership
 import com.mandrecode.tempo.features.backup.domain.model.ImportCounts
@@ -42,14 +37,10 @@ import com.mandrecode.tempo.features.tasks.data.mapper.toDomain
 import com.mandrecode.tempo.features.tasks.data.mapper.toEntity
 import com.mandrecode.tempo.features.tasks.domain.model.Category
 import com.mandrecode.tempo.infrastructure.security.BackupEncryptionService
-import com.mandrecode.tempo.infrastructure.security.DecryptResult
-import com.mandrecode.tempo.infrastructure.security.EncryptedEnvelope
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
-import kotlinx.serialization.SerializationException
-import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
@@ -75,32 +66,46 @@ class BackupRepositoryImpl
                 encodeDefaults = true
             }
 
-        override suspend fun exportEncrypted(passphrase: CharArray): String {
+        override suspend fun exportJson(): String {
             val data =
                 database
                     .withTransaction { readAll() }
                     .copy(settings = settingsDataSource.snapshot())
             val exportedAt = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
-            val plaintextJson =
-                jsonFormat.encodeToString(
-                    data.toDto(
-                        schemaVersion = BACKUP_SCHEMA_VERSION,
-                        appVersion = BuildConfig.VERSION_NAME,
-                        exportedAt = exportedAt,
-                    ),
-                )
-            val envelope = encryptionService.encrypt(plaintextJson, passphrase)
-            return jsonFormat.encodeToString(envelope.toDto())
+            return jsonFormat.encodeToString(
+                data.toDto(
+                    schemaVersion = BACKUP_SCHEMA_VERSION,
+                    appVersion = BuildConfig.VERSION_NAME,
+                    exportedAt = exportedAt,
+                ),
+            )
         }
 
-        // Also requires the base64 fields to decode, not just the JSON shape/version — a
-        // malformed envelope would otherwise prompt for a passphrase before failing as
-        // CorruptFile anyway, an unnecessary step for a file that can never succeed.
         // Only the seeded Inbox is not the user's own: the default flag can move to any category.
         override suspend fun hasUserData(): Boolean = database.categoryDao().hasUserData(DEFAULT_INBOX_UID)
 
-        override fun isEncryptedBackup(content: String): Boolean =
-            decodeEnvelopeOrNull(content, jsonFormat)?.let { toEncryptedEnvelopeOrNull(it) } != null
+        override fun inspectBackup(content: String): BackupInspection =
+            if (decodeValidEncryptedEnvelope(content, jsonFormat) != null) {
+                BackupInspection.Encrypted
+            } else {
+                when (val validation = validatePlaintextBackup(content, jsonFormat, validator)) {
+                    is PlaintextValidation.Valid -> {
+                        BackupInspection.ValidPlaintext
+                    }
+
+                    is PlaintextValidation.UnsupportedVersion -> {
+                        BackupInspection.UnsupportedVersion(validation.fileVersion, validation.maxSupported)
+                    }
+
+                    is PlaintextValidation.ValidationFailed -> {
+                        BackupInspection.ValidationFailed(validation.issues)
+                    }
+
+                    PlaintextValidation.CorruptFile -> {
+                        BackupInspection.CorruptFile
+                    }
+                }
+            }
 
         override suspend fun importFromJson(
             content: String,
@@ -112,45 +117,27 @@ class BackupRepositoryImpl
                     is PlaintextResolution.Failed -> return resolution.outcome
                     is PlaintextResolution.Ready -> resolution.json
                 }
-            val fileVersion = decodeSchemaVersion(plaintextJson, jsonFormat)
-            return when {
-                // Versions below 1 never existed; such a file is not a Tempo backup.
-                fileVersion == null || fileVersion < 1 -> {
-                    ImportOutcome.CorruptFile
+            return when (val validation = validatePlaintextBackup(plaintextJson, jsonFormat, validator)) {
+                is PlaintextValidation.Valid -> {
+                    when (mode) {
+                        ImportMode.REPLACE -> ImportOutcome.Success(replace(validation.sanitized))
+                        ImportMode.MERGE -> ImportOutcome.Success(merge(validation.sanitized))
+                    }
                 }
 
-                fileVersion > BACKUP_SCHEMA_VERSION -> {
+                is PlaintextValidation.UnsupportedVersion -> {
                     ImportOutcome.UnsupportedVersion(
-                        fileVersion = fileVersion,
-                        maxSupported = BACKUP_SCHEMA_VERSION,
+                        fileVersion = validation.fileVersion,
+                        maxSupported = validation.maxSupported,
                     )
                 }
 
-                else -> {
-                    validateAndApply(plaintextJson, mode, fileVersion)
-                }
-            }
-        }
-
-        private suspend fun validateAndApply(
-            json: String,
-            mode: ImportMode,
-            fileVersion: Int,
-        ): ImportOutcome {
-            val decoded = decodeData(json, jsonFormat) ?: return ImportOutcome.CorruptFile
-            // Only a version-1 file identifies its Inbox by the legacy id. Mapped before validation,
-            // so the result is sanitized like any other uid; a v2 record is never rewritten.
-            val data = if (fileVersion == 1) decoded.withLegacyInboxIdentity() else decoded
-            return when (val result = validator.validate(data)) {
-                is BackupPayloadValidator.Result.Invalid -> {
-                    ImportOutcome.ValidationFailed(result.issues)
+                is PlaintextValidation.ValidationFailed -> {
+                    ImportOutcome.ValidationFailed(validation.issues)
                 }
 
-                is BackupPayloadValidator.Result.Valid -> {
-                    when (mode) {
-                        ImportMode.REPLACE -> ImportOutcome.Success(replace(result.sanitized))
-                        ImportMode.MERGE -> ImportOutcome.Success(merge(result.sanitized))
-                    }
+                PlaintextValidation.CorruptFile -> {
+                    ImportOutcome.CorruptFile
                 }
             }
         }
@@ -408,117 +395,6 @@ private fun HabitChainEntity.toDomainChain(): HabitChain =
         uid = uid,
         createdAt = createdAt,
         updatedAt = updatedAt,
-    )
-
-/** Outcome of resolving a picked file's content down to plaintext backup JSON. */
-private sealed interface PlaintextResolution {
-    data class Ready(
-        val json: String,
-    ) : PlaintextResolution
-
-    data class Failed(
-        val outcome: ImportOutcome,
-    ) : PlaintextResolution
-}
-
-/**
- * Decrypts an encrypted backup envelope down to plaintext backup JSON. Every valid export is an
- * envelope — there is no unencrypted backup format to fall back to — so content that isn't one
- * is reported as corrupt rather than imported as-is.
- */
-private fun resolvePlaintext(
-    content: String,
-    passphrase: CharArray?,
-    jsonFormat: Json,
-    encryptionService: BackupEncryptionService,
-): PlaintextResolution {
-    val envelopeDto = decodeEnvelopeOrNull(content, jsonFormat)
-    val envelope = envelopeDto?.let { toEncryptedEnvelopeOrNull(it) }
-    return when {
-        // Not a decodable envelope at all, or one whose base64 payloads are malformed — a
-        // tampered/truncated .tempo file or unrelated JSON, not a wrong-passphrase case.
-        envelopeDto == null -> {
-            PlaintextResolution.Failed(ImportOutcome.CorruptFile)
-        }
-
-        envelope == null -> {
-            PlaintextResolution.Failed(ImportOutcome.CorruptFile)
-        }
-
-        passphrase == null -> {
-            PlaintextResolution.Failed(ImportOutcome.CorruptFile)
-        }
-
-        else -> {
-            when (val decrypted = encryptionService.decrypt(envelope, passphrase)) {
-                is DecryptResult.Success -> PlaintextResolution.Ready(decrypted.plaintext)
-                DecryptResult.WrongPassphrase -> PlaintextResolution.Failed(ImportOutcome.WrongPassphrase)
-                DecryptResult.Corrupt -> PlaintextResolution.Failed(ImportOutcome.CorruptFile)
-            }
-        }
-    }
-}
-
-/**
- * Only decodes envelopes at [ENCRYPTION_ENVELOPE_VERSION]; a future, newer envelope version
- * this build doesn't understand must be treated as "not a decryptable envelope" rather than
- * risk decrypting a payload laid out differently than this code assumes.
- */
-private fun decodeEnvelopeOrNull(
-    content: String,
-    jsonFormat: Json,
-): BackupEncryptedEnvelopeDto? {
-    val dto =
-        try {
-            jsonFormat.decodeFromString<BackupEncryptedEnvelopeDto>(content)
-        } catch (_: SerializationException) {
-            return null
-        }
-    return dto.takeIf { it.encryptionVersion == ENCRYPTION_ENVELOPE_VERSION }
-}
-
-/** [BackupEncryptedEnvelopeDto.toEnvelope] base64-decodes its fields and can throw on bad input. */
-private fun toEncryptedEnvelopeOrNull(dto: BackupEncryptedEnvelopeDto): EncryptedEnvelope? =
-    try {
-        dto.toEnvelope()
-    } catch (_: IllegalArgumentException) {
-        null
-    }
-
-private fun decodeSchemaVersion(
-    json: String,
-    jsonFormat: Json,
-): Int? =
-    try {
-        jsonFormat.decodeFromString<BackupEnvelopeDto>(json).schemaVersion
-    } catch (_: SerializationException) {
-        null
-    }
-
-private fun decodeData(
-    json: String,
-    jsonFormat: Json,
-): BackupData? =
-    try {
-        jsonFormat.decodeFromString<BackupFileDto>(json).toDomain()
-    } catch (_: SerializationException) {
-        null
-    } catch (_: IllegalArgumentException) {
-        null
-    }
-
-/**
- * Version-1 files carry no uids and identify the seeded Inbox by the id it had before #326, so the
- * imported Inbox keeps the well-known uid (#30) and stays the same record. Applies to version-1
- * files only; see validateAndApply.
- */
-private fun BackupData.withLegacyInboxIdentity(): BackupData =
-    copy(
-        categories =
-            categories.map {
-                val isLegacyInbox = it.id == EntityIdentitySchema.LEGACY_INBOX_ID && it.uid == UNSET_UID
-                if (isLegacyInbox) it.copy(uid = DEFAULT_INBOX_UID) else it
-            },
     )
 
 private fun SavedSession.isSameRecordAs(other: SavedSession) = uid != UNSET_UID && uid == other.uid

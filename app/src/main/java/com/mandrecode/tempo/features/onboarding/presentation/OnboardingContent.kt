@@ -140,11 +140,7 @@ private fun OnboardingPage(
         ) {
             when (page) {
                 OnboardingContract.Page.WELCOME -> {
-                    OnboardingWelcomePage(
-                        layout = layout,
-                        showRestoreOffer = uiState.isDriveRestoreAvailable,
-                        onRestoreClick = { onEvent(OnboardingContract.UiEvent.RestoreFromDriveClicked) },
-                    )
+                    OnboardingWelcomePage(layout = layout)
                 }
 
                 OnboardingContract.Page.FOCUS -> {
@@ -168,19 +164,15 @@ private fun OnboardingPage(
 }
 
 /**
- * The opener: the app's name and, for someone coming from another phone, a way to bring their data
- * back (#307) before anything else. The offer is the onboarding's own button in its tonal style:
- * clearly an action, but quieter than "Get started", at the foot of the page so the welcome leads.
+ * The opener: the app's name and tagline.
  */
 @Composable
 internal fun OnboardingWelcomePage(
     layout: OnboardingLayout,
-    onRestoreClick: () -> Unit,
     modifier: Modifier = Modifier,
-    showRestoreOffer: Boolean = true,
 ) {
     // A short window (a phone in landscape) can't fit the page, so it scrolls there, with fixed gaps
-    // in place of the weights that centre it on a tall one: the restore offer must never be cut off.
+    // in place of the weights that centre it on a tall one.
     val gap: @Composable ColumnScope.() -> Unit = {
         Spacer(modifier = if (layout.isShort) Modifier.height(layout.sectionSpacing) else Modifier.weight(1f))
     }
@@ -224,38 +216,7 @@ internal fun OnboardingWelcomePage(
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 8.dp),
         )
-        // The gap stays without the offer, so the title sits centred rather than pushed down.
         gap()
-        if (showRestoreOffer) WelcomeRestoreOffer(layout = layout, onRestoreClick = onRestoreClick)
-    }
-}
-
-/** "Coming from another phone?" and its button, kept apart from "Get started" by a gap below. */
-@Composable
-private fun WelcomeRestoreOffer(
-    layout: OnboardingLayout,
-    onRestoreClick: () -> Unit,
-) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = stringResource(R.string.onboarding_restore_title),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        AnimatedOnboardingButton(
-            label = stringResource(R.string.drive_restore_title),
-            onClick = onRestoreClick,
-            style = OnboardingButtonStyle.Tonal,
-            modifier =
-                Modifier
-                    .padding(top = 12.dp)
-                    .widthIn(max = layout.footerMaxWidth)
-                    .fillMaxWidth()
-                    .testTag(OnboardingTestTags.RESTORE),
-        )
-        // Room between the offer and "Get started", so the two never read as one pair of choices.
-        Spacer(modifier = Modifier.height(if (layout.isShort) 16.dp else 48.dp))
     }
 }
 
@@ -360,7 +321,6 @@ internal object OnboardingTestTags {
     const val PROGRESS_SEGMENT = "onboarding_progress_segment"
     const val PAGE = "onboarding_page"
     const val WELCOME_LOGO = "onboarding_welcome_logo"
-    const val RESTORE = "onboarding_restore_from_drive"
     const val SINGLE_PANE = "onboarding_single_pane"
     const val TWO_PANE = "onboarding_two_pane"
 }

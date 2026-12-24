@@ -50,17 +50,17 @@ describes this install and never syncs. Neither kind syncs in 2.0.
 | `onboarding_preferences` → `completed` | Device | Never | A new install should still introduce itself. |
 | `focus_session_prefs` → running timer, session counts for today, default lengths | Device | Never | A running timer belongs to the device it runs on. Today's counts feed `daily_focus_activity`. |
 | `active_live_activity_prefs` → `active_chain_ids` | Device | Never | Which ongoing notifications this device is showing. |
-| Backup settings and reminders (`BackupSettingsDataSource`) | Device | Never | Each device backs itself up. Drive backup (#12) is per install. |
-| `drive_backup_prefs` → Drive backup on/off, frequency, Wi-Fi only, last success/failure (#306) | Device | Never | Each device decides whether and how it backs itself up. Excluded from Auto Backup and transfer as well. |
-| `tempo_backup_secret_prefs` → `backup_passphrase_blob` (#305) | Device | **Never, under any circumstances** | The Keystore-wrapped Drive backup passphrase. The user types it again on a new phone. |
-| `tempo_secure_prefs` → `db_passphrase_blob` | Device | **Never, under any circumstances** | The Keystore-wrapped database key. Moving it would defeat database encryption. #291 governs cloud secrets separately. |
-| `tempo_db_kdf_prefs` → `db_kdf_iter` | Device | Never | Describes how this file is keyed. |
+| Backup settings and reminders (`BackupSettingsDataSource`) | Device | Never | Each device manages its own manual backup reminders. |
+| `drive_backup_prefs` / `tempo_backup_secret_prefs` *(legacy, retired in #637)* | Device | **Never** | Retired scheduled Google Drive backup residue; remains excluded from Auto Backup and device transfer so stale files never transfer. |
+| `tempo_cloud_secret_prefs` → cloud account credentials & tokens (#290) | Device | **Never, under any circumstances** | The Keystore-wrapped anonymous cloud account ID, device ID, access token, and refresh token. Excluded from Auto Backup and device-to-device transfer (`backup_rules.xml`, `data_extraction_rules.xml`). |
+| `tempo_secure_prefs` → `db_passphrase_blob` *(legacy, migrating in #638)* | Device | **Never, under any circumstances** | Legacy Keystore-wrapped SQLCipher database key; cleared best-effort after one-time migration to standard SQLite and remains excluded from Auto Backup and device transfer. #291 governs cloud secrets separately. |
+| `tempo_db_kdf_prefs` → `db_kdf_iter` *(legacy, migrating in #638)* | Device | Never | Legacy SQLCipher `kdf_iter` marker; cleared best-effort after one-time migration to standard SQLite. |
 
 ## Other device state
 
 | State | Bucket | Reason |
 |:---|:---|:---|
-| Android Keystore keys (`tempo_db_passphrase_key`) | Never | Hardware-bound, and can't leave by design (`docs/DB_ENCRYPTION.md`). |
+| Android Keystore keys (`tempo_db_passphrase_key`, legacy #638) | Never | Hardware-bound, and can't leave by design; deleted best-effort after one-time SQLCipher reverse migration (`docs/DB_ENCRYPTION.md`). |
 | Notification, exact-alarm and other runtime permission state | Never | Owned by the OS, per install. |
 | Scheduled alarms and WorkManager jobs | Never | Derived from data on each device. Every device schedules its own from what it holds. |
 | Home-screen widget placement and configuration | Never | Owned by the launcher, per device. |
