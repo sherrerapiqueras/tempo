@@ -32,16 +32,26 @@ import com.mandrecode.tempo.features.backup.domain.model.ConflictReason
 import com.mandrecode.tempo.features.backup.domain.model.ImportConflict
 import com.mandrecode.tempo.features.backup.domain.model.ValidationIssue
 import com.mandrecode.tempo.features.backup.domain.model.ValidationIssueKind
+import com.mandrecode.tempo.features.cloud.presentation.cloudAccountEntry
 
 @Composable
 internal fun BackupSection(
     uiState: SettingsContract.UiState,
     onEvent: (SettingsContract.UiEvent) -> Unit,
-    onOpenDriveBackup: () -> Unit = {},
+    onOpenCloudAccount: () -> Unit = {},
 ) {
-    SettingsSection(title = stringResource(R.string.settings_backup)) {
-        if (uiState.isDriveBackupAvailable) {
-            driveBackupEntry(drive = uiState.driveBackup, onEvent = onEvent, onOpen = onOpenDriveBackup)
+    val sectionTitleRes =
+        if (uiState.isCloudAccountAvailable) {
+            R.string.settings_accounts_and_sync
+        } else {
+            R.string.settings_backup
+        }
+    SettingsSection(title = stringResource(sectionTitleRes)) {
+        if (uiState.isCloudAccountAvailable) {
+            cloudAccountEntry(
+                isActive = uiState.isCloudAccountActive,
+                onOpenCloudAccount = onOpenCloudAccount,
+            )
         }
         item {
             SettingsItem(
@@ -71,10 +81,6 @@ private fun BackupDialogs(
     onEvent: (SettingsContract.UiEvent) -> Unit,
 ) {
     when (val dialog = uiState.backupDialog) {
-        is SettingsContract.BackupDialog.EnterExportPassphrase -> {
-            ExportPassphraseDialog(onEvent = onEvent)
-        }
-
         is SettingsContract.BackupDialog.ChooseImportMode -> {
             ImportModeDialog(onEvent = onEvent)
         }

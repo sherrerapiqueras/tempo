@@ -1,64 +1,42 @@
 package com.mandrecode.tempo.features.settings.presentation
 
-import android.app.PendingIntent
-import android.content.Context
-import android.content.Intent
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
+import androidx.activity.ExperimentalActivityApi
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.windowInsetsTopHeight
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.TopAppBarScrollBehavior
-import androidx.compose.material3.TwoRowsTopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
-import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mandrecode.tempo.R
-import com.mandrecode.tempo.core.ui.components.rememberNotificationPermissionRequest
 import com.mandrecode.tempo.core.ui.glass.ambientBackground
-import com.mandrecode.tempo.core.ui.navigation.adaptiveScreenContentLayout
-import com.mandrecode.tempo.core.ui.navigation.floatingRailContentClearance
-import com.mandrecode.tempo.core.ui.navigation.isFloatingNavigationRailLayout
-import com.mandrecode.tempo.core.ui.theme.settingsTopBarTitleCollapsed
-import com.mandrecode.tempo.core.ui.theme.settingsTopBarTitleExpanded
-import com.mandrecode.tempo.features.backup.presentation.DriveRestoreEvent
-import com.mandrecode.tempo.features.settings.presentation.SettingsContract.UiEffect
+import com.mandrecode.tempo.core.ui.theme.TempoMotionTokens
+import com.mandrecode.tempo.features.cloud.presentation.CloudAccountContract
+import com.mandrecode.tempo.features.cloud.presentation.CloudAccountScreen
+import com.mandrecode.tempo.features.cloud.presentation.CloudAccountViewModel
+import com.mandrecode.tempo.features.cloud.presentation.CloudDevicesContent
+import com.mandrecode.tempo.features.cloud.presentation.CloudDevicesRefreshButton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
@@ -67,8 +45,6 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     showBackButton: Boolean = true,
     showTitle: Boolean = true,
-    openDriveBackupPage: Boolean = false,
-    onDriveBackupPageOpen: () -> Unit = {},
     viewModel: SettingsViewModel = viewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -91,20 +67,20 @@ fun SettingsScreen(
             uri?.let { viewModel.onEvent(SettingsContract.UiEvent.ImportFilePicked(it)) }
         }
 
-    val driveConsent = rememberDriveConsentLaunchers(viewModel::onEvent)
-    val requestNotificationPermission = rememberNotificationPermissionRequest()
-
     LaunchedEffect(viewModel) {
+        var activeToast: Toast? = null
+        val showReplacingToast: (String) -> Unit = { message ->
+            activeToast?.cancel()
+            activeToast = Toast.makeText(context, message, Toast.LENGTH_SHORT).also { it.show() }
+        }
         viewModel.uiEffect.collect { effect ->
-            when (effect) {
-                is UiEffect.LaunchDriveConsent -> driveConsent.forBackup(effect.intent)
-                is UiEffect.LaunchDriveRestoreConsent -> driveConsent.forRestore(effect.intent)
-                UiEffect.RequestNotificationPermission -> requestNotificationPermission()
-                is UiEffect.OpenGoogleStorage -> openGoogleStorage(context)
-                is UiEffect.LaunchExportPicker -> exportLauncher.launch(effect.suggestedFileName)
-                is UiEffect.LaunchImportPicker -> importLauncher.launch(arrayOf("application/json"))
-                is UiEffect.ShowMessage -> showMessage(context, effect)
-            }
+            handleSettingsEffect(
+                effect = effect,
+                context = context,
+                launchExport = exportLauncher::launch,
+                launchImport = { importLauncher.launch(arrayOf("application/json", "application/octet-stream")) },
+                showReplacingToast = showReplacingToast,
+            )
         }
     }
 
@@ -116,18 +92,15 @@ fun SettingsScreen(
         modifier = modifier,
         showBackButton = showBackButton,
         showTitle = showTitle,
-        openDriveBackupPage = openDriveBackupPage,
-        onDriveBackupPageOpen = onDriveBackupPageOpen,
     )
 }
 
 /** The pages Settings shows inside its own overlay. */
-internal enum class SettingsPage { MAIN, DRIVE_BACKUP }
+internal enum class SettingsPage { MAIN, CLOUD_ACCOUNT, CLOUD_DEVICES, FEATURE_FLAGS }
 
 /**
  * Settings and its inner pages. An inner page slides in over the main one inside the Settings
- * overlay rather than as a route of its own: it shares the main page's ViewModel, so a flow
- * started from either (turning Drive backup on, say) shows its dialogs the same way.
+ * overlay rather than as a route of its own.
  */
 @Composable
 internal fun SettingsScaffold(
@@ -138,235 +111,305 @@ internal fun SettingsScaffold(
     modifier: Modifier = Modifier,
     showBackButton: Boolean = true,
     showTitle: Boolean = true,
-    openDriveBackupPage: Boolean = false,
-    onDriveBackupPageOpen: () -> Unit = {},
 ) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.MAIN) }
-    // A one-off request (a Drive backup failure notification): open the page holding the fix, then
-    // hand the request back so a later visit to Settings starts on the main page as usual.
-    val currentOnDriveBackupPageOpen by rememberUpdatedState(onDriveBackupPageOpen)
-    LaunchedEffect(openDriveBackupPage) {
-        if (openDriveBackupPage) {
-            if (uiState.isDriveBackupAvailable) page = SettingsPage.DRIVE_BACKUP
-            currentOnDriveBackupPageOpen()
-        }
-    }
-    // Keeps each page's saved state (its scroll position above all) while another page is shown,
-    // so coming back from an inner page lands where the user left the main one.
     val pageStates = rememberSaveableStateHolder()
-    BackHandler(enabled = page != SettingsPage.MAIN) { page = SettingsPage.MAIN }
-
-    AnimatedContent(
-        targetState = page,
-        transitionSpec = {
-            val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
-            (slideInHorizontally { width -> direction * width } + fadeIn()) togetherWith
-                (slideOutHorizontally { width -> -direction * width / UNDERLAY_SLIDE_DIVISOR } + fadeOut())
-        },
-        label = "settingsPage",
-        // Each page paints its own backdrop, and both fade during the switch. Without one under
-        // them, the tab behind the Settings overlay shows through mid-transition.
-        modifier = modifier.ambientBackground(),
-    ) { shown ->
-        pageStates.SaveableStateProvider(shown) {
-            when (shown) {
-                SettingsPage.MAIN -> {
-                    SettingsPageScaffold(
-                        title = stringResource(R.string.settings),
-                        showBackButton = showBackButton,
-                        showTitle = showTitle,
-                        onBackClick = onBackClick,
-                    ) { padding ->
-                        SettingsContent(
-                            uiState = uiState,
-                            onEvent = onEvent,
-                            onOnboardingClick = onOnboardingClick,
-                            onOpenDriveBackup = { page = SettingsPage.DRIVE_BACKUP },
-                            modifier = Modifier.padding(padding),
-                        )
-                    }
-                }
-
-                SettingsPage.DRIVE_BACKUP -> {
-                    SettingsPageScaffold(
-                        title = stringResource(R.string.drive_backup_title),
-                        // An inner page always needs a way back, whatever the main page shows.
-                        showBackButton = true,
-                        showTitle = true,
-                        onBackClick = { page = SettingsPage.MAIN },
-                    ) { padding ->
-                        DriveBackupScreenContent(
-                            uiState = uiState,
-                            onEvent = onEvent,
-                            modifier = Modifier.padding(padding),
-                        )
-                    }
-                }
-            }
+    val scope = rememberCoroutineScope()
+    val widthPx =
+        with(LocalDensity.current) {
+            LocalWindowInfo.current.containerSize.width
+                .toFloat()
         }
-    }
-    DriveBackupDialogHost(uiState = uiState, onEvent = onEvent)
-}
+    val targetInner = page.levelOnePage()
+    val targetSub = page.takeIf { it == SettingsPage.CLOUD_DEVICES }
+    val (activeInnerPage, innerOffsetX) = rememberOverlaySlidePage(targetInner, widthPx)
+    val (activeSubPage, subOffsetX) = rememberOverlaySlidePage(targetSub, widthPx)
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun SettingsPageScaffold(
-    title: String,
-    showBackButton: Boolean,
-    showTitle: Boolean,
-    onBackClick: () -> Unit,
-    content: @Composable (PaddingValues) -> Unit,
-) {
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    // The ambient backdrop is painted on the Scaffold itself (Settings slides in over a tab and
-    // must cover it), so the Scaffold and its top bar are transparent over it.
-    val settingsContainerColor = Color.Transparent
-    val isRailLayout = isFloatingNavigationRailLayout()
+    InnerPagePredictiveBackHandler(
+        enabled = targetInner != null && targetSub == null,
+        widthPx = widthPx,
+        innerOffsetX = innerOffsetX,
+        scope = scope,
+        onNavigateBack = { page = SettingsPage.MAIN },
+    )
+    InnerPagePredictiveBackHandler(
+        enabled = targetSub != null,
+        widthPx = widthPx,
+        innerOffsetX = subOffsetX,
+        scope = scope,
+        onNavigateBack = { page = SettingsPage.CLOUD_ACCOUNT },
+    )
 
-    Scaffold(
-        containerColor = settingsContainerColor,
-        contentWindowInsets = WindowInsets(0),
-        modifier =
-            Modifier
-                .adaptiveScreenContentLayout(railClearance = floatingRailContentClearance())
-                .ambientBackground()
-                .let {
-                    if (isRailLayout) it else it.nestedScroll(scrollBehavior.nestedScrollConnection)
-                },
-        topBar = {
-            SettingsTopBar(
-                title = title,
-                showTitle = showTitle,
-                showBackButton = showBackButton,
-                isRailLayout = isRailLayout,
-                onBackClick = onBackClick,
-                settingsContainerColor = settingsContainerColor,
-                scrollBehavior = scrollBehavior,
-            )
-        },
-        content = content,
+    SettingsPagesStack(
+        stackState = SettingsPagesStackState(activeInnerPage, activeSubPage, innerOffsetX, subOffsetX, widthPx),
+        pageStates = pageStates,
+        uiState = uiState,
+        onEvent = onEvent,
+        showBackButton = showBackButton,
+        showTitle = showTitle,
+        onBackClick = onBackClick,
+        onOnboardingClick = onOnboardingClick,
+        onPageChange = { page = it },
+        modifier = modifier,
     )
 }
 
-/**
- * Deliberately does not match the Tasks/Routines root-tab title treatment. Those tabs use the
- * bold [com.mandrecode.tempo.core.ui.theme.topBarTitle] typography token *and* separately apply
- * a primary title color via [com.mandrecode.tempo.core.ui.components.TempoTopBar]'s
- * `topAppBarColors`. Settings is a pushed detail screen using the M3 large-collapsing-title
- * pattern instead, so its title stays normal-weight and onSurface-colored per that pattern
- * rather than competing with the tab title's brand emphasis.
- */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun SettingsTopBar(
-    title: String,
-    showTitle: Boolean,
-    showBackButton: Boolean,
-    isRailLayout: Boolean,
-    onBackClick: () -> Unit,
-    settingsContainerColor: Color,
-    scrollBehavior: TopAppBarScrollBehavior,
-) {
-    if (!showTitle) {
-        Spacer(modifier = Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
-        return
+private fun SettingsPage.levelOnePage(): SettingsPage? =
+    when (this) {
+        SettingsPage.MAIN -> null
+        SettingsPage.CLOUD_ACCOUNT, SettingsPage.CLOUD_DEVICES -> SettingsPage.CLOUD_ACCOUNT
+        SettingsPage.FEATURE_FLAGS -> SettingsPage.FEATURE_FLAGS
     }
 
-    val navigationIcon: @Composable () -> Unit = {
-        if (showBackButton) {
-            IconButton(onClick = onBackClick) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(R.string.back),
-                )
-            }
-        }
-    }
-    val topAppBarColors =
-        TopAppBarDefaults.topAppBarColors(
-            containerColor = settingsContainerColor,
-            scrolledContainerColor = settingsContainerColor,
-        )
-
-    // Medium/expanded windows keep a fixed-size rail alongside this screen, so the large
-    // display-style title has no scroll gesture to expand from and would just waste space.
-    if (isRailLayout) {
-        TopAppBar(
-            title = {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.settingsTopBarTitleCollapsed,
-                )
-            },
-            navigationIcon = navigationIcon,
-            colors = topAppBarColors,
-        )
-    } else {
-        TwoRowsTopAppBar(
-            title = { expanded ->
-                Text(
-                    text = title,
-                    style =
-                        if (expanded) {
-                            MaterialTheme.typography.settingsTopBarTitleExpanded
-                        } else {
-                            MaterialTheme.typography.settingsTopBarTitleCollapsed
-                        },
-                )
-            },
-            navigationIcon = navigationIcon,
-            colors = topAppBarColors,
-            collapsedHeight = TopAppBarDefaults.LargeAppBarCollapsedHeight,
-            expandedHeight = TopAppBarDefaults.LargeAppBarExpandedHeight,
-            scrollBehavior = scrollBehavior,
-        )
-    }
-}
-
-/** Shows Google's Drive consent (#306, #307) and reports its result to the flow that asked. */
-private class DriveConsentLaunchers(
-    val forBackup: (PendingIntent) -> Unit,
-    val forRestore: (PendingIntent) -> Unit,
+private data class SettingsPagesStackState(
+    val activeInnerPage: SettingsPage?,
+    val activeSubPage: SettingsPage?,
+    val innerOffsetX: Animatable<Float, *>,
+    val subOffsetX: Animatable<Float, *>,
+    val widthPx: Float,
 )
 
+@Suppress("LongParameterList")
 @Composable
-private fun rememberDriveConsentLaunchers(onEvent: (SettingsContract.UiEvent) -> Unit): DriveConsentLaunchers {
-    val backup =
-        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-            onEvent(SettingsContract.UiEvent.DriveBackup.ConsentFinished(result.data))
+private fun SettingsPagesStack(
+    stackState: SettingsPagesStackState,
+    pageStates: SaveableStateHolder,
+    uiState: SettingsContract.UiState,
+    onEvent: (SettingsContract.UiEvent) -> Unit,
+    showBackButton: Boolean,
+    showTitle: Boolean,
+    onBackClick: () -> Unit,
+    onOnboardingClick: () -> Unit,
+    onPageChange: (SettingsPage) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val renderPage: @Composable (SettingsPage, Modifier) -> Unit = { page, pageModifier ->
+        pageStates.SaveableStateProvider(page) {
+            SettingsPageContent(
+                page = page,
+                uiState = uiState,
+                onEvent = onEvent,
+                showBackButton = showBackButton,
+                showTitle = showTitle,
+                onBackClick = onBackClick,
+                onOnboardingClick = onOnboardingClick,
+                onPageChange = onPageChange,
+                modifier = pageModifier,
+            )
         }
-    val restore =
-        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-            onEvent(SettingsContract.UiEvent.DriveBackup.Restore(DriveRestoreEvent.ConsentFinished(result.data)))
-        }
-    return DriveConsentLaunchers(
-        forBackup = { backup.launch(IntentSenderRequest.Builder(it).build()) },
-        forRestore = { restore.launch(IntentSenderRequest.Builder(it).build()) },
-    )
-}
+    }
 
-private fun openGoogleStorage(context: Context) {
-    runCatching {
-        context.startActivity(Intent(Intent.ACTION_VIEW, GOOGLE_STORAGE_URL.toUri()))
+    Box(modifier = modifier.fillMaxSize().ambientBackground()) {
+        renderPage(
+            SettingsPage.MAIN,
+            underlayModifier(stackState.activeInnerPage, stackState.innerOffsetX, stackState.widthPx),
+        )
+        stackState.activeInnerPage?.let { shownInner ->
+            SlidingOverlayLayer(offsetX = stackState.innerOffsetX) {
+                renderPage(
+                    shownInner,
+                    underlayModifier(stackState.activeSubPage, stackState.subOffsetX, stackState.widthPx),
+                )
+            }
+        }
+        stackState.activeSubPage?.let { shownSub ->
+            SlidingOverlayLayer(offsetX = stackState.subOffsetX) {
+                renderPage(shownSub, Modifier)
+            }
+        }
     }
 }
 
-private fun showMessage(
-    context: Context,
-    effect: SettingsContract.UiEffect.ShowMessage,
+@OptIn(ExperimentalActivityApi::class)
+@Composable
+private fun InnerPagePredictiveBackHandler(
+    enabled: Boolean,
+    widthPx: Float,
+    innerOffsetX: Animatable<Float, *>,
+    scope: kotlinx.coroutines.CoroutineScope,
+    onNavigateBack: () -> Unit,
 ) {
-    @Suppress("LocalContextGetResourceValueCall")
-    val message =
-        if (effect.formatArgs.isNotEmpty()) {
-            context.getString(effect.message, *effect.formatArgs.toTypedArray())
-        } else {
-            context.getString(effect.message)
+    PredictiveBackHandler(enabled = enabled) { progress ->
+        try {
+            progress.collect { backEvent ->
+                innerOffsetX.snapTo(backEvent.progress * widthPx)
+            }
+            onNavigateBack()
+        } catch (cancellation: CancellationException) {
+            scope.launch {
+                innerOffsetX.animateTo(0f, animationSpec = tween(TempoMotionTokens.DURATION_STANDARD_MILLIS))
+            }
+            throw cancellation
         }
-    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
 }
 
-/** Where a Google account's storage is managed and freed. */
-private const val GOOGLE_STORAGE_URL = "https://one.google.com/storage"
+@Suppress("LongParameterList")
+@Composable
+private fun SettingsPageContent(
+    page: SettingsPage,
+    uiState: SettingsContract.UiState,
+    onEvent: (SettingsContract.UiEvent) -> Unit,
+    showBackButton: Boolean,
+    showTitle: Boolean,
+    onBackClick: () -> Unit,
+    onOnboardingClick: () -> Unit,
+    onPageChange: (SettingsPage) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    when (page) {
+        SettingsPage.MAIN -> {
+            SettingsPageScaffold(
+                title = stringResource(R.string.settings),
+                showBackButton = showBackButton,
+                showTitle = showTitle,
+                onBackClick = onBackClick,
+                modifier = modifier,
+            ) { padding ->
+                SettingsContent(
+                    uiState = uiState,
+                    onEvent = onEvent,
+                    onOnboardingClick = onOnboardingClick,
+                    onOpenCloudAccount = {
+                        if (uiState.isCloudAccountAvailable) onPageChange(SettingsPage.CLOUD_ACCOUNT)
+                    },
+                    onOpenFeatureFlags = {
+                        if (uiState.isFeatureFlagsMenuVisible) onPageChange(SettingsPage.FEATURE_FLAGS)
+                    },
+                    modifier = Modifier.padding(padding),
+                )
+            }
+        }
 
-/** The page being covered moves a third as far as the one sliding in, like a pushed screen. */
-private const val UNDERLAY_SLIDE_DIVISOR = 3
+        SettingsPage.CLOUD_ACCOUNT -> {
+            CloudAccountSettingsPage(
+                uiState = uiState,
+                onPageChange = onPageChange,
+                modifier = modifier,
+            )
+        }
+
+        SettingsPage.CLOUD_DEVICES -> {
+            CloudDevicesSettingsPage(
+                uiState = uiState,
+                onPageChange = onPageChange,
+                modifier = modifier,
+            )
+        }
+
+        SettingsPage.FEATURE_FLAGS -> {
+            FeatureFlagsSettingsPage(
+                uiState = uiState,
+                onEvent = onEvent,
+                onPageChange = onPageChange,
+                modifier = modifier,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CloudAccountSettingsPage(
+    uiState: SettingsContract.UiState,
+    onPageChange: (SettingsPage) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (uiState.isCloudAccountAvailable) {
+        SettingsPageScaffold(
+            title = stringResource(R.string.cloud_account_title),
+            showBackButton = true,
+            showTitle = true,
+            onBackClick = { onPageChange(SettingsPage.MAIN) },
+            resetScrollKey = uiState.isCloudAccountActive,
+            modifier = modifier,
+        ) { padding ->
+            CloudAccountScreen(
+                onOpenDevices = { onPageChange(SettingsPage.CLOUD_DEVICES) },
+                modifier = Modifier.padding(padding),
+            )
+        }
+    } else {
+        val currentOnPageChange by rememberUpdatedState(onPageChange)
+        LaunchedEffect(Unit) { currentOnPageChange(SettingsPage.MAIN) }
+    }
+}
+
+@Composable
+private fun CloudDevicesSettingsPage(
+    uiState: SettingsContract.UiState,
+    onPageChange: (SettingsPage) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (uiState.isCloudAccountAvailable && uiState.isCloudAccountActive) {
+        CloudDevicesSettingsPageContent(
+            onBackClick = { onPageChange(SettingsPage.CLOUD_ACCOUNT) },
+            modifier = modifier,
+        )
+    } else {
+        val currentOnPageChange by rememberUpdatedState(onPageChange)
+        LaunchedEffect(uiState.isCloudAccountAvailable) {
+            currentOnPageChange(
+                if (uiState.isCloudAccountAvailable) SettingsPage.CLOUD_ACCOUNT else SettingsPage.MAIN,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CloudDevicesSettingsPageContent(
+    onBackClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    cloudViewModel: CloudAccountViewModel = viewModel(),
+) {
+    val cloudUiState by cloudViewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(cloudViewModel) {
+        cloudViewModel.onEvent(CloudAccountContract.UiEvent.RefreshDevicesClicked)
+    }
+    SettingsPageScaffold(
+        title = stringResource(R.string.cloud_account_devices_title),
+        showBackButton = true,
+        showTitle = true,
+        onBackClick = onBackClick,
+        actions = {
+            CloudDevicesRefreshButton(
+                isLoading = cloudUiState.isLoading,
+                enabled = !cloudUiState.isLoading && !cloudUiState.isBusy,
+                onClick = { cloudViewModel.onEvent(CloudAccountContract.UiEvent.RefreshDevicesClicked) },
+            )
+        },
+        modifier = modifier,
+    ) { padding ->
+        CloudDevicesContent(
+            uiState = cloudUiState,
+            onEvent = cloudViewModel::onEvent,
+            modifier = Modifier.padding(padding),
+        )
+    }
+}
+
+@Composable
+private fun FeatureFlagsSettingsPage(
+    uiState: SettingsContract.UiState,
+    onEvent: (SettingsContract.UiEvent) -> Unit,
+    onPageChange: (SettingsPage) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (uiState.isFeatureFlagsMenuVisible) {
+        SettingsPageScaffold(
+            title = stringResource(R.string.feature_flags_title),
+            showBackButton = true,
+            showTitle = true,
+            onBackClick = { onPageChange(SettingsPage.MAIN) },
+            modifier = modifier,
+        ) { padding ->
+            FeatureFlagsContent(
+                uiState = uiState,
+                onEvent = onEvent,
+                modifier = Modifier.padding(padding),
+            )
+        }
+    } else {
+        val currentOnPageChange by rememberUpdatedState(onPageChange)
+        LaunchedEffect(Unit) { currentOnPageChange(SettingsPage.MAIN) }
+    }
+}

@@ -7,8 +7,9 @@ import net.zetetic.database.sqlcipher.SQLiteDatabaseHook
  * The PBKDF2 iteration count ("kdf_iter") SQLCipher uses to stretch the database passphrase into
  * an encryption key. SQLCipher does not self-describe this value inside the file — whatever
  * count was used to key a database must be supplied identically on every later open, or the
- * derived key (and every read/write against it) is silently wrong. See
- * [DatabaseEncryptionMigrator] for how the on-disk database is brought to and kept at [CURRENT].
+ * derived key (and every read/write against it) is silently wrong. Retained transitionally so
+ * [DatabaseDecryptionMigrator] can decrypt both [CURRENT] and [LEGACY] v1.21 databases during
+ * the one-time reverse migration to standard Android SQLite (removal tracked in #642).
  *
  * The database passphrase (see [KeystoreDbPassphraseProvider]) is not a human password — it's 32
  * random bytes from a CSPRNG, already wrapped by a hardware-backed Android Keystore key. PBKDF2
@@ -24,10 +25,10 @@ import net.zetetic.database.sqlcipher.SQLiteDatabaseHook
  * cutting the per-launch cost by 16x.
  */
 internal object SqlCipherKdfIter {
-    /** SQLCipher 4's own default. Used, un-overridden, by every Tempo install before this change. */
+    /** SQLCipher 4's own default. Used by older Tempo installs prior to the 16k re-key. */
     const val LEGACY = 256_000
 
-    /** Value all new and re-keyed databases use going forward. */
+    /** Value used by later v1.21 SQLCipher databases prior to the reverse migration (#638). */
     const val CURRENT = 16_000
 
     fun hookFor(kdfIter: Int): SQLiteDatabaseHook =

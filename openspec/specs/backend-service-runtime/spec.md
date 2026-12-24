@@ -18,7 +18,7 @@ The repository SHALL include a `:backend` Gradle module targeting JDK 25 LTS tha
 - **THEN** `:backend` contains no dependency on `:app` or any Android artifact, and `:app` contains no dependency on `:backend`
 
 ### Requirement: HTTP server startup and JSON serialization
-The backend service SHALL validate typed environment configuration (`AppConfig.fromEnv`) before binding its HTTP server, install request correlation (`CallId`), structured call logging (`CallLogging`), JSON content negotiation (`ContentNegotiation`), and RFC 9457 error handling (`StatusPages`), and serve unauthenticated health endpoints at `GET /health/live` and `GET /health/ready`.
+The backend service SHALL validate `AppConfig` and `DatabaseConfig`, initialize PostgreSQL via `DatabaseBootstrap`, bind the HTTP server with `AppDependencies.withDatabase`, install core HTTP plugins (`CallId`, `CallLogging`, `ContentNegotiation`, `StatusPages`), and serve health and live account endpoints.
 
 #### Scenario: Liveness endpoint returns serialized JSON
 - **WHEN** an HTTP client sends `GET /health/live` to the running service
@@ -26,7 +26,22 @@ The backend service SHALL validate typed environment configuration (`AppConfig.f
 
 #### Scenario: Local process startup on configured port
 - **WHEN** the service is started via `./gradlew :backend:run` with `TEMPO_ENV=local` and default or overridden `PORT`
-- **THEN** `AppConfig.fromEnv` validates the environment, binds the HTTP server to the configured port, and answers `GET /health/live` and `GET /health/ready` until shut down
+- **THEN** `AppConfig.fromEnv` and `DatabaseConfig.fromEnv` validate the environment, `DatabaseBootstrap.initialize` initializes the PostgreSQL pool and local-only migrations/seed fixtures, `AppDependencies.withDatabase` wires live account services and `DatabaseHealthCheck`, the server binds to the configured port, and `GET /health/live`, `GET /health/ready`, and account endpoints (`POST /v1/accounts`) are served until shut down
+
+#### Scenario: Startup logs redact secrets
+- **WHEN** the live backend runtime initializes from environment variables containing database URLs, passwords, JWT secrets, or token peppers
+- **THEN** startup logs emit only `config.toSafeSummary()` and `databaseConfig.toString()`, with zero raw secret values or raw environment dumps
+
+### Requirement: Idempotent persistence shutdown lifecycle
+The live backend runtime SHALL close `DatabaseResources` idempotently across Ktor `ApplicationStopped`, JVM shutdown hook execution, dependency construction failures, and HTTP server startup failures.
+
+#### Scenario: Startup or dependency construction failure closes database pool
+- **WHEN** `AppDependencies.withDatabase(...)` throws after `DatabaseBootstrap.initialize` succeeds, or `embeddedServer(...).start(wait = true)` throws during startup
+- **THEN** the runtime closes `DatabaseResources` once, unregisters the JVM shutdown hook when applicable, and rethrows the original failure
+
+#### Scenario: Repeated shutdown triggers close database resources at most once
+- **WHEN** `close()` is invoked multiple times (for example from `ApplicationStopped`, a JVM shutdown hook, and `finally`) or concurrently from multiple threads
+- **THEN** the underlying `DatabaseResources.close()` is executed exactly once
 
 ### Requirement: Zero-baseline static analysis and formatting
 The `:backend` module SHALL pass Kotlin formatting checks under plain-JVM `ktlint_official` rules and static analysis checks using the dedicated pure-Kotlin `backend/detekt.yml` configuration with zero baseline suppressions.

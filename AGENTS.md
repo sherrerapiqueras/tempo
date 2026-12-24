@@ -104,7 +104,7 @@ Build-time flags gate work that ships before it may be used (for example, Drive 
 
 - **Declare** a flag in two places: `FeatureFlag` (`core/domain/model/FeatureFlag.kt`) with its activation issue and a description, and the `featureFlags` registry in `app/build.gradle.kts` with its debug and release values. `BuildFeatureFlags.buildValue` maps one to the other; the `when` there fails to compile until both exist.
 - **Read** flags through the injected `FeatureFlags` (`isEnabled(FeatureFlag.X)`), never `BuildConfig` directly. In tests use `FeatureFlags.of(FeatureFlag.X to true)`.
-- **Try** the other value without editing code: the "Tempo flags" launcher entry in debug builds overrides any flag (applies on restart; ignored in release builds), or build with `-Ptempo.flag.<NAME>=true|false`.
+- **Try** the other value without editing code: in debug builds, tap the app version 7 times in Settings › About to unlock the hidden Developer › Feature flags menu (applies on restart; permanently locked and ignored in release builds), or build with `-Ptempo.flag.<NAME>=true|false`.
 - **Retire** a flag once it is on in release for good: delete it from `FeatureFlag` and the registry, and delete the code behind its "off" side, in the same PR that closes its activation issue. A flag without an activation issue doesn't get added.
 
 ## Localization

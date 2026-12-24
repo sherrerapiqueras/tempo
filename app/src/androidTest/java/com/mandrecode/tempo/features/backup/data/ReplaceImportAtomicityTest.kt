@@ -60,7 +60,7 @@ class ReplaceImportAtomicityTest {
         runTest {
             val inbox = database.categoryDao().getAllCategoriesSync().single()
             database.taskDao().insertTask(TaskEntity(title = "Backed up", description = "", categoryId = inbox.id))
-            val backup = repository().exportEncrypted(PASSPHRASE.toCharArray())
+            val backup = repository().exportJson()
             database.taskDao().getAllTasksSync().forEach { database.taskDao().deleteTask(it) }
             database.taskDao().insertTask(TaskEntity(title = "Since then", description = "", categoryId = inbox.id))
             val failingHistory =
@@ -69,13 +69,9 @@ class ReplaceImportAtomicityTest {
                 }
 
             val result =
-                runCatching { repository(failingHistory).importFromJson(backup, ImportMode.REPLACE, PASSPHRASE.toCharArray()) }
+                runCatching { repository(failingHistory).importFromJson(backup, ImportMode.REPLACE) }
 
             assertThat(result.exceptionOrNull()).hasMessageThat().isEqualTo("disk full")
             assertThat(database.taskDao().getAllTasksSync().map { it.title }).containsExactly("Since then")
         }
-
-    private companion object {
-        const val PASSPHRASE = "correct horse battery staple"
-    }
 }

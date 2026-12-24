@@ -1,18 +1,12 @@
 package com.mandrecode.tempo.features.settings.presentation
 
-import android.app.PendingIntent
-import android.content.Intent
 import android.net.Uri
 import androidx.annotation.StringRes
 import com.mandrecode.tempo.core.domain.model.FeatureFlag
 import com.mandrecode.tempo.core.domain.model.ThemeMode
-import com.mandrecode.tempo.features.backup.domain.model.BackupFrequency
-import com.mandrecode.tempo.features.backup.domain.model.DriveBackupFailure
 import com.mandrecode.tempo.features.backup.domain.model.ImportConflict
 import com.mandrecode.tempo.features.backup.domain.model.ImportMode
 import com.mandrecode.tempo.features.backup.domain.model.ValidationIssue
-import com.mandrecode.tempo.features.backup.presentation.DriveRestoreEvent
-import com.mandrecode.tempo.features.backup.presentation.DriveRestoreStep
 import com.mandrecode.tempo.features.tasks.domain.repository.CompletedTaskRetentionPreferences
 import com.mandrecode.tempo.features.tasks.domain.repository.MissedReminderPreferences
 import kotlinx.collections.immutable.ImmutableList
@@ -48,45 +42,26 @@ object SettingsContract {
         val vacationEndDate: LocalDate? = null,
         val backupInProgress: Boolean = false,
         val backupDialog: BackupDialog? = null,
-        val driveBackup: DriveBackupUiState = DriveBackupUiState(),
-        val driveBackupDialog: DriveBackupDialog? = null,
-        /** A restore from Google Drive under way (#307), null when none is. */
-        val driveRestore: DriveRestoreStep? = null,
-        /** Whether this build offers Google Drive backup at all ([FeatureFlag.DRIVE_BACKUP]). */
-        val isDriveBackupAvailable: Boolean = true,
+        /** Whether this build offers anonymous cloud accounts ([FeatureFlag.CLOUD_ACCOUNT]). */
+        val isCloudAccountAvailable: Boolean = false,
+        /** Whether an anonymous cloud account is currently active on this device. */
+        val isCloudAccountActive: Boolean = false,
+        /** Build-time feature flags and their debug overrides. */
+        val featureFlags: ImmutableList<FeatureFlagItemUiState> = persistentListOf(),
+        /** Whether the hidden Developer › Feature flags menu is unlocked and visible. */
+        val isFeatureFlagsMenuVisible: Boolean = false,
     )
 
-    /** Google Drive backup (#306): its configuration and what is known about recent backups. */
-    data class DriveBackupUiState(
-        val enabled: Boolean = false,
-        val frequency: BackupFrequency = BackupFrequency.DAILY,
-        val unmeteredOnly: Boolean = true,
-        /** Epoch millis of the last successful backup, null when there has never been one. */
-        val lastSuccessAt: Long? = null,
-        /** The failure to report, only while it is newer than the last success. */
-        val failure: DriveBackupFailure? = null,
-        /** A backup is running right now. */
-        val running: Boolean = false,
+    /** Display state of one [FeatureFlag] on the hidden Feature flags page. */
+    data class FeatureFlagItemUiState(
+        val flag: FeatureFlag,
+        val buildValue: Boolean,
+        val overrideValue: Boolean?,
+        val effectiveValue: Boolean,
     )
-
-    /** Modal state of Google Drive backup in Settings: its row and its page. */
-    sealed interface DriveBackupDialog {
-        /** Set the backup passphrase: first time ([isChange] false) or a replacement. */
-        data class SetPassphrase(
-            val isChange: Boolean,
-        ) : DriveBackupDialog
-
-        data object ConfirmTurnOff : DriveBackupDialog
-
-        /** Play services could not authorise at all (no connection, outdated, not configured). */
-        data object Unavailable : DriveBackupDialog
-    }
 
     /** Modal state of the Settings Backup section. */
     sealed interface BackupDialog {
-        /** Export was requested; the user must set a passphrase before the file is written. */
-        data object EnterExportPassphrase : BackupDialog
-
         /** A file was picked for import; the user chooses Merge or Replace. */
         data object ChooseImportMode : BackupDialog
 
@@ -172,11 +147,6 @@ object SettingsContract {
 
         data object ExportClicked : UiEvent
 
-        data class ExportPassphraseConfirmed(
-            val passphrase: CharArray,
-            val confirmation: CharArray,
-        ) : UiEvent
-
         data class ExportDestinationPicked(
             val uri: Uri,
         ) : UiEvent
@@ -199,51 +169,22 @@ object SettingsContract {
 
         data object BackupDialogDismissed : UiEvent
 
-        /** Events of the Google Drive backup section (#306). */
-        sealed interface DriveBackup : UiEvent {
-            data object TurnOnClicked : DriveBackup
+        data object VersionTapped : UiEvent
 
-            data object ReconnectClicked : DriveBackup
+        data class FeatureFlagToggled(
+            val flag: FeatureFlag,
+            val enabled: Boolean,
+        ) : UiEvent
 
-            /** The Drive consent screen returned; [data] is its result intent, null if cancelled. */
-            data class ConsentFinished(
-                val data: Intent?,
-            ) : DriveBackup
+        data class FeatureFlagReset(
+            val flag: FeatureFlag,
+        ) : UiEvent
 
-            data class PassphraseConfirmed(
-                val passphrase: CharArray,
-                val confirmation: CharArray,
-            ) : DriveBackup
+        data object ResetAllFeatureFlagsClicked : UiEvent
 
-            data class FrequencySelected(
-                val frequency: BackupFrequency,
-            ) : DriveBackup
+        data object HideFeatureFlagsMenuClicked : UiEvent
 
-            data class WifiOnlyToggled(
-                val enabled: Boolean,
-            ) : DriveBackup
-
-            data object BackUpNowClicked : DriveBackup
-
-            data object ChangePassphraseClicked : DriveBackup
-
-            data object TurnOffClicked : DriveBackup
-
-            data object TurnOffConfirmed : DriveBackup
-
-            data object DialogDismissed : DriveBackup
-
-            /** Start restoring from Google Drive (#307). */
-            data object RestoreClicked : DriveBackup
-
-            /** An event of the restore flow under way (#307). */
-            data class Restore(
-                val event: DriveRestoreEvent,
-            ) : DriveBackup
-
-            /** Drive is full: open Google's storage management. */
-            data object ManageStorageClicked : DriveBackup
-        }
+        data object RestartAppClicked : UiEvent
     }
 
     /**
@@ -256,25 +197,19 @@ object SettingsContract {
 
         data object LaunchImportPicker : UiEffect
 
-        /** Show Google's consent for Drive access (#306); the result comes back as ConsentFinished. */
-        data class LaunchDriveConsent(
-            val intent: PendingIntent,
-        ) : UiEffect
-
-        /** Google's consent for a restore (#307); the result comes back as a Restore(ConsentFinished). */
-        data class LaunchDriveRestoreConsent(
-            val intent: PendingIntent,
-        ) : UiEffect
-
-        /** Google storage management, where a full Drive can be freed (#306). */
-        data object OpenGoogleStorage : UiEffect
-
-        /** Ask for notification permission, where Android needs it and it isn't granted yet. */
-        data object RequestNotificationPermission : UiEffect
-
         data class ShowMessage(
             @param:StringRes val message: Int,
             val formatArgs: List<Any> = emptyList(),
         ) : UiEffect
+
+        data class ShowFeatureFlagsCountdown(
+            val stepsRemaining: Int,
+        ) : UiEffect
+
+        data object ShowFeatureFlagsUnlocked : UiEffect
+
+        data object ShowFeatureFlagsAlreadyUnlocked : UiEffect
+
+        data object RestartApp : UiEffect
     }
 }

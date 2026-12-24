@@ -106,8 +106,10 @@ backend/
 - **Language & runtime:** Latest stable Kotlin (matching `libs.versions.toml`, currently `2.5.0`) on
   **JDK 25 LTS** via `kotlin { jvmToolchain(25) }`
 - **Server framework:** Latest stable **Ktor** (`3.6.3`) with **Netty** (`ktor-server-netty`),
-  `ContentNegotiation` (`kotlinx.serialization`), `Routing`, `CallId`, `CallLogging`
-  (`logback-classic` + `logstash-logback-encoder`), and `StatusPages`
+  `Auth` (`ktor-server-auth`), `ContentNegotiation` (`kotlinx.serialization`), `Routing`, `CallId`,
+  `CallLogging` (`logback-classic` + `logstash-logback-encoder`), and `StatusPages`
+- **Authentication / JOSE:** `com.nimbusds:nimbus-jose-jwt` (`10.11.1`) for HS256 JWT access tokens
+  with `kid` rotation and HMAC-SHA256-hashed opaque refresh tokens (shared with #292)
 - **Packaging:** Standard Gradle `application` plugin (`mainClass = "com.mandrecode.tempo.backend.MainKt"`),
   supporting `./gradlew :backend:run` locally and `./gradlew :backend:installDist` for container builds
 - **Datastore:** PostgreSQL 17 with migration-managed schema — Exposed v1 SQL DSL (`exposed-core`,
@@ -153,7 +155,7 @@ bash scripts/ci/test-classify-changed-paths.sh  # Verify CI path-filtering class
 
 `:backend` is exempt from Android-specific rules in `AGENTS.md` and the `:app` layer docs:
 - Jetpack Compose, Material 3, `@Preview` source-set placement, screenshot tests
-- Room entities, DAOs, KSP schema exports, SQLCipher
+- Room entities, DAOs, KSP schema exports, OS-protected SQLite (with transitional SQLCipher reverse migration, `#638`/`#642`)
 - `stringResource()` / Android localization parity (`values-*/strings.xml`)
 - `kotlinx.collections.immutable` UI state wrappers
 - Hilt DI and Android lifecycle / WorkManager / AlarmManager rules
@@ -331,6 +333,15 @@ docker compose up -d          # Start postgres:17-alpine on localhost:5432
 docker compose ps             # Verify postgres reports (healthy)
 docker compose down -v        # Stop and wipe local dev volume when resetting from scratch
 ```
+
+To point a debug Android emulator build at a local `:backend:run` instance on port `8080`:
+- **Default (`http://10.0.2.2:8080`):** Android 17 (`targetSdk = 37`) enforces
+  `ACCESS_LOCAL_NETWORK` for RFC 1918 addresses including `10.0.2.2`. Debug builds declare this
+  permission strictly in `app/src/debug/AndroidManifest.xml` and request it once when opening
+  **Settings › Accounts & sync › Tempo account** (release builds omit it completely).
+- **Loopback alternative:** Run `adb reverse tcp:8080 tcp:8080` and build with
+  `"-Ptempo.apiBaseUrl=http://localhost:8080"` (or `127.0.0.1`), which is exempt from the local
+  network permission prompt.
 
 Persistence, migration, and RLS isolation tests run against real `postgres:17-alpine` via
 Testcontainers 2.x (`@Tag("integration")`, never H2 or an in-memory substitute). Integration tests

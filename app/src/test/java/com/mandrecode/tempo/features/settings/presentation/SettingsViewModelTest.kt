@@ -4,11 +4,13 @@ import android.net.Uri
 import android.util.Log
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
+import com.mandrecode.tempo.core.data.preferences.FeatureFlagOverrides
 import com.mandrecode.tempo.core.data.preferences.ThemePreferencesRepository
 import com.mandrecode.tempo.core.domain.model.FeatureFlag
 import com.mandrecode.tempo.core.domain.model.FeatureFlags
 import com.mandrecode.tempo.core.domain.model.ThemeMode
 import com.mandrecode.tempo.core.domain.repository.VacationModeRepository
+import com.mandrecode.tempo.features.backup.domain.model.BackupInspection
 import com.mandrecode.tempo.features.backup.domain.model.ImportMode
 import com.mandrecode.tempo.features.backup.domain.model.ImportOutcome
 import com.mandrecode.tempo.features.backup.domain.model.ImportSummary
@@ -267,75 +269,45 @@ class SettingsViewModelTest {
         }
 
     @Test
-    fun `export click shows the passphrase dialog first`() =
+    fun `export click generates json backup and launches picker directly without passphrase dialog`() =
         runTest {
-            advanceUntilIdle()
-            viewModel.onEvent(SettingsContract.UiEvent.ExportClicked)
-            advanceUntilIdle()
-
-            assertThat(viewModel.uiState.value.backupDialog)
-                .isEqualTo(SettingsContract.BackupDialog.EnterExportPassphrase)
-            coVerify(exactly = 0) { exportBackup(any()) }
-        }
-
-    @Test
-    fun `confirmed passphrase generates backup and launches picker with suggested name`() =
-        runTest {
-            coEvery { exportBackup(any()) } returns
-                ExportBackupUseCase.Export(json = "{}", suggestedFileName = "backup-20260721-1000.tempo")
+            coEvery { exportBackup() } returns
+                ExportBackupUseCase.Export(
+                    json = """{"schemaVersion":2,"categories":[]}""",
+                    suggestedFileName = "tempo-backup-20261223-2300.json",
+                )
 
             viewModel.uiEffect.test {
                 viewModel.onEvent(SettingsContract.UiEvent.ExportClicked)
-                viewModel.onEvent(
-                    SettingsContract.UiEvent.ExportPassphraseConfirmed("secret".toCharArray(), "secret".toCharArray()),
-                )
                 advanceUntilIdle()
 
                 assertThat(awaitItem()).isEqualTo(
-                    SettingsContract.UiEffect.LaunchExportPicker("backup-20260721-1000.tempo"),
+                    SettingsContract.UiEffect.LaunchExportPicker("tempo-backup-20261223-2300.json"),
                 )
             }
-        }
-
-    @Test
-    fun `mismatched passphrase confirmation does not export`() =
-        runTest {
-            viewModel.onEvent(SettingsContract.UiEvent.ExportClicked)
-            viewModel.onEvent(
-                SettingsContract.UiEvent.ExportPassphraseConfirmed(
-                    "secret".toCharArray(),
-                    "different".toCharArray(),
-                ),
-            )
-            advanceUntilIdle()
-
-            coVerify(exactly = 0) { exportBackup(any()) }
-            assertThat(viewModel.uiState.value.backupDialog)
-                .isEqualTo(SettingsContract.BackupDialog.EnterExportPassphrase)
+            assertThat(viewModel.uiState.value.backupDialog).isNull()
+            assertThat(viewModel.uiState.value.backupInProgress).isFalse()
         }
 
     @Test
     fun `picked export destination writes the pending json and confirms`() =
         runTest {
-            coEvery { exportBackup(any()) } returns
-                ExportBackupUseCase.Export(json = "{\"encryptionVersion\":1}", suggestedFileName = "f.tempo")
+            coEvery { exportBackup() } returns
+                ExportBackupUseCase.Export(
+                    json = """{"schemaVersion":2,"categories":[]}""",
+                    suggestedFileName = "f.json",
+                )
             val uri = mockk<Uri>()
             every { backupFileDataSource.locationLabel(uri) } returns null
 
             viewModel.uiEffect.test {
                 viewModel.onEvent(SettingsContract.UiEvent.ExportClicked)
-                viewModel.onEvent(
-                    SettingsContract.UiEvent.ExportPassphraseConfirmed(
-                        "secret".toCharArray(),
-                        "secret".toCharArray(),
-                    ),
-                )
                 advanceUntilIdle()
                 awaitItem()
                 viewModel.onEvent(SettingsContract.UiEvent.ExportDestinationPicked(uri))
                 advanceUntilIdle()
 
-                coVerify { backupFileDataSource.write(uri, "{\"encryptionVersion\":1}") }
+                coVerify { backupFileDataSource.write(uri, """{"schemaVersion":2,"categories":[]}""") }
                 assertThat(awaitItem()).isEqualTo(
                     SettingsContract.UiEffect.ShowMessage(com.mandrecode.tempo.R.string.backup_export_success),
                 )
@@ -345,19 +317,13 @@ class SettingsViewModelTest {
     @Test
     fun `picked export destination names the destination folder when known`() =
         runTest {
-            coEvery { exportBackup(any()) } returns
-                ExportBackupUseCase.Export(json = "{}", suggestedFileName = "f.tempo")
+            coEvery { exportBackup() } returns
+                ExportBackupUseCase.Export(json = "{}", suggestedFileName = "f.json")
             val uri = mockk<Uri>()
             every { backupFileDataSource.locationLabel(uri) } returns "Downloads"
 
             viewModel.uiEffect.test {
                 viewModel.onEvent(SettingsContract.UiEvent.ExportClicked)
-                viewModel.onEvent(
-                    SettingsContract.UiEvent.ExportPassphraseConfirmed(
-                        "secret".toCharArray(),
-                        "secret".toCharArray(),
-                    ),
-                )
                 advanceUntilIdle()
                 awaitItem()
                 viewModel.onEvent(SettingsContract.UiEvent.ExportDestinationPicked(uri))
@@ -373,11 +339,9 @@ class SettingsViewModelTest {
         }
 
     @Test
-    fun `picked import file that is not an encrypted envelope shows a corrupt file error`() =
+    fun `picked import file failing inspection shows corrupt error before mode choice`() =
         runTest {
-            // Every valid export is an encrypted envelope now — there's no legacy unencrypted
-            // format to fall back to — so content that isn't one (the default relaxed-mock
-            // response for isEncryptedBackup) is reported as corrupt right away.
+            every { backupRepository.inspectBackup(any()) } returns BackupInspection.CorruptFile
             viewModel.onEvent(SettingsContract.UiEvent.ImportFilePicked(mockk()))
             advanceUntilIdle()
 
@@ -388,11 +352,68 @@ class SettingsViewModelTest {
         }
 
     @Test
+    fun `picked valid plaintext backup skips passphrase dialog and shows import mode choice`() =
+        runTest {
+            val uri = mockk<Uri>()
+            val content = """{"schemaVersion":2,"categories":[]}"""
+            coEvery { backupFileDataSource.read(uri) } returns content
+            every { backupRepository.inspectBackup(content) } returns BackupInspection.ValidPlaintext
+            coEvery { importBackup(content, ImportMode.MERGE, null) } returns ImportOutcome.Success(ImportSummary())
+
+            viewModel.onEvent(SettingsContract.UiEvent.ImportFilePicked(uri))
+            advanceUntilIdle()
+            assertThat(viewModel.uiState.value.backupDialog).isEqualTo(SettingsContract.BackupDialog.ChooseImportMode)
+
+            viewModel.onEvent(SettingsContract.UiEvent.ImportModeChosen(ImportMode.MERGE))
+            advanceUntilIdle()
+            assertThat(viewModel.uiState.value.backupDialog)
+                .isInstanceOf(SettingsContract.BackupDialog.ImportSucceeded::class.java)
+            assertThat(viewModel.uiState.value.backupInProgress).isFalse()
+        }
+
+    @Test
+    fun `picked import file with unsupported version shows version error before mode choice`() =
+        runTest {
+            val uri = mockk<Uri>()
+            coEvery { backupFileDataSource.read(uri) } returns """{"schemaVersion":99}"""
+            every { backupRepository.inspectBackup(any()) } returns
+                BackupInspection.UnsupportedVersion(fileVersion = 99, maxSupported = 2)
+
+            viewModel.onEvent(SettingsContract.UiEvent.ImportFilePicked(uri))
+            advanceUntilIdle()
+
+            assertThat(viewModel.uiState.value.backupDialog)
+                .isEqualTo(
+                    SettingsContract.BackupDialog.ImportFailed(
+                        SettingsContract.ImportError.UnsupportedVersion(fileVersion = 99, maxSupported = 2),
+                    ),
+                )
+        }
+
+    @Test
+    fun `picked import file with validation failure shows validation error before mode choice`() =
+        runTest {
+            val uri = mockk<Uri>()
+            coEvery { backupFileDataSource.read(uri) } returns """{"schemaVersion":2,"categories":[]}"""
+            every { backupRepository.inspectBackup(any()) } returns BackupInspection.ValidationFailed(emptyList())
+
+            viewModel.onEvent(SettingsContract.UiEvent.ImportFilePicked(uri))
+            advanceUntilIdle()
+
+            assertThat(viewModel.uiState.value.backupDialog)
+                .isEqualTo(
+                    SettingsContract.BackupDialog.ImportFailed(
+                        SettingsContract.ImportError.ValidationFailed(kotlinx.collections.immutable.persistentListOf()),
+                    ),
+                )
+        }
+
+    @Test
     fun `choosing a mode runs the import and shows the summary`() =
         runTest {
             val uri = mockk<Uri>()
             coEvery { backupFileDataSource.read(uri) } returns "{\"encryptionVersion\":1}"
-            every { backupRepository.isEncryptedBackup("{\"encryptionVersion\":1}") } returns true
+            every { backupRepository.inspectBackup("{\"encryptionVersion\":1}") } returns BackupInspection.Encrypted
             coEvery { importBackup(any(), ImportMode.MERGE, any()) } returns
                 ImportOutcome.Success(ImportSummary())
 
@@ -430,7 +451,7 @@ class SettingsViewModelTest {
         runTest {
             val uri = mockk<Uri>()
             coEvery { backupFileDataSource.read(uri) } returns "{\"encryptionVersion\":1}"
-            every { backupRepository.isEncryptedBackup("{\"encryptionVersion\":1}") } returns true
+            every { backupRepository.inspectBackup("{\"encryptionVersion\":1}") } returns BackupInspection.Encrypted
             coEvery { importBackup(any(), any(), any()) } returns
                 ImportOutcome.UnsupportedVersion(fileVersion = 7, maxSupported = 1)
 
@@ -454,7 +475,7 @@ class SettingsViewModelTest {
         runTest {
             val uri = mockk<Uri>()
             coEvery { backupFileDataSource.read(uri) } returns "{\"encryptionVersion\":1}"
-            every { backupRepository.isEncryptedBackup("{\"encryptionVersion\":1}") } returns true
+            every { backupRepository.inspectBackup("{\"encryptionVersion\":1}") } returns BackupInspection.Encrypted
 
             viewModel.onEvent(SettingsContract.UiEvent.ImportFilePicked(uri))
             advanceUntilIdle()
@@ -468,7 +489,7 @@ class SettingsViewModelTest {
         runTest {
             val uri = mockk<Uri>()
             coEvery { backupFileDataSource.read(uri) } returns "{\"encryptionVersion\":1}"
-            every { backupRepository.isEncryptedBackup(any()) } returns true
+            every { backupRepository.inspectBackup(any()) } returns BackupInspection.Encrypted
             coEvery { importBackup(any(), any(), any()) } returns ImportOutcome.WrongPassphrase
 
             viewModel.onEvent(SettingsContract.UiEvent.ImportFilePicked(uri))
@@ -493,7 +514,7 @@ class SettingsViewModelTest {
         }
 
     @Test
-    fun `export destination without a confirmed passphrase shows an error instead of silently doing nothing`() =
+    fun `export destination without a pending export shows an error instead of silently doing nothing`() =
         runTest {
             val uri = mockk<Uri>()
 
@@ -505,26 +526,20 @@ class SettingsViewModelTest {
                     SettingsContract.UiEffect.ShowMessage(com.mandrecode.tempo.R.string.backup_export_error),
                 )
             }
-            coVerify(exactly = 0) { exportBackup(any()) }
+            coVerify(exactly = 0) { exportBackup() }
             coVerify(exactly = 0) { backupFileDataSource.write(any(), any()) }
         }
 
     @Test
     fun `failed export write shows the error message`() =
         runTest {
-            coEvery { exportBackup(any()) } returns
-                ExportBackupUseCase.Export(json = "{}", suggestedFileName = "f.tempo")
+            coEvery { exportBackup() } returns
+                ExportBackupUseCase.Export(json = "{}", suggestedFileName = "f.json")
             coEvery { backupFileDataSource.write(any(), any()) } throws java.io.IOException("nope")
             val uri = mockk<Uri>()
 
             viewModel.uiEffect.test {
                 viewModel.onEvent(SettingsContract.UiEvent.ExportClicked)
-                viewModel.onEvent(
-                    SettingsContract.UiEvent.ExportPassphraseConfirmed(
-                        "secret".toCharArray(),
-                        "secret".toCharArray(),
-                    ),
-                )
                 advanceUntilIdle()
                 awaitItem()
                 viewModel.onEvent(SettingsContract.UiEvent.ExportDestinationPicked(uri))
@@ -537,45 +552,36 @@ class SettingsViewModelTest {
         }
 
     @Test
-    fun `failed export write keeps the pending payload so a retry can succeed without re-entering the passphrase`() =
+    fun `failed export write keeps the pending payload so a retry can succeed`() =
         runTest {
-            coEvery { exportBackup(any()) } returns
-                ExportBackupUseCase.Export(json = "{\"encryptionVersion\":1}", suggestedFileName = "f.tempo")
+            coEvery { exportBackup() } returns
+                ExportBackupUseCase.Export(
+                    json = """{"schemaVersion":2,"categories":[]}""",
+                    suggestedFileName = "f.json",
+                )
             coEvery { backupFileDataSource.write(any(), any()) } throws java.io.IOException("nope") andThen Unit
             val uri = mockk<Uri>()
 
             viewModel.onEvent(SettingsContract.UiEvent.ExportClicked)
-            viewModel.onEvent(
-                SettingsContract.UiEvent.ExportPassphraseConfirmed(
-                    "secret".toCharArray(),
-                    "secret".toCharArray(),
-                ),
-            )
             advanceUntilIdle()
             viewModel.onEvent(SettingsContract.UiEvent.ExportDestinationPicked(uri))
             advanceUntilIdle()
 
-            // Retry without generating a new export or re-entering the passphrase.
+            // Retry without generating a new export.
             viewModel.onEvent(SettingsContract.UiEvent.ExportDestinationPicked(uri))
             advanceUntilIdle()
 
-            coVerify(exactly = 1) { exportBackup(any()) }
-            coVerify(exactly = 2) { backupFileDataSource.write(uri, "{\"encryptionVersion\":1}") }
+            coVerify(exactly = 1) { exportBackup() }
+            coVerify(exactly = 2) { backupFileDataSource.write(uri, """{"schemaVersion":2,"categories":[]}""") }
         }
 
     @Test
     fun `failed export generation shows the export error message`() =
         runTest {
-            coEvery { exportBackup(any()) } throws IllegalStateException("db gone")
+            coEvery { exportBackup() } throws IllegalStateException("db gone")
 
             viewModel.uiEffect.test {
                 viewModel.onEvent(SettingsContract.UiEvent.ExportClicked)
-                viewModel.onEvent(
-                    SettingsContract.UiEvent.ExportPassphraseConfirmed(
-                        "secret".toCharArray(),
-                        "secret".toCharArray(),
-                    ),
-                )
                 advanceUntilIdle()
 
                 assertThat(awaitItem()).isEqualTo(
@@ -590,7 +596,7 @@ class SettingsViewModelTest {
         runTest {
             val uri = mockk<Uri>()
             coEvery { backupFileDataSource.read(uri) } returns "{\"encryptionVersion\":1}"
-            every { backupRepository.isEncryptedBackup("{\"encryptionVersion\":1}") } returns true
+            every { backupRepository.inspectBackup("{\"encryptionVersion\":1}") } returns BackupInspection.Encrypted
             coEvery { importBackup(any(), any(), any()) } throws IllegalStateException("boom")
 
             viewModel.onEvent(SettingsContract.UiEvent.ImportFilePicked(uri))
@@ -620,23 +626,17 @@ class SettingsViewModelTest {
     @Test
     fun `export cancelled clears the pending payload so a later pick shows an error instead of writing`() =
         runTest {
-            coEvery { exportBackup(any()) } returns
-                ExportBackupUseCase.Export(json = "{}", suggestedFileName = "f.tempo")
+            coEvery { exportBackup() } returns
+                ExportBackupUseCase.Export(json = "{}", suggestedFileName = "f.json")
             val uri = mockk<Uri>()
 
             viewModel.onEvent(SettingsContract.UiEvent.ExportClicked)
-            viewModel.onEvent(
-                SettingsContract.UiEvent.ExportPassphraseConfirmed(
-                    "secret".toCharArray(),
-                    "secret".toCharArray(),
-                ),
-            )
             advanceUntilIdle()
             viewModel.onEvent(SettingsContract.UiEvent.ExportCancelled)
             viewModel.onEvent(SettingsContract.UiEvent.ExportDestinationPicked(uri))
             advanceUntilIdle()
 
-            coVerify(exactly = 1) { exportBackup(any()) }
+            coVerify(exactly = 1) { exportBackup() }
             coVerify(exactly = 0) { backupFileDataSource.write(any(), any()) }
         }
 
@@ -645,7 +645,7 @@ class SettingsViewModelTest {
         runTest {
             val uri = mockk<Uri>()
             coEvery { backupFileDataSource.read(uri) } returns "{\"encryptionVersion\":1}"
-            every { backupRepository.isEncryptedBackup("{\"encryptionVersion\":1}") } returns true
+            every { backupRepository.inspectBackup("{\"encryptionVersion\":1}") } returns BackupInspection.Encrypted
             coEvery { importBackup(any(), any(), any()) } returns ImportOutcome.CorruptFile
 
             viewModel.onEvent(SettingsContract.UiEvent.ImportFilePicked(uri))
@@ -666,7 +666,7 @@ class SettingsViewModelTest {
         runTest {
             val uri = mockk<Uri>()
             coEvery { backupFileDataSource.read(uri) } returns "{\"encryptionVersion\":1}"
-            every { backupRepository.isEncryptedBackup("{\"encryptionVersion\":1}") } returns true
+            every { backupRepository.inspectBackup("{\"encryptionVersion\":1}") } returns BackupInspection.Encrypted
             coEvery { importBackup(any(), any(), any()) } returns ImportOutcome.ValidationFailed(emptyList())
 
             viewModel.onEvent(SettingsContract.UiEvent.ImportFilePicked(uri))
@@ -681,19 +681,41 @@ class SettingsViewModelTest {
         }
 
     @Test
-    fun `drive backup off in this build hides it and never starts it`() =
+    fun `cloud account availability reflects feature flag`() =
         runTest {
-            val delegate = mockk<SettingsDriveBackupDelegate>(relaxed = true)
-            val viewModel = createViewModel(driveBackupDelegate = delegate, driveBackupEnabled = false)
+            val disabledVm = createViewModel(cloudAccountEnabled = false)
+            val enabledVm = createViewModel(cloudAccountEnabled = true)
             advanceUntilIdle()
 
-            assertThat(viewModel.uiState.value.isDriveBackupAvailable).isFalse()
-            verify(exactly = 0) { delegate.start(any()) }
+            assertThat(disabledVm.uiState.value.isCloudAccountAvailable).isFalse()
+            assertThat(enabledVm.uiState.value.isCloudAccountAvailable).isTrue()
+        }
+
+    @Test
+    fun `versionTapped delegates through feature flags delegate`() =
+        runTest {
+            val overrides =
+                mockk<FeatureFlagOverrides>(relaxed = true) {
+                    every { overridesAllowed } returns true
+                    every { isMenuUnlocked() } returns false
+                }
+            val vm = createViewModel(featureFlagOverrides = overrides)
+            advanceUntilIdle()
+
+            vm.uiEffect.test {
+                repeat(7) { vm.onEvent(SettingsContract.UiEvent.VersionTapped) }
+                assertThat(awaitItem()).isEqualTo(SettingsContract.UiEffect.ShowFeatureFlagsCountdown(3))
+                assertThat(awaitItem()).isEqualTo(SettingsContract.UiEffect.ShowFeatureFlagsCountdown(2))
+                assertThat(awaitItem()).isEqualTo(SettingsContract.UiEffect.ShowFeatureFlagsCountdown(1))
+                assertThat(awaitItem()).isEqualTo(SettingsContract.UiEffect.ShowFeatureFlagsUnlocked)
+            }
+            assertThat(vm.uiState.value.isFeatureFlagsMenuVisible).isTrue()
+            verify { overrides.setMenuUnlocked(true) }
         }
 
     private fun createViewModel(
-        driveBackupDelegate: SettingsDriveBackupDelegate = driveBackupDelegate(),
-        driveBackupEnabled: Boolean = true,
+        cloudAccountEnabled: Boolean = false,
+        featureFlagOverrides: FeatureFlagOverrides = mockk(relaxed = true),
     ): SettingsViewModel =
         SettingsViewModel(
             themePreferencesRepository,
@@ -703,10 +725,15 @@ class SettingsViewModelTest {
             missedReminderPreferences,
             missedReminderScheduler,
             SettingsBackupDelegate(exportBackup, importBackup, backupRepository, backupFileDataSource),
-            driveBackupDelegate,
+            SettingsFeatureFlagsDelegate(featureFlagOverrides),
             vacationModeRepository,
             focusSessionRepository,
             todayWidgetRefresher,
-            FeatureFlags.of(FeatureFlag.DRIVE_BACKUP to driveBackupEnabled),
+            FeatureFlags.of(
+                FeatureFlag.CLOUD_ACCOUNT to cloudAccountEnabled,
+            ),
+            mockk {
+                every { this@mockk.invoke() } returns MutableStateFlow(null)
+            },
         )
 }

@@ -1,8 +1,11 @@
 package com.mandrecode.tempo.core.data.preferences
 
+import android.content.SharedPreferences
 import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.core.domain.model.FeatureFlag
 import com.mandrecode.tempo.core.domain.model.FeatureFlags
+import io.mockk.every
+import io.mockk.mockk
 import org.junit.Test
 
 class BuildFeatureFlagsTest {
@@ -25,12 +28,104 @@ class BuildFeatureFlagsTest {
 
     @Test
     fun `fixed flags report the listed values and treat the rest as off`() {
-        assertThat(FeatureFlags.of(FeatureFlag.DRIVE_BACKUP to true).isEnabled(FeatureFlag.DRIVE_BACKUP)).isTrue()
-        assertThat(FeatureFlags.of().isEnabled(FeatureFlag.DRIVE_BACKUP)).isFalse()
+        assertThat(FeatureFlags.of(FeatureFlag.CLOUD_ACCOUNT to true).isEnabled(FeatureFlag.CLOUD_ACCOUNT)).isTrue()
+        assertThat(FeatureFlags.of().isEnabled(FeatureFlag.CLOUD_ACCOUNT)).isFalse()
     }
 
     @Test
     fun `every flag names the issue that turns it on`() {
         FeatureFlag.entries.forEach { assertThat(it.activationIssue).isGreaterThan(0) }
+    }
+
+    @Test
+    fun givenDebugBuild_whenMenuUnlockedAndFlagOverridden_thenStatePersists() {
+        val prefs = inMemoryPrefs()
+        val flags =
+            BuildFeatureFlags(
+                prefs = prefs,
+                overridesAllowed = true,
+                buildValueProvider = { false },
+            )
+
+        assertThat(flags.overridesAllowed).isTrue()
+        assertThat(flags.isMenuUnlocked()).isFalse()
+        assertThat(flags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)).isFalse()
+
+        flags.setMenuUnlocked(true)
+        flags.setOverride(FeatureFlag.CLOUD_ACCOUNT, true)
+
+        assertThat(flags.isMenuUnlocked()).isTrue()
+        assertThat(flags.override(FeatureFlag.CLOUD_ACCOUNT)).isTrue()
+        assertThat(flags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)).isTrue()
+
+        flags.setOverride(FeatureFlag.CLOUD_ACCOUNT, null)
+
+        assertThat(flags.override(FeatureFlag.CLOUD_ACCOUNT)).isNull()
+        assertThat(flags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)).isFalse()
+    }
+
+    @Test
+    fun givenOverriddenFlagsAndUnlockedMenu_whenResetAll_thenOverridesClearedAndMenuRemainsUnlocked() {
+        val prefs = inMemoryPrefs()
+        val flags =
+            BuildFeatureFlags(
+                prefs = prefs,
+                overridesAllowed = true,
+                buildValueProvider = { false },
+            )
+        flags.setMenuUnlocked(true)
+        flags.setOverride(FeatureFlag.CLOUD_ACCOUNT, true)
+
+        flags.resetAll()
+
+        assertThat(flags.override(FeatureFlag.CLOUD_ACCOUNT)).isNull()
+        assertThat(flags.isMenuUnlocked()).isTrue()
+    }
+
+    @Test
+    fun givenReleaseBuildWithStoredPrefs_whenReadOrWritten_thenIgnoresOverridesAndStaysLocked() {
+        val store =
+            mutableMapOf(
+                BuildFeatureFlags.KEY_MENU_UNLOCKED to true,
+                FeatureFlag.CLOUD_ACCOUNT.name to true,
+            )
+        val prefs = inMemoryPrefs(store)
+        val flags =
+            BuildFeatureFlags(
+                prefs = prefs,
+                overridesAllowed = false,
+                buildValueProvider = { false },
+            )
+
+        assertThat(flags.overridesAllowed).isFalse()
+        assertThat(flags.isMenuUnlocked()).isFalse()
+        assertThat(flags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)).isFalse()
+
+        flags.setMenuUnlocked(true)
+        flags.setOverride(FeatureFlag.CLOUD_ACCOUNT, false)
+        flags.resetAll()
+
+        assertThat(store[FeatureFlag.CLOUD_ACCOUNT.name]).isTrue()
+        assertThat(flags.isMenuUnlocked()).isFalse()
+    }
+
+    private fun inMemoryPrefs(backingMap: MutableMap<String, Boolean> = mutableMapOf()): SharedPreferences {
+        val editor =
+            mockk<SharedPreferences.Editor>(relaxed = true) {
+                every { putBoolean(any(), any()) } answers {
+                    backingMap[firstArg()] = secondArg()
+                    this@mockk
+                }
+                every { remove(any()) } answers {
+                    backingMap.remove(firstArg())
+                    this@mockk
+                }
+                every { commit() } returns true
+            }
+        return mockk {
+            every { contains(any()) } answers { backingMap.containsKey(firstArg()) }
+            every { getBoolean(any(), any()) } answers { backingMap[firstArg()] ?: secondArg() }
+            every { edit() } returns editor
+        }
     }
 }

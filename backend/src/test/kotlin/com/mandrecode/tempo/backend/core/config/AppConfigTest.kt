@@ -6,6 +6,18 @@ import org.junit.jupiter.api.assertThrows
 import kotlin.time.Duration.Companion.milliseconds
 
 class AppConfigTest {
+    private val validJwtSecret = "test-jwt-secret-with-more-than-thirty-two-bytes-012345"
+    private val validPreviousJwtSecret = "previous-jwt-secret-with-more-than-thirty-two-bytes-99"
+    private val validPepper = "test-token-pepper-with-more-than-thirty-two-bytes-abcd"
+
+    private fun validNonLocalEnv(vararg extra: Pair<String, String>): Map<String, String> =
+        buildMap {
+            put(AppConfig.ENV_DATABASE_URL, "jdbc:postgresql://prod-db:5432/tempo")
+            put(AppConfig.ENV_AUTH_JWT_SECRET, validJwtSecret)
+            put(AppConfig.ENV_AUTH_TOKEN_PEPPER, validPepper)
+            extra.forEach { (k, v) -> put(k, v) }
+        }
+
     @Test
     fun `fromEnv uses local defaults when TEMPO_ENV is local`() {
         val config = AppConfig.fromEnv(mapOf(AppConfig.ENV_TEMPO_ENV to "local"))
@@ -17,24 +29,28 @@ class AppConfigTest {
         assertThat(config.logFormat).isEqualTo(LogFormat.PRETTY)
         assertThat(config.readinessTimeoutMs).isEqualTo(AppConfig.DEFAULT_READINESS_TIMEOUT_MS)
         assertThat(config.readinessTimeout).isEqualTo(2000.milliseconds)
+        assertThat(config.authJwtSecret).isEqualTo(SecretValue(AppConfig.LOCAL_DEFAULT_AUTH_JWT_SECRET))
+        assertThat(config.authJwtPreviousSecret).isNull()
+        assertThat(config.authTokenPepper).isEqualTo(SecretValue(AppConfig.LOCAL_DEFAULT_AUTH_TOKEN_PEPPER))
+        assertThat(config.authJwtIssuer).isEqualTo(AppConfig.DEFAULT_AUTH_JWT_ISSUER)
+        assertThat(config.googleOauthClientIds).isEmpty()
+        assertThat(config.googleWebClientId).isEmpty()
+        assertThat(config.trustedProxyHops).isEqualTo(AppConfig.DEFAULT_TRUSTED_PROXY_HOPS)
     }
 
     @Test
     fun `fromEnv defaults fail-safe to PRODUCTION when TEMPO_ENV is unset or blank`() {
-        val missingDb =
+        val missingRequired =
             assertThrows<AppConfigException> {
                 AppConfig.fromEnv(emptyMap())
             }
-        assertThat(missingDb.errors).hasSize(1)
-        assertThat(missingDb.errors.single()).contains(AppConfig.ENV_DATABASE_URL)
+        assertThat(missingRequired.errors).hasSize(3)
+        assertThat(missingRequired.errors.any { it.contains(AppConfig.ENV_DATABASE_URL) }).isTrue()
+        assertThat(missingRequired.errors.any { it.contains(AppConfig.ENV_AUTH_JWT_SECRET) }).isTrue()
+        assertThat(missingRequired.errors.any { it.contains(AppConfig.ENV_AUTH_TOKEN_PEPPER) }).isTrue()
 
         val prodFallback =
-            AppConfig.fromEnv(
-                mapOf(
-                    AppConfig.ENV_TEMPO_ENV to "   ",
-                    AppConfig.ENV_DATABASE_URL to "jdbc:postgresql://prod-db:5432/tempo",
-                ),
-            )
+            AppConfig.fromEnv(validNonLocalEnv(AppConfig.ENV_TEMPO_ENV to "   "))
         assertThat(prodFallback.environment).isEqualTo(AppEnvironment.PRODUCTION)
         assertThat(prodFallback.environment.isLocal).isFalse()
         assertThat(prodFallback.logFormat).isEqualTo(LogFormat.JSON)
@@ -48,24 +64,27 @@ class AppConfigTest {
 
         val testing =
             AppConfig.fromEnv(
-                mapOf(
+                validNonLocalEnv(
                     AppConfig.ENV_TEMPO_ENV to "TESTING",
                     AppConfig.ENV_DATABASE_URL to "jdbc:postgresql://testing-db:5432/tempo",
+                    AppConfig.ENV_AUTH_JWT_PREVIOUS_SECRET to validPreviousJwtSecret,
                 ),
             )
         assertThat(testing.environment).isEqualTo(AppEnvironment.TESTING)
         assertThat(testing.environment.isLocal).isFalse()
         assertThat(testing.logFormat).isEqualTo(LogFormat.JSON)
         assertThat(testing.databaseUrl.value).isEqualTo("jdbc:postgresql://testing-db:5432/tempo")
+        assertThat(testing.authJwtPreviousSecret).isEqualTo(SecretValue(validPreviousJwtSecret))
 
         val prod =
             AppConfig.fromEnv(
-                mapOf(
+                validNonLocalEnv(
                     AppConfig.ENV_TEMPO_ENV to "production",
-                    AppConfig.ENV_DATABASE_URL to "jdbc:postgresql://prod-db:5432/tempo",
                     AppConfig.ENV_PORT to " 9090 ",
                     AppConfig.ENV_LOG_FORMAT to "pretty",
                     AppConfig.ENV_READINESS_TIMEOUT_MS to " 750 ",
+                    AppConfig.ENV_AUTH_JWT_ISSUER to "  custom-issuer  ",
+                    AppConfig.ENV_TRUSTED_PROXY_HOPS to " 3 ",
                 ),
             )
         assertThat(prod.environment).isEqualTo(AppEnvironment.PRODUCTION)
@@ -73,6 +92,9 @@ class AppConfigTest {
         assertThat(prod.logFormat).isEqualTo(LogFormat.PRETTY)
         assertThat(prod.readinessTimeoutMs).isEqualTo(750)
         assertThat(prod.readinessTimeout).isEqualTo(750.milliseconds)
+        assertThat(prod.authJwtIssuer).isEqualTo("custom-issuer")
+        assertThat(prod.trustedProxyHops).isEqualTo(3)
+        assertThat(prod.authJwtPreviousSecret).isNull()
     }
 
     @Test
@@ -99,14 +121,16 @@ class AppConfigTest {
     }
 
     @Test
-    fun `fromEnv requires explicit non-blank DATABASE_URL in testing and production`() {
+    fun `fromEnv requires explicit non-blank DATABASE_URL and auth secrets in testing and production`() {
         for (envName in listOf("testing", "production")) {
             val missing =
                 assertThrows<AppConfigException> {
                     AppConfig.fromEnv(mapOf(AppConfig.ENV_TEMPO_ENV to envName))
                 }
-            assertThat(missing.errors).hasSize(1)
-            assertThat(missing.errors.single()).contains(AppConfig.ENV_DATABASE_URL)
+            assertThat(missing.errors).hasSize(3)
+            assertThat(missing.errors.any { it.contains(AppConfig.ENV_DATABASE_URL) }).isTrue()
+            assertThat(missing.errors.any { it.contains(AppConfig.ENV_AUTH_JWT_SECRET) }).isTrue()
+            assertThat(missing.errors.any { it.contains(AppConfig.ENV_AUTH_TOKEN_PEPPER) }).isTrue()
 
             val blank =
                 assertThrows<AppConfigException> {
@@ -114,12 +138,59 @@ class AppConfigTest {
                         mapOf(
                             AppConfig.ENV_TEMPO_ENV to envName,
                             AppConfig.ENV_DATABASE_URL to "   ",
+                            AppConfig.ENV_AUTH_JWT_SECRET to "  ",
+                            AppConfig.ENV_AUTH_TOKEN_PEPPER to "\t",
                         ),
                     )
                 }
-            assertThat(blank.errors).hasSize(1)
-            assertThat(blank.errors.single()).contains(AppConfig.ENV_DATABASE_URL)
+            assertThat(blank.errors).hasSize(3)
+            assertThat(blank.errors.any { it.contains(AppConfig.ENV_DATABASE_URL) }).isTrue()
+            assertThat(blank.errors.any { it.contains(AppConfig.ENV_AUTH_JWT_SECRET) }).isTrue()
+            assertThat(blank.errors.any { it.contains(AppConfig.ENV_AUTH_TOKEN_PEPPER) }).isTrue()
         }
+    }
+
+    @Test
+    fun `fromEnv rejects short auth secrets without echoing secret material`() {
+        val shortJwt = "too-short-jwt-secret"
+        val shortPrevious = "too-short-prev-secret"
+        val shortPepper = "too-short-pepper"
+
+        val exception =
+            assertThrows<AppConfigException> {
+                AppConfig.fromEnv(
+                    mapOf(
+                        AppConfig.ENV_TEMPO_ENV to "local",
+                        AppConfig.ENV_AUTH_JWT_SECRET to shortJwt,
+                        AppConfig.ENV_AUTH_JWT_PREVIOUS_SECRET to shortPrevious,
+                        AppConfig.ENV_AUTH_TOKEN_PEPPER to shortPepper,
+                    ),
+                )
+            }
+
+        assertThat(exception.errors).hasSize(3)
+        assertThat(exception.errors.any { it.contains(AppConfig.ENV_AUTH_JWT_SECRET) }).isTrue()
+        assertThat(exception.errors.any { it.contains(AppConfig.ENV_AUTH_JWT_PREVIOUS_SECRET) }).isTrue()
+        assertThat(exception.errors.any { it.contains(AppConfig.ENV_AUTH_TOKEN_PEPPER) }).isTrue()
+        assertThat(exception.message).doesNotContain(shortJwt)
+        assertThat(exception.message).doesNotContain(shortPrevious)
+        assertThat(exception.message).doesNotContain(shortPepper)
+    }
+
+    @Test
+    fun `fromEnv treats blank AUTH_JWT_PREVIOUS_SECRET as null and blank AUTH_JWT_ISSUER as default`() {
+        val config =
+            AppConfig.fromEnv(
+                validNonLocalEnv(
+                    AppConfig.ENV_TEMPO_ENV to "production",
+                    AppConfig.ENV_AUTH_JWT_PREVIOUS_SECRET to "   ",
+                    AppConfig.ENV_AUTH_JWT_ISSUER to "   ",
+                ),
+            )
+        assertThat(config.authJwtPreviousSecret).isNull()
+        assertThat(config.authJwtIssuer).isEqualTo(AppConfig.DEFAULT_AUTH_JWT_ISSUER)
+        assertThat(config.googleOauthClientIds).isEmpty()
+        assertThat(config.googleWebClientId).isEmpty()
     }
 
     @Test
@@ -166,12 +237,14 @@ class AppConfigTest {
                 )
             }
 
-        assertThat(exception.errors).hasSize(4)
+        assertThat(exception.errors).hasSize(6)
         assertThat(exception.errors.any { it.contains(AppConfig.ENV_PORT) }).isTrue()
         assertThat(exception.errors.any { it.contains(AppConfig.ENV_DATABASE_URL) }).isTrue()
         assertThat(exception.errors.any { it.contains(AppConfig.ENV_LOG_FORMAT) }).isTrue()
         assertThat(exception.errors.any { it.contains(AppConfig.ENV_READINESS_TIMEOUT_MS) }).isTrue()
-        assertThat(exception.message).contains("4 errors")
+        assertThat(exception.errors.any { it.contains(AppConfig.ENV_AUTH_JWT_SECRET) }).isTrue()
+        assertThat(exception.errors.any { it.contains(AppConfig.ENV_AUTH_TOKEN_PEPPER) }).isTrue()
+        assertThat(exception.message).contains("6 errors")
     }
 
     @Test
@@ -203,22 +276,40 @@ class AppConfigTest {
             assertThat(exception.errors).hasSize(1)
             assertThat(exception.errors.single()).contains(AppConfig.ENV_READINESS_TIMEOUT_MS)
         }
+
+        for (badHops in listOf("0", "-2", "abc")) {
+            val exception =
+                assertThrows<AppConfigException> {
+                    AppConfig.fromEnv(
+                        mapOf(
+                            AppConfig.ENV_TEMPO_ENV to "local",
+                            AppConfig.ENV_TRUSTED_PROXY_HOPS to badHops,
+                        ),
+                    )
+                }
+            assertThat(exception.errors).hasSize(1)
+            assertThat(exception.errors.single()).contains(AppConfig.ENV_TRUSTED_PROXY_HOPS)
+        }
     }
 
     @Test
-    fun `secret databaseUrl is redacted in SecretValue, AppConfig toString, and toSafeSummary`() {
+    fun `all secrets are redacted in SecretValue, AppConfig toString, and toSafeSummary`() {
         val secretUrl = "jdbc:postgresql://user:super-secret-pass-9876@prod-host.eu:5432/tempo_prod"
         val config =
             AppConfig.fromEnv(
                 mapOf(
                     AppConfig.ENV_TEMPO_ENV to "production",
                     AppConfig.ENV_DATABASE_URL to secretUrl,
+                    AppConfig.ENV_AUTH_JWT_SECRET to validJwtSecret,
+                    AppConfig.ENV_AUTH_JWT_PREVIOUS_SECRET to validPreviousJwtSecret,
+                    AppConfig.ENV_AUTH_TOKEN_PEPPER to validPepper,
                 ),
             )
 
         assertThat(config.databaseUrl.toString()).isEqualTo(SecretValue.REDACTED)
-        assertThat(config.databaseUrl.toString()).doesNotContain("super-secret-pass-9876")
-        assertThat(config.databaseUrl.toString()).doesNotContain("prod-host.eu")
+        assertThat(config.authJwtSecret.toString()).isEqualTo(SecretValue.REDACTED)
+        assertThat(config.authJwtPreviousSecret.toString()).isEqualTo(SecretValue.REDACTED)
+        assertThat(config.authTokenPepper.toString()).isEqualTo(SecretValue.REDACTED)
 
         val safeSummary = config.toSafeSummary()
         val renderedToString = config.toString()
@@ -228,9 +319,71 @@ class AppConfigTest {
         assertThat(safeSummary).contains("port=8080")
         assertThat(safeSummary).contains("logFormat=JSON")
         assertThat(safeSummary).contains("readinessTimeoutMs=2000")
+        assertThat(safeSummary).contains("trustedProxyHops=1")
         assertThat(safeSummary).contains("databaseUrl=${SecretValue.REDACTED}")
+        assertThat(safeSummary).contains("authJwtSecret=${SecretValue.REDACTED}")
+        assertThat(safeSummary).contains("authJwtPreviousSecret=${SecretValue.REDACTED}")
+        assertThat(safeSummary).contains("authTokenPepper=${SecretValue.REDACTED}")
         assertThat(safeSummary).doesNotContain("super-secret-pass-9876")
         assertThat(safeSummary).doesNotContain(secretUrl)
+        assertThat(safeSummary).doesNotContain(validJwtSecret)
+        assertThat(safeSummary).doesNotContain(validPreviousJwtSecret)
+        assertThat(safeSummary).doesNotContain(validPepper)
+
+        val withoutPrevious = AppConfig.localDefaults()
+        assertThat(withoutPrevious.toSafeSummary()).contains("authJwtPreviousSecret=null")
+    }
+
+    @Test
+    fun `fromEnv parses GOOGLE_OAUTH_CLIENT_IDS comma-separated list with trimming and deduplication`() {
+        val config =
+            AppConfig.fromEnv(
+                mapOf(
+                    AppConfig.ENV_TEMPO_ENV to "local",
+                    AppConfig.ENV_GOOGLE_OAUTH_CLIENT_IDS to
+                        " client-a.apps.googleusercontent.com , , client-b.apps.googleusercontent.com , " +
+                        "client-a.apps.googleusercontent.com ",
+                ),
+            )
+        assertThat(config.googleOauthClientIds)
+            .containsExactly(
+                "client-a.apps.googleusercontent.com",
+                "client-b.apps.googleusercontent.com",
+            ).inOrder()
+        assertThat(config.toSafeSummary()).contains("googleOauthClientIdsCount=2")
+
+        val blank =
+            AppConfig.fromEnv(
+                mapOf(
+                    AppConfig.ENV_TEMPO_ENV to "local",
+                    AppConfig.ENV_GOOGLE_OAUTH_CLIENT_IDS to "  ,  ",
+                ),
+            )
+        assertThat(blank.googleOauthClientIds).isEmpty()
+    }
+
+    @Test
+    fun `fromEnv parses optional GOOGLE_WEB_CLIENT_ID with trimming and safe summary flag`() {
+        val configured =
+            AppConfig.fromEnv(
+                mapOf(
+                    AppConfig.ENV_TEMPO_ENV to "local",
+                    AppConfig.ENV_GOOGLE_WEB_CLIENT_ID to "  web-client.apps.googleusercontent.com  ",
+                ),
+            )
+        assertThat(configured.googleWebClientId).isEqualTo("web-client.apps.googleusercontent.com")
+        assertThat(configured.toSafeSummary()).contains("googleWebClientIdConfigured=true")
+        assertThat(configured.toSafeSummary()).doesNotContain("web-client.apps.googleusercontent.com")
+
+        val blank =
+            AppConfig.fromEnv(
+                mapOf(
+                    AppConfig.ENV_TEMPO_ENV to "local",
+                    AppConfig.ENV_GOOGLE_WEB_CLIENT_ID to "   ",
+                ),
+            )
+        assertThat(blank.googleWebClientId).isEmpty()
+        assertThat(blank.toSafeSummary()).contains("googleWebClientIdConfigured=false")
     }
 
     @Test
