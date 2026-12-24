@@ -9,6 +9,7 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,7 +24,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -166,23 +172,37 @@ private fun ExpandedRailPill(
     onItemClick: (NavigationItem) -> Unit,
     sessionSlot: (@Composable (Modifier) -> Unit)?,
 ) {
-    Column(
+    val selectedIndex = items.indexOfFirst { currentRoute == it.route }
+    var isSelectedPressed by remember { mutableStateOf(false) }
+    LaunchedEffect(selectedIndex) { isSelectedPressed = false }
+    val indicatorCornerRadius by rememberIndicatorCornerRadius(isSelectedPressed)
+
+    NavPillIndicatorContainer(
+        selectedIndex = selectedIndex,
+        axis = IndicatorAxis.Vertical,
+        indicatorColor = MaterialTheme.colorScheme.primary,
+        cornerRadius = indicatorCornerRadius,
         modifier =
             Modifier
                 .width(FloatingRailExpandedSurfaceWidth)
                 .padding(horizontal = FloatingToolbarRailSurfacePadding, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(FloatingToolbarItemSpacing),
-    ) {
-        items.forEach { item ->
-            val selected = currentRoute == item.route
-            if (item.tab == TempoTab.FOCUS && sessionSlot != null) {
-                sessionSlot(Modifier.fillMaxWidth())
-            } else {
-                ExpandedRailNavigationRow(
-                    item = item,
-                    selected = selected,
-                    onClick = { onItemClick(item) },
-                )
+    ) { slotModifier ->
+        Column(
+            verticalArrangement = Arrangement.spacedBy(FloatingToolbarItemSpacing),
+        ) {
+            items.forEachIndexed { index, item ->
+                val selected = index == selectedIndex
+                if (item.tab == TempoTab.FOCUS && sessionSlot != null) {
+                    sessionSlot(slotModifier(index).fillMaxWidth())
+                } else {
+                    ExpandedRailNavigationRow(
+                        item = item,
+                        selected = selected,
+                        onClick = { onItemClick(item) },
+                        modifier = slotModifier(index),
+                        onPressedChange = { pressed -> if (selected) isSelectedPressed = pressed },
+                    )
+                }
             }
         }
     }
@@ -195,21 +215,35 @@ private fun CompactRailPill(
     onItemClick: (NavigationItem) -> Unit,
     sessionSlot: (@Composable (Modifier) -> Unit)?,
 ) {
-    Column(
+    val selectedIndex = items.indexOfFirst { currentRoute == it.route }
+    var isSelectedPressed by remember { mutableStateOf(false) }
+    LaunchedEffect(selectedIndex) { isSelectedPressed = false }
+    val indicatorCornerRadius by rememberIndicatorCornerRadius(isSelectedPressed)
+
+    NavPillIndicatorContainer(
+        selectedIndex = selectedIndex,
+        axis = IndicatorAxis.Vertical,
+        indicatorColor = MaterialTheme.colorScheme.primary,
+        cornerRadius = indicatorCornerRadius,
         modifier = Modifier.padding(horizontal = FloatingToolbarRailSurfacePadding, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(FloatingToolbarItemSpacing),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        items.forEach { item ->
-            val selected = currentRoute == item.route
-            if (item.tab == TempoTab.FOCUS && sessionSlot != null) {
-                sessionSlot(Modifier)
-            } else {
-                ToolbarNavigationButton(
-                    item = item,
-                    selected = selected,
-                    onClick = { onItemClick(item) },
-                )
+    ) { slotModifier ->
+        Column(
+            verticalArrangement = Arrangement.spacedBy(FloatingToolbarItemSpacing),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            items.forEachIndexed { index, item ->
+                val selected = index == selectedIndex
+                if (item.tab == TempoTab.FOCUS && sessionSlot != null) {
+                    sessionSlot(slotModifier(index))
+                } else {
+                    ToolbarNavigationButton(
+                        item = item,
+                        selected = selected,
+                        onClick = { onItemClick(item) },
+                        modifier = slotModifier(index),
+                        onPressedChange = { pressed -> if (selected) isSelectedPressed = pressed },
+                    )
+                }
             }
         }
     }
@@ -222,22 +256,36 @@ private fun BottomBarPill(
     onItemClick: (NavigationItem) -> Unit,
     sessionSlot: (@Composable (Modifier) -> Unit)?,
 ) {
-    Row(
+    val selectedIndex = items.indexOfFirst { currentRoute == it.route }
+    var isSelectedPressed by remember { mutableStateOf(false) }
+    LaunchedEffect(selectedIndex) { isSelectedPressed = false }
+    val indicatorCornerRadius by rememberIndicatorCornerRadius(isSelectedPressed)
+
+    NavPillIndicatorContainer(
+        selectedIndex = selectedIndex,
+        axis = IndicatorAxis.Horizontal,
+        indicatorColor = MaterialTheme.colorScheme.primary,
+        cornerRadius = indicatorCornerRadius,
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(FloatingToolbarItemSpacing, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        items.forEach { item ->
-            val selected = currentRoute == item.route
-            if (item.tab == TempoTab.FOCUS && sessionSlot != null) {
-                sessionSlot(Modifier)
-            } else {
-                ToolbarNavigationButton(
-                    item = item,
-                    selected = selected,
-                    onClick = { onItemClick(item) },
-                    expandsWhenSelected = true,
-                )
+    ) { slotModifier ->
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(FloatingToolbarItemSpacing, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEachIndexed { index, item ->
+                val selected = index == selectedIndex
+                if (item.tab == TempoTab.FOCUS && sessionSlot != null) {
+                    sessionSlot(slotModifier(index))
+                } else {
+                    ToolbarNavigationButton(
+                        item = item,
+                        selected = selected,
+                        onClick = { onItemClick(item) },
+                        modifier = slotModifier(index),
+                        expandsWhenSelected = true,
+                        onPressedChange = { pressed -> if (selected) isSelectedPressed = pressed },
+                    )
+                }
             }
         }
     }
@@ -269,23 +317,31 @@ private fun ToolbarNavigationButton(
     item: NavigationItem,
     selected: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     expandsWhenSelected: Boolean = false,
+    onPressedChange: (Boolean) -> Unit = {},
 ) {
     val (interactionSource, cornerRadius) =
         rememberPressableButtonAnimation(
             baseRadius = FloatingToolbarItemSize / 2,
             pressedRadius = FloatingToolbarPressedRadius,
         )
-    val colors = navigationItemColors(selected)
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val currentOnPressedChange by rememberUpdatedState(onPressedChange)
+    LaunchedEffect(selected, isPressed) {
+        if (selected) currentOnPressedChange(isPressed)
+    }
+
+    val contentColor = navigationItemContentColor(selected)
     val title = stringResource(item.titleRes)
 
     Surface(
         onClick = onClick,
-        modifier = Modifier.height(FloatingToolbarItemSize).widthIn(min = FloatingToolbarItemSize),
+        modifier = modifier.height(FloatingToolbarItemSize).widthIn(min = FloatingToolbarItemSize),
         interactionSource = interactionSource,
         shape = RoundedCornerShape(cornerRadius.value),
-        color = colors.container,
-        contentColor = colors.content,
+        color = Color.Transparent,
+        contentColor = contentColor,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = NavigationItemIconInset),
@@ -318,27 +374,17 @@ private fun ToolbarNavigationButton(
     }
 }
 
-/** The fill and content colours of a navigation item, eased between the two states. */
+/** The content colour of a navigation item, eased as the moving indicator arrives or leaves. */
 @Composable
-private fun navigationItemColors(selected: Boolean): NavigationItemColors {
-    val container by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        animationSpec = tween(TempoMotionTokens.DURATION_STANDARD_MILLIS),
-        label = "navigationItemContainer",
-    )
+private fun navigationItemContentColor(selected: Boolean): Color {
     val content by animateColorAsState(
         targetValue =
             if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-        animationSpec = tween(TempoMotionTokens.DURATION_STANDARD_MILLIS),
+        animationSpec = tween(TempoMotionTokens.DURATION_MEDIUM_MILLIS),
         label = "navigationItemContent",
     )
-    return NavigationItemColors(container, content)
+    return content
 }
-
-private data class NavigationItemColors(
-    val container: Color,
-    val content: Color,
-)
 
 /** Centres the 24dp icon in the item, and keeps that inset when the label opens beside it. */
 private val NavigationItemIconInset = (FloatingToolbarItemSize - 24.dp) / 2
@@ -352,6 +398,8 @@ private fun ExpandedRailNavigationRow(
     item: NavigationItem,
     selected: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onPressedChange: (Boolean) -> Unit = {},
 ) {
     val iconRes =
         if (selected) {
@@ -365,18 +413,23 @@ private fun ExpandedRailNavigationRow(
             baseRadius = FloatingToolbarItemSize / 2,
             pressedRadius = FloatingToolbarPressedRadius,
         )
-    val colors = navigationItemColors(selected)
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val currentOnPressedChange by rememberUpdatedState(onPressedChange)
+    LaunchedEffect(selected, isPressed) {
+        if (selected) currentOnPressedChange(isPressed)
+    }
+    val contentColor = navigationItemContentColor(selected)
 
     Surface(
         onClick = onClick,
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .height(FloatingToolbarItemSize),
         interactionSource = interactionSource,
         shape = RoundedCornerShape(cornerRadius.value),
-        color = colors.container,
-        contentColor = colors.content,
+        color = Color.Transparent,
+        contentColor = contentColor,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = MaterialTheme.spacing.default),

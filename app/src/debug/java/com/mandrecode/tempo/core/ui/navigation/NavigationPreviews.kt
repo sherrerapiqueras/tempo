@@ -369,3 +369,62 @@ private fun ExpandedRailHierarchyPreview() {
         }
     }
 }
+
+@Preview(name = "Moving indicator · bottom bar · light", showBackground = true, device = "id:pixel_9")
+@Preview(
+    name = "Moving indicator · bottom bar · dark",
+    showBackground = true,
+    device = "id:pixel_9",
+    uiMode = Configuration.UI_MODE_NIGHT_YES,
+)
+@Composable
+private fun NavPillIndicatorHorizontalPreview() {
+    TempoTheme {
+        Surface(
+            shape = RoundedCornerShape(36.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
+            NavPillIndicatorContainer(
+                selectedIndex = 1,
+                axis = IndicatorAxis.Horizontal,
+                indicatorColor = MaterialTheme.colorScheme.primary,
+                cornerRadius = FloatingToolbarItemSize / 2,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            ) { slotModifier ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(FloatingToolbarItemSpacing),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_routine_outlined),
+                        contentDescription = stringResource(R.string.routines),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = slotModifier(0).size(FloatingToolbarItemSize).padding(12.dp),
+                    )
+                    Row(
+                        modifier = slotModifier(1).height(FloatingToolbarItemSize).padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_focus),
+                            contentDescription = stringResource(R.string.focus),
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                        )
+                        Text(
+                            text = stringResource(R.string.focus),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    }
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_tasks_outlined),
+                        contentDescription = stringResource(R.string.tasks),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = slotModifier(2).size(FloatingToolbarItemSize).padding(12.dp),
+                    )
+                }
+            }
+        }
+    }
+}

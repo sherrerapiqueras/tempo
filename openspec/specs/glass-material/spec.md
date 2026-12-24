@@ -28,17 +28,25 @@ Content components (cards, chips, toggle buttons, secondary buttons, neutral pil
 - **THEN** the chosen option rounds out into a clean, solid colour, and no option is outlined
 
 ### Requirement: The selected tab shows its name
-On the bottom navigation bar the selected tab SHALL be filled with the primary colour and widen to show its name beside the icon, easing between tabs as the selection moves; the others SHALL stay icons. Rails SHALL fill the selected item with the same colour.
+On the bottom navigation bar the selected tab SHALL be highlighted by a single moving primary-coloured pill that glides elastically from the previous tab's bounds to the newly selected tab as it widens to show its name beside the icon; unselected tabs SHALL stay icons. Rails SHALL use the same moving primary-coloured indicator vertically between slots, hiding it smoothly when no tab is selected.
 
 #### Scenario: Switching tabs
-- **WHEN** the user goes from Tasks to Routines
-- **THEN** the Tasks pill shrinks back to an icon while the Routines one widens to show its name
+- **WHEN** the user goes from Tasks to Routines on the bottom bar
+- **THEN** the primary indicator stretches and glides from the Tasks slot to the Routines slot while Tasks shrinks back to an icon and Routines widens to show its name
+
+#### Scenario: Switching tabs on a rail
+- **WHEN** the user switches between tabs on a compact or expanded floating rail
+- **THEN** the primary indicator stretches and glides vertically from the previous slot to the newly selected slot
+
+#### Scenario: Selecting Settings on a rail
+- **WHEN** the user opens Settings from a floating rail so no navigation tab is selected
+- **THEN** the moving primary indicator hides cleanly without leaving a stuck highlight on the previous tab
 
 #### Scenario: A focus session is running
 - **WHEN** a session is running and the user is on Focus
 - **THEN** Focus is the ordinary selected tab, like any other
 - **WHEN** the user moves to another tab
-- **THEN** the session pill takes the Focus slot and shows its countdown wherever the bar has room for it
+- **THEN** the primary indicator moves to the newly selected tab and the session pill takes the Focus slot, showing its countdown wherever the bar has room for it
 
 ### Requirement: Tab headers carry the brand
 On phones, the Tasks, Routines and Focus headers SHALL show "Tempo" rather than the tab's name, since the selected tab in the bottom bar already names it. Where the tabs are unlabelled icons (the narrow rail), the header SHALL keep the section's name. Settings SHALL keep its own title.
