@@ -3,6 +3,7 @@ package com.mandrecode.tempo.features.settings.presentation
 import android.content.Context
 import android.content.SharedPreferences
 import com.google.common.truth.Truth.assertThat
+import com.mandrecode.tempo.core.data.preferences.FeatureFlagOverrides
 import com.mandrecode.tempo.core.data.preferences.ThemePreferencesRepository
 import com.mandrecode.tempo.core.data.preferences.VacationModePreferencesImpl
 import com.mandrecode.tempo.core.domain.model.FeatureFlag
@@ -13,6 +14,7 @@ import com.mandrecode.tempo.core.domain.repository.VacationModeRepository
 import com.mandrecode.tempo.features.backup.domain.repository.BackupRepository
 import com.mandrecode.tempo.features.backup.domain.usecase.ExportBackupUseCase
 import com.mandrecode.tempo.features.backup.domain.usecase.ImportBackupUseCase
+import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveCloudAccountUseCase
 import com.mandrecode.tempo.features.focus.domain.repository.FocusSessionRepository
 import com.mandrecode.tempo.features.tasks.domain.repository.CompletedTaskRetentionPreferences
 import com.mandrecode.tempo.features.tasks.domain.repository.MissedReminderPreferences
@@ -187,14 +189,17 @@ class SettingsViewModelVacationModeTest {
                 mockk<BackupRepository>(relaxed = true),
                 mockk<BackupFileDataSource>(relaxed = true),
             ),
-            driveBackupDelegate(),
+            SettingsFeatureFlagsDelegate(mockk<FeatureFlagOverrides>(relaxed = true)),
             vacationModeRepository,
             mockk<FocusSessionRepository>(relaxed = true) {
                 every { defaultLengthMinutes } returns MutableStateFlow(25)
                 every { breakLengthMinutes } returns MutableStateFlow(5)
             },
             mockk<TodayWidgetRefresher>(relaxed = true),
-            FeatureFlags.of(FeatureFlag.DRIVE_BACKUP to true),
+            FeatureFlags.of(),
+            mockk<ObserveCloudAccountUseCase> {
+                every { this@mockk.invoke() } returns MutableStateFlow(null)
+            },
         )
     }
 

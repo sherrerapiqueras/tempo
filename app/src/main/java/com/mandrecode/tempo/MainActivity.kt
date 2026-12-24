@@ -15,9 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -28,6 +26,9 @@ import androidx.navigation3.runtime.NavKey
 import com.mandrecode.tempo.core.data.local.security.DatabaseWarmupSignal
 import com.mandrecode.tempo.core.data.preferences.NavigationPreferencesRepository
 import com.mandrecode.tempo.core.data.preferences.ThemePreferencesRepository
+import com.mandrecode.tempo.core.di.IoDispatcher
+import com.mandrecode.tempo.core.domain.model.FeatureFlag
+import com.mandrecode.tempo.core.domain.model.FeatureFlags
 import com.mandrecode.tempo.core.domain.model.TempoTab
 import com.mandrecode.tempo.core.domain.model.ThemeMode
 import com.mandrecode.tempo.core.ui.MainViewModel
@@ -43,18 +44,19 @@ import com.mandrecode.tempo.core.ui.navigation.tabViewModel
 import com.mandrecode.tempo.core.ui.navigation.tabViewModelKey
 import com.mandrecode.tempo.core.ui.theme.ApplyApplicationNightMode
 import com.mandrecode.tempo.core.ui.theme.TempoTheme
+import com.mandrecode.tempo.features.cloud.domain.repository.CloudAccountRepository
 import com.mandrecode.tempo.features.focus.domain.repository.FocusSessionRepository
 import com.mandrecode.tempo.features.focus.presentation.FocusViewModel
 import com.mandrecode.tempo.features.routines.presentation.RoutinesViewModel
 import com.mandrecode.tempo.features.tasks.presentation.TasksViewModel
 import com.mandrecode.tempo.features.widget.presentation.TodayWidget
-import com.mandrecode.tempo.infrastructure.backup.drive.DriveBackupNotifier
 import com.mandrecode.tempo.infrastructure.reminders.ReminderRefreshScheduler
 import com.mandrecode.tempo.infrastructure.reminders.receivers.HabitReminderReceiver
 import com.mandrecode.tempo.infrastructure.reminders.receivers.MarkAsCompletedReceiver
 import com.mandrecode.tempo.infrastructure.reminders.receivers.TaskReminderReceiver
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
@@ -77,6 +79,16 @@ class MainActivity :
     @Inject
     lateinit var databaseWarmupSignal: DatabaseWarmupSignal
 
+    @Inject
+    lateinit var featureFlags: FeatureFlags
+
+    @Inject
+    lateinit var cloudAccountRepository: dagger.Lazy<CloudAccountRepository>
+
+    @Inject
+    @IoDispatcher
+    lateinit var ioDispatcher: CoroutineDispatcher
+
     private val mainViewModel: MainViewModel by viewModels()
 
     override val startupContentGate = StartupContentGate()
@@ -84,24 +96,20 @@ class MainActivity :
     // Triggers for navigation
     private val routinesNavigationTrigger = mutableLongStateOf(0L)
     private val tasksNavigationTrigger = mutableLongStateOf(0L)
-    private val settingsNavigationTrigger = mutableLongStateOf(0L)
-
-    /** Set by a Drive backup failure notification (#306); Settings opens its Drive page, then clears it. */
-    private val driveBackupPageRequested = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
 
         // Hold the system splash screen — which users already expect to sit on briefly — until
-        // the encrypted database has finished its startup warm-up (see TempoApp.onCreate), or
+        // the database has finished its startup warm-up (see TempoApp.onCreate), or
         // MAX_SPLASH_HOLD_MS elapses, whichever comes first. Without this, the splash dismisses
         // on first frame (near-instant, since MainUiState.Loading only depends on DataStore
-        // preferences, not the database) and the SQLCipher key-derivation delay instead shows up
-        // moments later as the in-app loading indicator on whichever screen needs DAO data first
-        // — a much more jarring place for a startup cost to become visible. The bound keeps a
-        // slow device or a failed warm-up (see DatabaseWarmupSignal) from holding the splash
-        // indefinitely.
+        // preferences, not the database) and any DB open or one-time migration delay instead
+        // shows up moments later as the in-app loading indicator on whichever screen needs DAO
+        // data first — a much more jarring place for a startup cost to become visible. The bound
+        // keeps a slow device or a failed warm-up (see DatabaseWarmupSignal) from holding the
+        // splash indefinitely.
         //
         // It also holds while the app's own settings are loading and while the first screen is
         // still fetching its first content (StartupContentGate), so the splash hands over to a
@@ -190,9 +198,6 @@ class MainActivity :
                                     focusSessionRepository = focusSessionRepository,
                                     routinesNavigationTrigger = routinesNavigationTrigger.longValue,
                                     tasksNavigationTrigger = tasksNavigationTrigger.longValue,
-                                    settingsNavigationTrigger = settingsNavigationTrigger.longValue,
-                                    driveBackupPageRequested = driveBackupPageRequested.value,
-                                    onDriveBackupPageOpen = { driveBackupPageRequested.value = false },
                                     pendingNotificationAction = pendingNotificationAction,
                                     onConsumePendingNotificationAction = {
                                         mainViewModel.consumePendingNotificationAction()
@@ -217,6 +222,24 @@ class MainActivity :
         }
 
         handleIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)) return
+        // Re-check Block Store status/restore after returning from Settings (e.g., setting a device lock).
+        lifecycleScope.launch(ioDispatcher) {
+            databaseWarmupSignal.isReady.first { it }
+            try {
+                cloudAccountRepository.get().checkSecretRestore()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (
+                @Suppress("TooGenericExceptionCaught") _: Exception,
+            ) {
+                // Best-effort local probe; never interrupt resuming the app.
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -298,12 +321,6 @@ class MainActivity :
         ) {
             tasksNavigationTrigger.longValue++
             intent.removeExtra(TaskReminderReceiver.EXTRA_OPEN_TASKS)
-        }
-        // A Drive backup failure the user has to fix (#306): the fix is on Settings' Drive backup page.
-        if (intent.getBooleanExtra(DriveBackupNotifier.EXTRA_OPEN_SETTINGS, false)) {
-            driveBackupPageRequested.value = true
-            settingsNavigationTrigger.longValue++
-            intent.removeExtra(DriveBackupNotifier.EXTRA_OPEN_SETTINGS)
         }
 
         // Launched from the home-screen quick-add-task widget. Guarded by the notification

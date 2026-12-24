@@ -52,6 +52,35 @@ class KeystoreDbPassphraseProvider
                 }
             }
 
+        override suspend fun getExistingPassphrase(): ByteArray =
+            withContext(Dispatchers.IO) {
+                mutex.withLock {
+                    val storedBlob =
+                        securePrefs().getString(KEY_PASSPHRASE_BLOB, null)
+                            ?: throw UnrecoverableDatabaseKeyException(
+                                "Encrypted database exists but its stored key blob is missing",
+                            )
+                    decryptBlob(storedBlob)
+                }
+            }
+
+        @SuppressLint("UseKtx")
+        override suspend fun clearPassphrase() {
+            withContext(Dispatchers.IO) {
+                mutex.withLock {
+                    runCatching {
+                        securePrefs().edit().clear().commit()
+                    }
+                    runCatching {
+                        val store = keyStore()
+                        if (store.containsAlias(KEY_ALIAS)) {
+                            store.deleteEntry(KEY_ALIAS)
+                        }
+                    }
+                }
+            }
+        }
+
         private fun securePrefs(): SharedPreferences =
             context.getSharedPreferences(
                 SECURE_PREFS_FILE_NAME,
@@ -66,21 +95,9 @@ class KeystoreDbPassphraseProvider
          * rather than silently minting a new passphrase that would orphan real user data.
          */
         private fun decryptBlob(blob: String): ByteArray {
-            val (iv, ciphertext) = parseBlob(blob)
+            val (iv, ciphertext) = parseStoredBlob(blob, BLOB_SEPARATOR)
             val key = requireKeystoreKey()
             return decryptWithKey(key, iv, ciphertext)
-        }
-
-        private fun parseBlob(blob: String): Pair<ByteArray, ByteArray> {
-            val parts = blob.split(BLOB_SEPARATOR, limit = 2)
-            if (parts.size != 2) {
-                throw UnrecoverableDatabaseKeyException("Stored database key blob is malformed")
-            }
-            return try {
-                Base64.Default.decode(parts[0]) to Base64.Default.decode(parts[1])
-            } catch (e: IllegalArgumentException) {
-                throw UnrecoverableDatabaseKeyException("Stored database key blob is not valid base64", e)
-            }
         }
 
         private fun requireKeystoreKey(): SecretKey =
@@ -182,3 +199,19 @@ class KeystoreDbPassphraseProvider
             const val PASSPHRASE_LENGTH_BYTES = 32
         }
     }
+
+@OptIn(ExperimentalEncodingApi::class)
+private fun parseStoredBlob(
+    blob: String,
+    separator: String,
+): Pair<ByteArray, ByteArray> {
+    val parts = blob.split(separator, limit = 2)
+    if (parts.size != 2) {
+        throw UnrecoverableDatabaseKeyException("Stored database key blob is malformed")
+    }
+    return try {
+        Base64.Default.decode(parts[0]) to Base64.Default.decode(parts[1])
+    } catch (e: IllegalArgumentException) {
+        throw UnrecoverableDatabaseKeyException("Stored database key blob is not valid base64", e)
+    }
+}

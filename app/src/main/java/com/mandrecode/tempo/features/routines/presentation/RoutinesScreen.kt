@@ -153,6 +153,7 @@ fun RoutinesScreen(
             RoutinesFloatingBarState(
                 visible = showAddHabitRailButton,
                 onAddHabit = onShowHabitBottomSheet,
+                onReselect = { viewModel.onEvent(RoutinesContract.UiEvent.SelectToday) },
             ),
         )
     }

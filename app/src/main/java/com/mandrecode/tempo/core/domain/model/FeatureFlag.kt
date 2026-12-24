@@ -14,12 +14,12 @@ enum class FeatureFlag(
     val description: String,
 ) {
     /**
-     * Google Drive backup and restore (#306, #307). Off in release until the OAuth consent screen
-     * is in production: until then only listed test users can authorise the app.
+     * Anonymous cloud account and device management (#290). Off in release until cloud
+     * collaboration milestone #274 ships.
      */
-    DRIVE_BACKUP(
-        activationIssue = 565,
-        description = "Google Drive backup and restore",
+    CLOUD_ACCOUNT(
+        activationIssue = 274,
+        description = "Anonymous cloud account and device management",
     ),
 }
 

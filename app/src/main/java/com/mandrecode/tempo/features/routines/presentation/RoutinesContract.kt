@@ -184,6 +184,8 @@ object RoutinesContract {
             val date: LocalDate,
         ) : UiEvent
 
+        data object SelectToday : UiEvent
+
         // Permissions
         data object DismissPermissionRequestDialog : UiEvent
 

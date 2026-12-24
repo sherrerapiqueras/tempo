@@ -11,6 +11,7 @@ import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.LoggerFactory
+import java.sql.Connection
 import java.sql.SQLException
 import java.util.UUID
 
@@ -24,7 +25,25 @@ private const val HEALTH_CHECK_SQL = "SELECT 1"
 class AccountTransactionScope internal constructor(
     val accountId: UUID,
     val transaction: JdbcTransaction,
-)
+) {
+    /**
+     * Temporarily switches the transaction-local `app.current_account_id` binding to [newAccountId]
+     * inside this same PostgreSQL transaction (for post-merge updates on a re-homed device or
+     * target-account reads), then restores [accountId] on success.
+     *
+     * On failure, PostgreSQL rolls back the entire transaction and `is_local = true` discards the
+     * setting automatically.
+     */
+    internal fun <T> withAccountContext(
+        newAccountId: UUID,
+        block: (AccountTransactionScope) -> T,
+    ): T {
+        setLocalAccountContext(transaction, newAccountId.toString())
+        val result = block(AccountTransactionScope(accountId = newAccountId, transaction = transaction))
+        setLocalAccountContext(transaction, accountId.toString())
+        return result
+    }
+}
 
 /**
  * Explicit unauthenticated transaction scope with `app.current_account_id` cleared.
@@ -71,6 +90,17 @@ interface DatabaseClient : AutoCloseable {
     ): T
 
     /**
+     * Executes [block] inside a PostgreSQL transaction scoped to [accountId], optionally using
+     * consistent read-only snapshot semantics (`REPEATABLE READ`, `READ ONLY` on PostgreSQL) so
+     * multi-query reads such as account exports observe a single point-in-time state.
+     */
+    suspend fun <T> inAccountTransaction(
+        accountId: UUID,
+        readOnlySnapshot: Boolean,
+        block: AccountTransactionScope.() -> T,
+    ): T = inAccountTransaction(accountId, block)
+
+    /**
      * Executes [block] inside an explicit unauthenticated transaction with no active account
      * context (`app.current_account_id` cleared).
      */
@@ -103,6 +133,26 @@ class PostgresDatabaseClient(
             transaction(database) {
                 setLocalAccountContext(this, accountId.toString())
                 AccountTransactionScope(accountId = accountId, transaction = this).block()
+            }
+        }
+
+    override suspend fun <T> inAccountTransaction(
+        accountId: UUID,
+        readOnlySnapshot: Boolean,
+        block: AccountTransactionScope.() -> T,
+    ): T =
+        if (!readOnlySnapshot) {
+            inAccountTransaction(accountId, block)
+        } else {
+            withContext(ioDispatcher) {
+                transaction(
+                    transactionIsolation = Connection.TRANSACTION_REPEATABLE_READ,
+                    readOnly = true,
+                    db = database,
+                ) {
+                    setLocalAccountContext(this, accountId.toString())
+                    AccountTransactionScope(accountId = accountId, transaction = this).block()
+                }
             }
         }
 

@@ -8,6 +8,7 @@ import com.mandrecode.tempo.core.domain.model.FeatureFlag
 import com.mandrecode.tempo.core.domain.model.FeatureFlags
 import com.mandrecode.tempo.core.domain.model.VacationPeriod
 import com.mandrecode.tempo.core.domain.repository.VacationModeRepository
+import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveCloudAccountUseCase
 import com.mandrecode.tempo.features.focus.domain.repository.FocusSessionRepository
 import com.mandrecode.tempo.features.tasks.domain.repository.CompletedTaskRetentionPreferences
 import com.mandrecode.tempo.features.tasks.domain.repository.MissedReminderPreferences
@@ -56,15 +57,18 @@ class SettingsViewModel
         private val missedReminderPreferences: MissedReminderPreferences,
         private val missedReminderScheduler: MissedReminderScheduler,
         private val backupDelegate: SettingsBackupDelegate,
-        private val driveBackupDelegate: SettingsDriveBackupDelegate,
+        private val featureFlagsDelegate: SettingsFeatureFlagsDelegate,
         private val vacationModeRepository: VacationModeRepository,
         private val focusSessionRepository: FocusSessionRepository,
         private val todayWidgetRefresher: TodayWidgetRefresher,
         private val featureFlags: FeatureFlags,
+        private val observeCloudAccount: ObserveCloudAccountUseCase,
     ) : ViewModel() {
         private val _uiState =
             MutableStateFlow(
-                SettingsContract.UiState(isDriveBackupAvailable = featureFlags.isEnabled(FeatureFlag.DRIVE_BACKUP)),
+                SettingsContract.UiState(
+                    isCloudAccountAvailable = featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT),
+                ),
             )
         val uiState: StateFlow<SettingsContract.UiState> = _uiState.asStateFlow()
 
@@ -84,8 +88,17 @@ class SettingsViewModel
             loadVersionInfo()
             observeFocusPreferences()
             observePreferenceStores()
-            // Nothing of Drive runs where the build doesn't offer it: no status refresh, no scheduling.
-            if (featureFlags.isEnabled(FeatureFlag.DRIVE_BACKUP)) driveBackupDelegate.start(backupHost)
+            observeCloudAccountStatus()
+            featureFlagsDelegate.start { transform -> _uiState.update(transform) }
+        }
+
+        private fun observeCloudAccountStatus() {
+            if (!featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)) return
+            viewModelScope.launch {
+                observeCloudAccount().collect { account ->
+                    _uiState.update { it.copy(isCloudAccountActive = account != null) }
+                }
+            }
         }
 
         private fun observeThemeMode() {
@@ -125,6 +138,40 @@ class SettingsViewModel
         }
 
         fun onEvent(event: SettingsContract.UiEvent) {
+            when (event) {
+                is SettingsContract.UiEvent.ExportClicked,
+                is SettingsContract.UiEvent.ExportDestinationPicked,
+                is SettingsContract.UiEvent.ExportCancelled,
+                is SettingsContract.UiEvent.ImportClicked,
+                is SettingsContract.UiEvent.ImportFilePicked,
+                is SettingsContract.UiEvent.ImportPassphraseEntered,
+                is SettingsContract.UiEvent.ImportModeChosen,
+                is SettingsContract.UiEvent.BackupDialogDismissed,
+                -> {
+                    backupDelegate.onEvent(event, backupHost)
+                }
+
+                is SettingsContract.UiEvent.VersionTapped,
+                is SettingsContract.UiEvent.FeatureFlagToggled,
+                is SettingsContract.UiEvent.FeatureFlagReset,
+                is SettingsContract.UiEvent.ResetAllFeatureFlagsClicked,
+                is SettingsContract.UiEvent.HideFeatureFlagsMenuClicked,
+                is SettingsContract.UiEvent.RestartAppClicked,
+                -> {
+                    featureFlagsDelegate.onEvent(
+                        event = event,
+                        updateState = { transform -> _uiState.update(transform) },
+                        sendEffect = { effect -> _uiEffect.trySend(effect) },
+                    )
+                }
+
+                else -> {
+                    onPreferenceEvent(event)
+                }
+            }
+        }
+
+        private fun onPreferenceEvent(event: SettingsContract.UiEvent) {
             when (event) {
                 is SettingsContract.UiEvent.ThemeModeSelected -> {
                     themePreferencesRepository.setThemeMode(event.mode)
@@ -175,21 +222,8 @@ class SettingsViewModel
                     vacationModeRepository.setPlannedEnd(today(), event.endInclusive)
                 }
 
-                is SettingsContract.UiEvent.ExportClicked,
-                is SettingsContract.UiEvent.ExportPassphraseConfirmed,
-                is SettingsContract.UiEvent.ExportDestinationPicked,
-                is SettingsContract.UiEvent.ExportCancelled,
-                is SettingsContract.UiEvent.ImportClicked,
-                is SettingsContract.UiEvent.ImportFilePicked,
-                is SettingsContract.UiEvent.ImportPassphraseEntered,
-                is SettingsContract.UiEvent.ImportModeChosen,
-                is SettingsContract.UiEvent.BackupDialogDismissed,
-                -> {
-                    backupDelegate.onEvent(event, backupHost)
-                }
-
-                is SettingsContract.UiEvent.DriveBackup -> {
-                    driveBackupDelegate.onEvent(event, backupHost)
+                else -> {
+                    Unit
                 }
             }
         }

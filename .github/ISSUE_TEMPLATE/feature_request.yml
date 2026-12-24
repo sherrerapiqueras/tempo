@@ -1,0 +1,39 @@
+name: Feature request
+description: Suggest an improvement or new idea for Tempo
+title: "feat: "
+labels: ["feature"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or motivation
+      description: What problem are you trying to solve, or what feels missing today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Describe what you'd like to happen.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Android app — Tasks
+        - Android app — Habits & routines
+        - Android app — Reminders & notifications
+        - Android app — Backup & sync
+        - Android app — Settings / UI
+        - Backend / API
+        - Other
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Optional. Mockups, examples, or alternatives you considered.

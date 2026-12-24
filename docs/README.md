@@ -3,6 +3,12 @@
 An index of what is written down and where. Start at [`AGENTS.md`](../AGENTS.md) for conventions and
 workflow; everything here is reference material.
 
+## Strategy & roadmap
+
+| Doc | Read it when |
+|:--|:--|
+| [`ROADMAP.md`](ROADMAP.md) | Checking Tempo's positioning, v1.22 → 3.0 sequence, OS-delegated backup direction, or on-device AI strategy |
+
 ## For agents and contributors
 
 | Doc | Read it when |
@@ -33,13 +39,13 @@ workflow; everything here is reference material.
 | Doc | Covers |
 |:--|:--|
 | [`BACKUP_FORMAT.md`](BACKUP_FORMAT.md) | Export/import schema, versioning, conflict handling, encryption |
-| [`DB_ENCRYPTION.md`](DB_ENCRYPTION.md) | SQLCipher setup and the Keystore-held database key |
+| [`DB_ENCRYPTION.md`](DB_ENCRYPTION.md) | One-time SQLCipher-to-SQLite migration (`#638`), OS FBE, and API 31+ E2EE Auto Backup rules |
 | [`implementation/MIGRATIONS.md`](implementation/MIGRATIONS.md) | Room migration practice |
 | [`PRIVACY_POLICY.md`](PRIVACY_POLICY.md) | The published privacy policy. Settings > About links to this file on `main` (`PRIVACY_POLICY_URL` in `app/build.gradle.kts`), so moving or renaming it breaks the link in every installed build |
 | [`design/sync-boundary.md`](design/sync-boundary.md) | What leaves the device in 2.0, what is deferred to 3.0, and what never leaves (#278) |
 | [`design/conflict-resolution.md`](design/conflict-resolution.md) | Conflict-resolution rules for synced and shared data across all entity types (#29) |
 | [`design/privacy-and-data-protection.md`](design/privacy-and-data-protection.md) | Cloud encryption posture, EU residency, retention/deletion rules, and Play Data Safety draft (#279) |
-| [`design/privacy-policy-v2-draft.md`](design/privacy-policy-v2-draft.md) | Staged ready-to-publish v2.0 privacy policy covering optional Shared Lists and Drive backup (#279) |
+| [`design/privacy-policy-v2-draft.md`](design/privacy-policy-v2-draft.md) | Staged ready-to-publish v2.0 privacy policy covering optional Shared Lists (#279) |
 | [`design/backend-hosting.md`](design/backend-hosting.md) | Backend runtime host (Cloud Run EU) and PostgreSQL provider (Neon EU) decision, cost model, and exit path (#280) |
 
 ## Operations

@@ -1,5 +1,9 @@
 # Google Drive Backup — OAuth Scope Decision
 
+> **RETIRED (#637):** Scheduled Google Drive backup and restore were retired in favor of OS-delegated
+> backup/transfer and manual encrypted `.tempo` export/import (see [`../ROADMAP.md`](../ROADMAP.md)).
+> This document is kept for historical context only.
+
 Outcome of the spike in #304 (part of #12). Checked against Google's documentation on
 2026-11-17. Re-check the scope table before shipping, because Google reclassifies scopes from
 time to time.
