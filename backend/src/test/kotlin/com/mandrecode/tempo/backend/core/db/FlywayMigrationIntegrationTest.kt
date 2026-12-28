@@ -28,12 +28,12 @@ class FlywayMigrationIntegrationTest {
             val config = PostgresTestHarness.migratorConfig(postgres)
 
             val firstRun = migrator.migrate(config)
-            assertThat(firstRun.migrationsExecuted).isEqualTo(3)
-            assertThat(firstRun.targetSchemaVersion).isEqualTo("3")
+            assertThat(firstRun.migrationsExecuted).isEqualTo(4)
+            assertThat(firstRun.targetSchemaVersion).isEqualTo("4")
 
             val secondRun = migrator.migrate(config)
             assertThat(secondRun.migrationsExecuted).isEqualTo(0)
-            assertThat(secondRun.targetSchemaVersion).isEqualTo("3")
+            assertThat(secondRun.targetSchemaVersion).isEqualTo("4")
 
             val rlsFlags = queryRlsFlags(config)
             assertThat(rlsFlags).containsEntry("accounts", true to true)
@@ -58,6 +58,9 @@ class FlywayMigrationIntegrationTest {
             }
 
             assertThat(hasTempPrivilege(config, TEST_APP_USER)).isFalse()
+
+            val linkedIdentityIndexes = queryTableIndexes(config, "linked_identities")
+            assertThat(linkedIdentityIndexes).doesNotContain("idx_linked_identities_account_id")
 
             val deviceRotationColumns = queryDeviceRotationColumns(config)
             assertThat(deviceRotationColumns).containsEntry("previous_refresh_token_hash", "text" to "YES")
@@ -135,7 +138,7 @@ class FlywayMigrationIntegrationTest {
                 )
 
             DatabaseBootstrap.initialize(localConfig).use { resources ->
-                assertThat(resources.migrationSummary?.migrationsExecuted).isEqualTo(3)
+                assertThat(resources.migrationSummary?.migrationsExecuted).isEqualTo(4)
                 assertThat(resources.seededLocalData).isTrue()
                 assertThat(resources.healthCheck.isReady()).isTrue()
 
@@ -274,4 +277,31 @@ class FlywayMigrationIntegrationTest {
                     }
             }
         }
+
+    private fun queryTableIndexes(
+        config: MigrationConfig,
+        tableName: String,
+    ): List<String> =
+        HikariDataSourceFactory.createMigratorDataSource(config).use { ds ->
+            ds.connection.use { connection ->
+                readTableIndexes(connection, tableName)
+            }
+        }
+
+    private fun readTableIndexes(
+        connection: Connection,
+        tableName: String,
+    ): List<String> =
+        connection
+            .prepareStatement("SELECT indexname FROM pg_indexes WHERE tablename = ?")
+            .use { stmt ->
+                stmt.setString(1, tableName)
+                stmt.executeQuery().use { rs ->
+                    buildList {
+                        while (rs.next()) {
+                            add(rs.getString("indexname"))
+                        }
+                    }
+                }
+            }
 }

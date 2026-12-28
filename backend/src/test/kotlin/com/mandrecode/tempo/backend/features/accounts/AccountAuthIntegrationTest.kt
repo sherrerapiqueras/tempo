@@ -198,6 +198,7 @@ class AccountAuthIntegrationTest {
         val tokenService = TokenService.fromConfig(config, clock = clock)
         val authService =
             AccountAuthService(
+                databaseClient = client,
                 accountRepository = accountRepository,
                 deviceRepository = deviceRepository,
                 tokenService = tokenService,

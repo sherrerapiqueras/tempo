@@ -46,4 +46,9 @@ interface AccountRepository {
         accountId: UUID,
         cleanup: (AccountTransactionScope) -> Unit,
     ): Boolean
+
+    fun deleteWithCleanup(
+        scope: AccountTransactionScope,
+        cleanup: (AccountTransactionScope) -> Unit,
+    ): Boolean
 }

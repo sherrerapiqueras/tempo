@@ -393,7 +393,14 @@ class AccountLifecycleIntegrationTest {
         return AppDependencies.default(
             config = config,
             tokenService = tokenService,
-            accountAuthService = AccountAuthService(accountRepo, deviceRepo, tokenService, clock = { fixedNow }),
+            accountAuthService =
+                AccountAuthService(
+                    databaseClient = client,
+                    accountRepository = accountRepo,
+                    deviceRepository = deviceRepo,
+                    tokenService = tokenService,
+                    clock = { fixedNow },
+                ),
             accountLinkingService =
                 AccountLinkingService(
                     stores = AccountLinkingStores(client, accountRepo, deviceRepo, linkedIdentityRepo),

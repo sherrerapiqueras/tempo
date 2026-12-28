@@ -43,23 +43,27 @@ class AccountLinkingService(
     private val verifiers: Map<IdentityProvider, OidcTokenVerifier>,
     private val mergeParticipants: List<AccountMergeParticipant> = emptyList(),
 ) {
-    suspend fun getAccountSummary(principal: DevicePrincipal): AccountSummaryResponse {
-        requireActiveCallerDevice(principal)
-        val account =
-            stores.accounts.findById(principal.accountId)
-                ?: throw UnauthorizedException(detail = SESSION_REVOKED_DETAIL)
-        val linkedProviders =
-            stores.linkedIdentities
-                .listProvidersForAccount(principal.accountId)
-                .map { it.wireName }
-        val deviceCount = stores.devices.listForAccount(principal.accountId).size
-        return AccountSummaryResponse(
-            accountId = account.id.toString(),
-            createdAt = account.createdAt.toString(),
-            linkedProviders = linkedProviders,
-            deviceCount = deviceCount,
-        )
-    }
+    suspend fun getAccountSummary(principal: DevicePrincipal): AccountSummaryResponse =
+        stores.databaseClient.inAccountTransaction(
+            accountId = principal.accountId,
+            readOnlySnapshot = true,
+        ) {
+            requireActiveCallerDeviceInTx(stores.devices, this, principal.deviceId)
+            val account =
+                stores.accounts.findById(this)
+                    ?: throw UnauthorizedException(detail = SESSION_REVOKED_DETAIL)
+            val linkedProviders =
+                stores.linkedIdentities
+                    .listProvidersForAccount(this)
+                    .map { it.wireName }
+            val deviceCount = stores.devices.countForAccount(this)
+            AccountSummaryResponse(
+                accountId = account.id.toString(),
+                createdAt = account.createdAt.toString(),
+                linkedProviders = linkedProviders,
+                deviceCount = deviceCount,
+            )
+        }
 
     suspend fun linkIdentity(
         principal: DevicePrincipal,
@@ -82,9 +86,22 @@ class AccountLinkingService(
             }
 
             principal.accountId -> {
-                // Re-verify caller device after remote JWKS verification.
-                requireActiveCallerDevice(principal)
-                buildCurrentAccountResponse(principal.accountId, AccountLinkOutcome.ALREADY_LINKED)
+                // Re-verify caller device and read linked providers atomically after remote JWKS verification.
+                val linkedProviders =
+                    stores.databaseClient.inAccountTransaction(
+                        accountId = principal.accountId,
+                        readOnlySnapshot = true,
+                    ) {
+                        requireActiveCallerDeviceInTx(stores.devices, this, principal.deviceId)
+                        stores.linkedIdentities
+                            .listProvidersForAccount(this)
+                            .map { it.wireName }
+                    }
+                AccountLinkResponse(
+                    outcome = AccountLinkOutcome.ALREADY_LINKED,
+                    accountId = principal.accountId.toString(),
+                    linkedProviders = linkedProviders,
+                )
             }
 
             else -> {

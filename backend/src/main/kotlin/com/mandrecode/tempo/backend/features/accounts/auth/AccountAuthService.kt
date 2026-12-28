@@ -1,5 +1,6 @@
 package com.mandrecode.tempo.backend.features.accounts.auth
 
+import com.mandrecode.tempo.backend.core.db.DatabaseClient
 import com.mandrecode.tempo.backend.core.http.NotFoundException
 import com.mandrecode.tempo.backend.core.http.UnauthorizedException
 import com.mandrecode.tempo.backend.features.accounts.domain.repository.AccountRepository
@@ -29,6 +30,7 @@ data class DevicePrincipal(
  * window and replay revocation, and authenticated device listing/revocation.
  */
 class AccountAuthService(
+    private val databaseClient: DatabaseClient,
     private val accountRepository: AccountRepository,
     private val deviceRepository: DeviceRepository,
     private val tokenService: TokenService,
@@ -120,9 +122,12 @@ class AccountAuthService(
         }
 
     suspend fun listDevices(principal: DevicePrincipal): DeviceListResponse {
-        requireActiveCallerDevice(principal)
+        val rawDevices = deviceRepository.listForAccount(principal.accountId)
+        if (rawDevices.none { it.id == principal.deviceId }) {
+            throw UnauthorizedException(detail = SESSION_REVOKED_DETAIL)
+        }
         val devices =
-            deviceRepository.listForAccount(principal.accountId).map { device ->
+            rawDevices.map { device ->
                 DeviceSummaryDto(
                     id = device.id.toString(),
                     createdAt = device.createdAt.toString(),
@@ -137,22 +142,20 @@ class AccountAuthService(
         principal: DevicePrincipal,
         targetDeviceId: UUID,
     ) {
-        requireActiveCallerDevice(principal)
-        val deleted =
-            deviceRepository.delete(
-                accountId = principal.accountId,
-                deviceId = targetDeviceId,
-            )
-        if (!deleted) {
-            throw NotFoundException(detail = DEVICE_NOT_FOUND_DETAIL)
+        databaseClient.inAccountTransaction(principal.accountId) {
+            deviceRepository.findById(
+                scope = this,
+                deviceId = principal.deviceId,
+            ) ?: throw UnauthorizedException(detail = SESSION_REVOKED_DETAIL)
+            val deleted =
+                deviceRepository.delete(
+                    scope = this,
+                    deviceId = targetDeviceId,
+                )
+            if (!deleted) {
+                throw NotFoundException(detail = DEVICE_NOT_FOUND_DETAIL)
+            }
         }
-    }
-
-    private suspend fun requireActiveCallerDevice(principal: DevicePrincipal) {
-        deviceRepository.findById(
-            accountId = principal.accountId,
-            deviceId = principal.deviceId,
-        ) ?: throw UnauthorizedException(detail = SESSION_REVOKED_DETAIL)
     }
 
     companion object {

@@ -12,9 +12,9 @@ import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
-import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.insertReturning
 import org.jetbrains.exposed.v1.jdbc.selectAll
-import org.jetbrains.exposed.v1.jdbc.update
+import org.jetbrains.exposed.v1.jdbc.updateReturning
 import java.util.UUID
 import kotlin.time.Instant
 
@@ -37,16 +37,16 @@ class PostgresDeviceRepository(
             "Device refreshTokenHash must not be blank"
         }
         return databaseClient.inAccountTransaction(accountId) {
-            DevicesTable.insert { row ->
-                row[id] = deviceId
-                row[DevicesTable.accountId] = accountId
-                row[DevicesTable.refreshTokenHash] = refreshTokenHash
-                row[lastSeenAt] = now
-                row[createdAt] = now
-                row[updatedAt] = now
-            }
-            selectDevice(accountId, deviceId)
-                ?: error("Inserted device row was unexpectedly missing")
+            DevicesTable
+                .insertReturning { row ->
+                    row[id] = deviceId
+                    row[DevicesTable.accountId] = accountId
+                    row[DevicesTable.refreshTokenHash] = refreshTokenHash
+                    row[lastSeenAt] = now
+                    row[createdAt] = now
+                    row[updatedAt] = now
+                }.single()
+                .toDevice()
         }
     }
 
@@ -70,12 +70,12 @@ class PostgresDeviceRepository(
 
     override fun listForAccount(scope: AccountTransactionScope): List<Device> = selectDevicesForAccount(scope.accountId)
 
-    private fun selectDevicesForAccount(accountId: UUID): List<Device> =
+    override fun countForAccount(scope: AccountTransactionScope): Int =
         DevicesTable
             .selectAll()
-            .where { DevicesTable.accountId eq accountId }
-            .orderBy(DevicesTable.createdAt to SortOrder.ASC, DevicesTable.id to SortOrder.ASC)
-            .map { it.toDevice() }
+            .where { DevicesTable.accountId eq scope.accountId }
+            .count()
+            .toInt()
 
     override suspend fun updateRefreshTokenAndLastSeen(
         accountId: UUID,
@@ -117,28 +117,6 @@ class PostgresDeviceRepository(
         )
     }
 
-    private fun performTokenAndLastSeenUpdate(
-        accountId: UUID,
-        deviceId: UUID,
-        refreshTokenHash: String,
-        lastSeenAt: Instant,
-        clearPreviousToken: Boolean,
-    ): Device? {
-        val updatedRows =
-            DevicesTable.update(
-                where = { (DevicesTable.accountId eq accountId) and (DevicesTable.id eq deviceId) },
-            ) { row ->
-                row[DevicesTable.refreshTokenHash] = refreshTokenHash
-                if (clearPreviousToken) {
-                    row[previousRefreshTokenHash] = null
-                    row[previousRefreshTokenExpiresAt] = null
-                }
-                row[DevicesTable.lastSeenAt] = lastSeenAt
-                row[updatedAt] = lastSeenAt
-            }
-        return if (updatedRows == 0) null else selectDevice(accountId, deviceId)
-    }
-
     override suspend fun rotateRefreshToken(command: RefreshRotationCommand): RefreshRotationResult {
         require(command.newRefreshTokenHash.isNotBlank()) {
             "Device refreshTokenHash must not be blank"
@@ -164,10 +142,16 @@ class PostgresDeviceRepository(
         deviceId: UUID,
     ): Boolean =
         databaseClient.inAccountTransaction(accountId) {
-            DevicesTable.deleteWhere {
-                (DevicesTable.accountId eq accountId) and (DevicesTable.id eq deviceId)
-            } > 0
+            delete(this, deviceId)
         }
+
+    override fun delete(
+        scope: AccountTransactionScope,
+        deviceId: UUID,
+    ): Boolean =
+        DevicesTable.deleteWhere {
+            (DevicesTable.accountId eq scope.accountId) and (DevicesTable.id eq deviceId)
+        } > 0
 
     companion object {
         internal val EXPIRED_GRACE_TIMESTAMP: Instant = Instant.fromEpochMilliseconds(0)
@@ -213,19 +197,20 @@ private fun rotateAndRecordGrace(
     existing: Device,
     command: RefreshRotationCommand,
 ): RefreshRotationResult {
-    DevicesTable.update(
-        where = {
-            (DevicesTable.accountId eq command.accountId) and (DevicesTable.id eq command.deviceId)
-        },
-    ) { row ->
-        row[refreshTokenHash] = command.newRefreshTokenHash
-        row[previousRefreshTokenHash] = existing.refreshTokenHash
-        row[previousRefreshTokenExpiresAt] = command.graceWindowExpiresAt
-        row[lastSeenAt] = command.now
-        row[updatedAt] = command.now
-    }
     val updated =
-        selectDevice(command.accountId, command.deviceId)
+        DevicesTable
+            .updateReturning(
+                where = {
+                    (DevicesTable.accountId eq command.accountId) and (DevicesTable.id eq command.deviceId)
+                },
+            ) { row ->
+                row[refreshTokenHash] = command.newRefreshTokenHash
+                row[previousRefreshTokenHash] = existing.refreshTokenHash
+                row[previousRefreshTokenExpiresAt] = command.graceWindowExpiresAt
+                row[lastSeenAt] = command.now
+                row[updatedAt] = command.now
+            }.singleOrNull()
+            ?.toDevice()
             ?: return RefreshRotationResult.NotFoundOrMismatch
     return RefreshRotationResult.Rotated(updated)
 }
@@ -238,22 +223,51 @@ private fun rotateWithinGrace(
     // expired timestamp: benign mobile retries that never received R2 continue seamlessly with
     // R3, whereas if an attacker replayed R1 after the client received R2, the client presenting
     // R2 hits the expired previous hash, triggers replay detection, and revokes the device.
-    DevicesTable.update(
-        where = {
-            (DevicesTable.accountId eq command.accountId) and (DevicesTable.id eq command.deviceId)
-        },
-    ) { row ->
-        row[refreshTokenHash] = command.newRefreshTokenHash
-        row[previousRefreshTokenHash] = existing.refreshTokenHash
-        row[previousRefreshTokenExpiresAt] = PostgresDeviceRepository.EXPIRED_GRACE_TIMESTAMP
-        row[lastSeenAt] = command.now
-        row[updatedAt] = command.now
-    }
     val updated =
-        selectDevice(command.accountId, command.deviceId)
+        DevicesTable
+            .updateReturning(
+                where = {
+                    (DevicesTable.accountId eq command.accountId) and (DevicesTable.id eq command.deviceId)
+                },
+            ) { row ->
+                row[refreshTokenHash] = command.newRefreshTokenHash
+                row[previousRefreshTokenHash] = existing.refreshTokenHash
+                row[previousRefreshTokenExpiresAt] = PostgresDeviceRepository.EXPIRED_GRACE_TIMESTAMP
+                row[lastSeenAt] = command.now
+                row[updatedAt] = command.now
+            }.singleOrNull()
+            ?.toDevice()
             ?: return RefreshRotationResult.NotFoundOrMismatch
     return RefreshRotationResult.Rotated(updated)
 }
+
+private fun selectDevicesForAccount(accountId: UUID): List<Device> =
+    DevicesTable
+        .selectAll()
+        .where { DevicesTable.accountId eq accountId }
+        .orderBy(DevicesTable.createdAt to SortOrder.ASC, DevicesTable.id to SortOrder.ASC)
+        .map { it.toDevice() }
+
+private fun performTokenAndLastSeenUpdate(
+    accountId: UUID,
+    deviceId: UUID,
+    refreshTokenHash: String,
+    lastSeenAt: Instant,
+    clearPreviousToken: Boolean,
+): Device? =
+    DevicesTable
+        .updateReturning(
+            where = { (DevicesTable.accountId eq accountId) and (DevicesTable.id eq deviceId) },
+        ) { row ->
+            row[DevicesTable.refreshTokenHash] = refreshTokenHash
+            if (clearPreviousToken) {
+                row[previousRefreshTokenHash] = null
+                row[previousRefreshTokenExpiresAt] = null
+            }
+            row[DevicesTable.lastSeenAt] = lastSeenAt
+            row[updatedAt] = lastSeenAt
+        }.singleOrNull()
+        ?.toDevice()
 
 private fun selectDevice(
     accountId: UUID,

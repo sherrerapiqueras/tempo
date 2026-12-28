@@ -166,13 +166,14 @@ class PostgresDatabaseClient(
 
     override suspend fun isHealthy(): Boolean =
         try {
-            inSystemTransaction {
-                transaction.exec(
-                    stmt = HEALTH_CHECK_SQL,
-                    explicitStatementType = StatementType.SELECT,
-                ) { rs ->
-                    rs.next() && rs.getInt(1) == 1
-                } ?: false
+            withContext(ioDispatcher) {
+                dataSource.connection.use { connection ->
+                    connection.createStatement().use { statement ->
+                        statement.executeQuery(HEALTH_CHECK_SQL).use { rs ->
+                            rs.next() && rs.getInt(1) == 1
+                        }
+                    }
+                }
             }
         } catch (ex: CancellationException) {
             throw ex

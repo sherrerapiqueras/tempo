@@ -431,7 +431,7 @@ class AccountLinkingIntegrationTest {
             AppDependencies.default(
                 config = config,
                 tokenService = tokenService,
-                accountAuthService = AccountAuthService(accountRepo, deviceRepo, tokenService),
+                accountAuthService = AccountAuthService(client, accountRepo, deviceRepo, tokenService),
                 accountLinkingService =
                     AccountLinkingService(
                         stores = AccountLinkingStores(client, accountRepo, deviceRepo, linkedIdentityRepo),

@@ -7,6 +7,8 @@ import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.backend.AppDependencies
 import com.mandrecode.tempo.backend.core.config.AppConfig
 import com.mandrecode.tempo.backend.core.db.AccountTransactionScope
+import com.mandrecode.tempo.backend.core.db.DatabaseClient
+import com.mandrecode.tempo.backend.core.db.SystemTransactionScope
 import com.mandrecode.tempo.backend.core.http.AccountRateLimiters
 import com.mandrecode.tempo.backend.core.http.ErrorCode
 import com.mandrecode.tempo.backend.core.http.ProblemDetails
@@ -38,7 +40,9 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
+import io.mockk.mockk
 import kotlinx.serialization.json.Json
+import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import org.junit.jupiter.api.Test
 import org.slf4j.LoggerFactory
 import java.util.UUID
@@ -48,6 +52,25 @@ import kotlin.time.Instant
 
 class AccountRoutesTest {
     private val config = AppConfig.localDefaults()
+
+    private class FakeDatabaseClient : DatabaseClient {
+        var accountTxCount: Int = 0
+
+        override suspend fun <T> inAccountTransaction(
+            accountId: UUID,
+            block: AccountTransactionScope.() -> T,
+        ): T {
+            accountTxCount++
+            return AccountTransactionScope(accountId, mockk<JdbcTransaction>(relaxed = true)).block()
+        }
+
+        override suspend fun <T> inSystemTransaction(block: SystemTransactionScope.() -> T): T =
+            SystemTransactionScope(mockk<JdbcTransaction>(relaxed = true)).block()
+
+        override suspend fun isHealthy(): Boolean = true
+
+        override fun close() = Unit
+    }
 
     private class InMemoryAccountsAndDevices :
         AccountRepository,
@@ -85,6 +108,15 @@ class AccountRoutesTest {
             return accounts.remove(accountId) != null
         }
 
+        override fun deleteWithCleanup(
+            scope: AccountTransactionScope,
+            cleanup: (AccountTransactionScope) -> Unit,
+        ): Boolean {
+            cleanup(scope)
+            devices.entries.removeIf { it.value.accountId == scope.accountId }
+            return accounts.remove(scope.accountId) != null
+        }
+
         override suspend fun register(
             accountId: UUID,
             refreshTokenHash: String,
@@ -115,6 +147,11 @@ class AccountRoutesTest {
 
         override fun listForAccount(scope: AccountTransactionScope): List<Device> =
             devices.values.filter { it.accountId == scope.accountId }.sortedBy { it.createdAt }
+
+        override fun countForAccount(scope: AccountTransactionScope): Int {
+            val accountId = scope.accountId
+            return devices.values.count { it.accountId == accountId }
+        }
 
         override suspend fun updateRefreshTokenAndLastSeen(
             accountId: UUID,
@@ -206,18 +243,29 @@ class AccountRoutesTest {
             devices.remove(existing.id)
             return true
         }
+
+        override fun delete(
+            scope: AccountTransactionScope,
+            deviceId: UUID,
+        ): Boolean {
+            val existing = findById(scope, deviceId) ?: return false
+            devices.remove(existing.id)
+            return true
+        }
     }
 
     private fun testDependencies(
         clock: () -> Instant = { Instant.parse("2026-06-01T12:00:00Z") },
         rateLimiters: AccountRateLimiters = AccountRateLimiters.defaults(),
         includeAuthService: Boolean = true,
+        dbClient: FakeDatabaseClient = FakeDatabaseClient(),
     ): Pair<AppDependencies, InMemoryAccountsAndDevices> {
         val store = InMemoryAccountsAndDevices()
         val tokenService = TokenService.fromConfig(config, clock = clock)
         val authService =
             if (includeAuthService) {
                 AccountAuthService(
+                    databaseClient = dbClient,
                     accountRepository = store,
                     deviceRepository = store,
                     tokenService = tokenService,
@@ -385,7 +433,8 @@ class AccountRoutesTest {
     fun `GET and DELETE account devices enforce JWT auth, device existence, UUID validation, and ownership`() =
         testApplication {
             val now = Instant.parse("2026-06-01T12:00:00Z")
-            val (deps, store) = testDependencies(clock = { now })
+            val dbClient = FakeDatabaseClient()
+            val (deps, store) = testDependencies(clock = { now }, dbClient = dbClient)
             application { module(deps) }
 
             val unauth = client.get("/v1/account/devices")
@@ -416,11 +465,15 @@ class AccountRoutesTest {
 
             assertThat(deleteDevice(client, accountA.accessToken, accountB.deviceId).status)
                 .isEqualTo(HttpStatusCode.NotFound)
+            val txBeforeDelete = dbClient.accountTxCount
             assertThat(deleteDevice(client, accountA.accessToken, secondDeviceId.toString()).status)
                 .isEqualTo(HttpStatusCode.NoContent)
+            assertThat(dbClient.accountTxCount - txBeforeDelete).isEqualTo(1)
             assertThat(deleteDevice(client, accountA.accessToken, accountA.deviceId).status)
                 .isEqualTo(HttpStatusCode.NoContent)
             assertThat(getDevices(client, accountA.accessToken).status)
+                .isEqualTo(HttpStatusCode.Unauthorized)
+            assertThat(deleteDevice(client, accountA.accessToken, accountA.deviceId).status)
                 .isEqualTo(HttpStatusCode.Unauthorized)
         }
 
