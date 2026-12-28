@@ -1,12 +1,16 @@
 package com.mandrecode.tempo.features.routines.data.repository
 
 import androidx.room.withTransaction
+import com.mandrecode.tempo.core.data.RestoreConflictException
+import com.mandrecode.tempo.core.data.entity.HabitChainEntity
 import com.mandrecode.tempo.core.data.entity.HabitEntity
 import com.mandrecode.tempo.core.data.insertOrVerifyRestoredEntity
 import com.mandrecode.tempo.core.data.local.TempoDatabase
 import com.mandrecode.tempo.core.data.local.dao.HabitChainDao
 import com.mandrecode.tempo.core.data.local.dao.HabitChainMemberDao
 import com.mandrecode.tempo.core.data.local.dao.HabitDao
+import com.mandrecode.tempo.core.data.local.dao.chunkedFlatMap
+import com.mandrecode.tempo.core.di.IoDispatcher
 import com.mandrecode.tempo.features.routines.data.mapper.toDomain
 import com.mandrecode.tempo.features.routines.data.mapper.toEntity
 import com.mandrecode.tempo.features.routines.data.mapper.toMemberEntities
@@ -16,7 +20,10 @@ import com.mandrecode.tempo.features.routines.domain.model.HabitDeletionSnapshot
 import com.mandrecode.tempo.features.routines.domain.repository.HabitRepository
 import com.mandrecode.tempo.infrastructure.liveactivity.HabitChainLiveActivityManager
 import com.mandrecode.tempo.util.CompletionHistoryUtil
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -33,8 +40,15 @@ class HabitRepositoryImpl
         private val habitChainMemberDao: HabitChainMemberDao,
         private val liveActivityManager: HabitChainLiveActivityManager,
         private val database: TempoDatabase,
+        @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     ) : HabitRepository {
-        override fun getAllHabits(): Flow<List<Habit>> = habitDao.getAllHabits().map { it.toDomain() }
+        override fun getAllHabits(): Flow<List<Habit>> =
+            habitDao
+                .getAllHabits()
+                .distinctUntilChanged()
+                .map { it.toDomain() }
+                .distinctUntilChanged()
+                .flowOn(ioDispatcher)
 
         override suspend fun getHabitById(id: Long): Habit? = habitDao.getHabitById(id)?.toDomain()
 
@@ -79,19 +93,30 @@ class HabitRepositoryImpl
                 ) {
                     habitDao.insertHabit(habitEntity)
                 }
-                snapshot.affectedChains.forEach { chain ->
-                    val chainEntity = chain.toEntity()
-                    insertOrVerifyRestoredEntity(
-                        existing = habitChainDao.getHabitChainById(chain.id),
-                        snapshot = chainEntity,
-                        recordDescription = "habit chain ${chain.id}",
-                    ) {
-                        habitChainDao.insertHabitChain(chainEntity)
+                if (snapshot.affectedChains.isNotEmpty()) {
+                    val chainEntities = snapshot.affectedChains.map { it.toEntity() }
+                    val existingChains =
+                        chainEntities
+                            .map { it.id }
+                            .chunkedFlatMap { ids -> habitChainDao.getHabitChainsByIds(ids) }
+                            .associateBy { it.id }
+                    val chainsToInsert = mutableListOf<HabitChainEntity>()
+                    chainEntities.forEach { chainEntity ->
+                        val existing = existingChains[chainEntity.id]
+                        when {
+                            existing == null -> chainsToInsert += chainEntity
+                            existing != chainEntity -> throw RestoreConflictException("habit chain ${chainEntity.id}")
+                        }
                     }
-                    habitChainMemberDao.deleteByChainId(chain.id)
-                    val members = chain.toMemberEntities()
-                    if (members.isNotEmpty()) {
-                        habitChainMemberDao.insertMembers(members)
+                    if (chainsToInsert.isNotEmpty()) {
+                        habitChainDao.insertHabitChains(chainsToInsert)
+                    }
+                    snapshot.affectedChains.forEach { chain ->
+                        habitChainMemberDao.deleteByChainId(chain.id)
+                        val members = chain.toMemberEntities()
+                        if (members.isNotEmpty()) {
+                            habitChainMemberDao.insertMembers(members)
+                        }
                     }
                 }
             }
@@ -125,12 +150,13 @@ class HabitRepositoryImpl
                                 date,
                                 isCompleted,
                             )
-                        habitDao.updateHabitCompletionHistory(id, updatedHistory)
 
-                        // Update the legacy isCompleted field if it's for today
+                        // Update both completionHistory and legacy isCompleted in one write for today.
                         val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
                         if (date == today) {
-                            habitDao.updateHabitCompletion(id, isCompleted)
+                            habitDao.updateHabitCompletionAndHistory(id, isCompleted, updatedHistory)
+                        } else {
+                            habitDao.updateHabitCompletionHistory(id, updatedHistory)
                         }
 
                         // Update chain completionHistory and collect snapshots for live activity.
@@ -152,18 +178,22 @@ class HabitRepositoryImpl
                             }
 
                         if (chainIdsForUpdate.isNotEmpty()) {
+                            val chainsWithMembers =
+                                chainIdsForUpdate.chunkedFlatMap { ids ->
+                                    habitChainDao.getHabitChainsWithMembersByIds(ids)
+                                }
                             val allHabitIds =
-                                chainIdsForUpdate
-                                    .flatMap { chainId ->
-                                        habitChainMemberDao.getHabitIdsForChain(chainId)
-                                    }.toSet()
+                                chainsWithMembers
+                                    .flatMap { chain -> chain.members.map { it.habitId } }
+                                    .toSet()
 
-                            val allHabits = habitDao.getHabitsByIds(allHabitIds.toList())
-                            val habitsMap = allHabits.associateBy { it.id }
+                            val habitsMap =
+                                allHabitIds
+                                    .toList()
+                                    .chunkedFlatMap { ids -> habitDao.getHabitsByIds(ids) }
+                                    .associateBy { it.id }
 
-                            for (chainId in chainIdsForUpdate) {
-                                val chainWithMembers =
-                                    habitChainDao.getHabitChainWithMembersById(chainId) ?: continue
+                            for (chainWithMembers in chainsWithMembers) {
                                 val chainHabitIds =
                                     chainWithMembers.members.sortedBy { it.sortOrder }.map { it.habitId }
                                 val chainHabits = habitsInChainOrder(chainHabitIds, habitsMap)
@@ -189,7 +219,7 @@ class HabitRepositoryImpl
                                         allChainHabitsCompleted,
                                     )
                                 habitChainDao.updateHabitChainCompletionHistory(
-                                    chainId,
+                                    chainWithMembers.chain.id,
                                     updatedChainHistory,
                                 )
                             }

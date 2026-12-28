@@ -29,6 +29,9 @@ interface HabitDao {
     @Insert
     suspend fun insertHabit(habit: HabitEntity): Long
 
+    @Insert
+    suspend fun insertHabits(habits: List<HabitEntity>): List<Long>
+
     @Update
     suspend fun updateHabit(habit: HabitEntity)
 
@@ -42,6 +45,13 @@ interface HabitDao {
     suspend fun updateHabitCompletion(
         id: Long,
         isCompleted: Boolean,
+    )
+
+    @Query("UPDATE habits SET isCompleted = :isCompleted, completionHistory = :completionHistory WHERE id = :id")
+    suspend fun updateHabitCompletionAndHistory(
+        id: Long,
+        isCompleted: Boolean,
+        completionHistory: String,
     )
 
     @Query("UPDATE habits SET completionHistory = :completionHistory WHERE id = :id")

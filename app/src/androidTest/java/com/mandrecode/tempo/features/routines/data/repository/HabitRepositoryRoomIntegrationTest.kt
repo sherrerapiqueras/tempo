@@ -6,6 +6,7 @@ import com.mandrecode.tempo.core.data.local.InMemoryTempoDatabaseRule
 import com.mandrecode.tempo.features.routines.domain.model.Habit
 import com.mandrecode.tempo.features.routines.domain.model.HabitChain
 import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.DateTimeUnit
@@ -35,6 +36,7 @@ class HabitRepositoryRoomIntegrationTest {
                 habitChainMemberDao = databaseRule.database.habitChainMemberDao(),
                 liveActivityManager = mockk(relaxed = true),
                 database = databaseRule.database,
+                ioDispatcher = Dispatchers.IO,
             )
     }
 
@@ -74,6 +76,7 @@ class HabitRepositoryRoomIntegrationTest {
                     databaseRule.database.habitChainMemberDao(),
                     databaseRule.database.habitDao(),
                     databaseRule.database,
+                    Dispatchers.IO,
                 )
             val chainId = chainRepository.insertHabitChain(HabitChain(title = "Morning", habitIds = listOf(habitId)))
 
@@ -98,6 +101,7 @@ class HabitRepositoryRoomIntegrationTest {
                     databaseRule.database.habitChainMemberDao(),
                     databaseRule.database.habitDao(),
                     databaseRule.database,
+                    Dispatchers.IO,
                 )
             val chainId = chainRepository.insertHabitChain(HabitChain(title = "Morning", habitIds = listOf(habitId)))
             val snapshot = repository.deleteHabitWithSnapshot(habitId)

@@ -1,17 +1,22 @@
 package com.mandrecode.tempo.features.tasks.data.repository
 
 import androidx.room.withTransaction
+import com.mandrecode.tempo.core.data.RestoreConflictException
 import com.mandrecode.tempo.core.data.entity.TaskEntity
-import com.mandrecode.tempo.core.data.insertOrVerifyRestoredEntity
 import com.mandrecode.tempo.core.data.local.TempoDatabase
 import com.mandrecode.tempo.core.data.local.dao.TaskDao
+import com.mandrecode.tempo.core.data.local.dao.chunkedFlatMap
+import com.mandrecode.tempo.core.di.IoDispatcher
 import com.mandrecode.tempo.features.tasks.data.mapper.toDomain
 import com.mandrecode.tempo.features.tasks.data.mapper.toEntity
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.model.TaskDeletionSnapshot
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskRepository
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.datetime.LocalDateTime
 import javax.inject.Inject
@@ -21,21 +26,30 @@ class TaskRepositoryImpl
     constructor(
         private val taskDao: TaskDao,
         private val database: TempoDatabase,
+        @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     ) : TaskRepository {
         override fun getAllTasks(): Flow<List<Task>> =
             combine(
-                taskDao.getAllTasks(),
-                database.taskAttachmentDao().observeTaskIdsWithAttachments(),
+                taskDao.getAllTasks().distinctUntilChanged(),
+                database.taskAttachmentDao().observeTaskIdsWithAttachments().distinctUntilChanged(),
             ) { entities, idsWithAttachments ->
                 val withAttachments = idsWithAttachments.toSet()
-                entities.toDomain().map { task ->
-                    if (task.id in withAttachments) task.copy(hasAttachments = true) else task
+                entities.map { entity ->
+                    val task = entity.toDomain()
+                    if (entity.id in withAttachments) task.copy(hasAttachments = true) else task
                 }
-            }
+            }.distinctUntilChanged()
+                .flowOn(ioDispatcher)
 
         override suspend fun getTaskById(id: Long): Task? = taskDao.getTaskById(id)?.toDomain()
 
-        override fun getSubtasks(parentId: Long): Flow<List<Task>> = taskDao.getSubtasks(parentId).map { it.toDomain() }
+        override fun getSubtasks(parentId: Long): Flow<List<Task>> =
+            taskDao
+                .getSubtasks(parentId)
+                .distinctUntilChanged()
+                .map { it.toDomain() }
+                .distinctUntilChanged()
+                .flowOn(ioDispatcher)
 
         override suspend fun getSubtasksSync(parentId: Long): List<Task> = taskDao.getSubtasksSync(parentId).toDomain()
 
@@ -103,19 +117,25 @@ class TaskRepositoryImpl
             }
 
         override suspend fun restoreDeletedTasks(snapshot: TaskDeletionSnapshot) {
+            if (snapshot.tasks.isEmpty()) return
             database.withTransaction {
-                snapshot.tasks
-                    .sortedParentFirst()
-                    .forEach { task ->
-                        val entity = task.toEntity()
-                        insertOrVerifyRestoredEntity(
-                            existing = taskDao.getTaskById(task.id),
-                            snapshot = entity,
-                            recordDescription = "task ${task.id}",
-                        ) {
-                            taskDao.insertTask(entity)
-                        }
+                val sortedEntities = snapshot.tasks.sortedParentFirst().map { it.toEntity() }
+                val existingById =
+                    sortedEntities
+                        .map { it.id }
+                        .chunkedFlatMap { ids -> taskDao.getTasksByIds(ids) }
+                        .associateBy { it.id }
+                val toInsert = mutableListOf<TaskEntity>()
+                sortedEntities.forEach { entity ->
+                    val existing = existingById[entity.id]
+                    when {
+                        existing == null -> toInsert += entity
+                        existing != entity -> throw RestoreConflictException("task ${entity.id}")
                     }
+                }
+                if (toInsert.isNotEmpty()) {
+                    taskDao.insertTasks(toInsert)
+                }
             }
         }
 

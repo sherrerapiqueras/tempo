@@ -9,6 +9,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
@@ -17,7 +18,7 @@ import org.junit.Test
 class DailyFocusActivityRepositoryImplTest {
     private val date = LocalDate(2026, 7, 29)
     private val dao = mockk<DailyFocusActivityDao>(relaxed = true)
-    private val repository = DailyFocusActivityRepositoryImpl(dao)
+    private val repository = DailyFocusActivityRepositoryImpl(dao, Dispatchers.Unconfined)
 
     @Test
     fun `range results map to domain in order`() =

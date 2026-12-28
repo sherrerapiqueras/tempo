@@ -1,6 +1,7 @@
 package com.mandrecode.tempo.features.tasks.data.repository
 
 import com.mandrecode.tempo.core.data.local.dao.TaskAttachmentDao
+import com.mandrecode.tempo.core.di.IoDispatcher
 import com.mandrecode.tempo.core.domain.model.UNSET_TIMESTAMP
 import com.mandrecode.tempo.core.domain.model.UNSET_UID
 import com.mandrecode.tempo.features.tasks.data.attachment.AttachmentFileStore
@@ -12,7 +13,10 @@ import com.mandrecode.tempo.features.tasks.domain.model.TaskAttachment
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskAttachmentRepository
 import jakarta.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import java.io.IOException
 
@@ -21,11 +25,15 @@ class TaskAttachmentRepositoryImpl
     constructor(
         private val dao: TaskAttachmentDao,
         private val fileStore: AttachmentFileStore,
+        @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     ) : TaskAttachmentRepository {
-        override fun observeAttachments(taskId: Long): Flow<List<TaskAttachment>> {
-            val rows = dao.observeForTask(taskId)
-            return rows.map { it.toDomain() }
-        }
+        override fun observeAttachments(taskId: Long): Flow<List<TaskAttachment>> =
+            dao
+                .observeForTask(taskId)
+                .distinctUntilChanged()
+                .map { it.toDomain() }
+                .distinctUntilChanged()
+                .flowOn(ioDispatcher)
 
         override suspend fun importFile(sourceUri: String): AttachmentImportResult =
             try {

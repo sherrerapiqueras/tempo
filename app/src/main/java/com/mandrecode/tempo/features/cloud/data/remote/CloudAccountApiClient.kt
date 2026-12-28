@@ -372,7 +372,12 @@ private suspend fun parseExportBody(response: HttpResponse): CloudResult<String>
         response.bodyAsChannel().cancel(null)
         return CloudResult.Failure(CloudError.ServerError(statusCode = MALFORMED_RESPONSE_STATUS))
     }
-    val body = readTextCapped(response.bodyAsChannel(), CloudAccountApiClient.MAX_EXPORT_BODY_BYTES)
+    val body =
+        readTextCapped(
+            response.bodyAsChannel(),
+            CloudAccountApiClient.MAX_EXPORT_BODY_BYTES,
+            contentLength = response.headers["Content-Length"]?.toLongOrNull(),
+        )
     return if (body.isNullOrBlank()) {
         CloudResult.Failure(CloudError.ServerError(statusCode = MALFORMED_RESPONSE_STATUS))
     } else {
@@ -388,7 +393,12 @@ private suspend fun parseProblemDetails(
         null
     } else {
         try {
-            val bodyText = readTextCapped(response.bodyAsChannel(), CloudAccountApiClient.MAX_PROBLEM_BODY_BYTES)
+            val bodyText =
+                readTextCapped(
+                    response.bodyAsChannel(),
+                    CloudAccountApiClient.MAX_PROBLEM_BODY_BYTES,
+                    contentLength = response.headers["Content-Length"]?.toLongOrNull(),
+                )
             if (bodyText.isNullOrBlank()) null else json.decodeFromString<ProblemDetailsDto>(bodyText)
         } catch (_: SerializationException) {
             null
@@ -406,8 +416,15 @@ private fun isJsonProblemContentType(contentType: ContentType?): Boolean =
 private suspend fun readTextCapped(
     channel: ByteReadChannel,
     maxBytes: Int,
+    contentLength: Long? = null,
 ): String? {
-    val output = ByteArrayOutputStream()
+    val initialCapacity =
+        contentLength
+            ?.takeIf { it > 0L }
+            ?.coerceAtMost(maxBytes.toLong())
+            ?.toInt()
+            ?: minOf(READ_CHUNK_BYTES, maxBytes)
+    val output = ByteArrayOutputStream(initialCapacity)
     val chunk = ByteArray(READ_CHUNK_BYTES)
     var totalRead = 0
     var done = false

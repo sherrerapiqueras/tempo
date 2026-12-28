@@ -12,6 +12,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.Before
 import org.junit.Test
@@ -26,7 +27,7 @@ class TaskAttachmentRepositoryTest {
     fun setUp() {
         dao = mockk(relaxed = true)
         fileStore = FakeAttachmentFileStore()
-        repository = TaskAttachmentRepositoryImpl(dao, fileStore)
+        repository = TaskAttachmentRepositoryImpl(dao, fileStore, Dispatchers.Unconfined)
     }
 
     @Test

@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.core.data.local.InMemoryTempoDatabaseRule
 import com.mandrecode.tempo.features.tasks.domain.model.Task
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDateTime
@@ -21,7 +22,7 @@ class TaskRepositoryRoomIntegrationTest {
 
     @Before
     fun setUp() {
-        repository = TaskRepositoryImpl(databaseRule.database.taskDao(), databaseRule.database)
+        repository = TaskRepositoryImpl(databaseRule.database.taskDao(), databaseRule.database, Dispatchers.IO)
     }
 
     @Test

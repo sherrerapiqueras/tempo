@@ -130,15 +130,15 @@ class BackupRepositoryImplTest : BackupRepositoryTestBase() {
             stubLocalData()
             val json = repository.exportJson()
 
-            val insertedCategories = mutableListOf<CategoryEntity>()
-            val insertedTasks = mutableListOf<TaskEntity>()
-            val insertedHabits = mutableListOf<HabitEntity>()
-            val insertedChains = mutableListOf<HabitChainEntity>()
+            val insertedCategories = mutableListOf<List<CategoryEntity>>()
+            val insertedTasks = mutableListOf<List<TaskEntity>>()
+            val insertedHabits = mutableListOf<List<HabitEntity>>()
+            val insertedChains = mutableListOf<List<HabitChainEntity>>()
             val insertedMembers = mutableListOf<List<HabitChainMemberEntity>>()
-            coEvery { categoryDao.insertCategory(capture(insertedCategories)) } returns 0
-            coEvery { taskDao.insertTask(capture(insertedTasks)) } returns 0
-            coEvery { habitDao.insertHabit(capture(insertedHabits)) } returns 0
-            coEvery { habitChainDao.insertHabitChain(capture(insertedChains)) } returns 0
+            coEvery { categoryDao.insertCategories(capture(insertedCategories)) } returns emptyList()
+            coEvery { taskDao.insertTasks(capture(insertedTasks)) } returns emptyList()
+            coEvery { habitDao.insertHabits(capture(insertedHabits)) } returns emptyList()
+            coEvery { habitChainDao.insertHabitChains(capture(insertedChains)) } returns emptyList()
             coEvery { memberDao.insertMembers(capture(insertedMembers)) } returns Unit
 
             val outcome = repository.importFromJson(json, ImportMode.REPLACE)
@@ -147,13 +147,13 @@ class BackupRepositoryImplTest : BackupRepositoryTestBase() {
             coVerify { memberDao.deleteAllMembers() }
             coVerify { taskDao.deleteAllTasks() }
             coVerify { categoryDao.deleteAllCategories() }
-            assertThat(insertedCategories).containsExactlyElementsIn(localCategories())
-            assertThat(insertedTasks).containsExactlyElementsIn(localTasks())
-            assertThat(insertedHabits).containsExactlyElementsIn(localHabits())
-            assertThat(insertedChains).containsExactlyElementsIn(localChains())
+            assertThat(insertedCategories.single()).containsExactlyElementsIn(localCategories())
+            assertThat(insertedTasks.single()).containsExactlyElementsIn(localTasks())
+            assertThat(insertedHabits.single()).containsExactlyElementsIn(localHabits())
+            assertThat(insertedChains.single()).containsExactlyElementsIn(localChains())
             assertThat(insertedMembers.single()).containsExactlyElementsIn(localMembers())
             coVerify { sectionDao.deleteAll() }
-            coVerify { sectionDao.insertSection(localSections().single()) }
+            coVerify { sectionDao.insertSections(localSections()) }
         }
 
     @Test
@@ -162,8 +162,8 @@ class BackupRepositoryImplTest : BackupRepositoryTestBase() {
             val plaintextJson = readFixture("/backup/v1-backup.json")
             val envelope = BackupEncryptionService().encrypt(plaintextJson, testPassphrase)
             val envelopeJson = testJsonFormat.encodeToString(envelope.toDto())
-            val insertedTasks = mutableListOf<TaskEntity>()
-            coEvery { taskDao.insertTask(capture(insertedTasks)) } returns 0
+            val insertedTaskBatches = mutableListOf<List<TaskEntity>>()
+            coEvery { taskDao.insertTasks(capture(insertedTaskBatches)) } returns emptyList()
 
             assertThat(repository.inspectBackup(envelopeJson)).isEqualTo(BackupInspection.Encrypted)
             assertThat(repository.inspectBackup(plaintextJson)).isEqualTo(BackupInspection.ValidPlaintext)
@@ -171,6 +171,7 @@ class BackupRepositoryImplTest : BackupRepositoryTestBase() {
             val outcome =
                 repository.importFromJson(envelopeJson, ImportMode.REPLACE, testPassphrase) as ImportOutcome.Success
 
+            val insertedTasks = insertedTaskBatches.single()
             assertThat(outcome.summary.categories.imported).isEqualTo(2)
             assertThat(outcome.summary.tasks.imported).isEqualTo(2)
             assertThat(outcome.summary.habits.imported).isEqualTo(1)
@@ -271,8 +272,10 @@ class BackupRepositoryImplTest : BackupRepositoryTestBase() {
     @Test
     fun `replace payload without any default category re-seeds inbox`() =
         runTest {
-            val inserted = mutableListOf<CategoryEntity>()
-            coEvery { categoryDao.insertCategory(capture(inserted)) } returns 0
+            val insertedBatches = mutableListOf<List<CategoryEntity>>()
+            val singleInserted = mutableListOf<CategoryEntity>()
+            coEvery { categoryDao.insertCategories(capture(insertedBatches)) } returns emptyList()
+            coEvery { categoryDao.insertCategory(capture(singleInserted)) } returns 0
             val json =
                 """
                 {"schemaVersion":1,"categories":[{"id":1,"name":"Work"}]}
@@ -285,7 +288,7 @@ class BackupRepositoryImplTest : BackupRepositoryTestBase() {
                     testPassphrase,
                 ) as ImportOutcome.Success
 
-            val inbox = inserted.single { it.uid == DEFAULT_INBOX_UID }
+            val inbox = singleInserted.single { it.uid == DEFAULT_INBOX_UID }
             assertThat(inbox.id).isEqualTo(0L) // the database assigns it; no reserved id
             assertThat(inbox.isDefault).isTrue()
             assertThat(inbox.icon).isEqualTo("inbox")
@@ -296,8 +299,8 @@ class BackupRepositoryImplTest : BackupRepositoryTestBase() {
     @Test
     fun `replace payload with its own default adds no inbox and keeps that default`() =
         runTest {
-            val inserted = mutableListOf<CategoryEntity>()
-            coEvery { categoryDao.insertCategory(capture(inserted)) } returns 0
+            val insertedBatches = mutableListOf<List<CategoryEntity>>()
+            coEvery { categoryDao.insertCategories(capture(insertedBatches)) } returns emptyList()
             val json =
                 """
                 {"schemaVersion":1,"categories":[{"id":5,"name":"Work","isDefault":true}]}
@@ -305,9 +308,11 @@ class BackupRepositoryImplTest : BackupRepositoryTestBase() {
 
             repository.importFromJson(encryptedJsonOf(json), ImportMode.REPLACE, testPassphrase)
 
+            val inserted = insertedBatches.single()
             // Nothing references the Inbox by a reserved id any more (#326): no extra row is needed.
             assertThat(inserted.map { it.name }).containsExactly("Work")
             assertThat(inserted.single().isDefault).isTrue()
+            coVerify(exactly = 0) { categoryDao.insertCategory(any()) }
             coVerify(exactly = 0) { categoryDao.setDefault(any()) }
         }
 
@@ -462,14 +467,14 @@ class BackupRepositoryImplTest : BackupRepositoryTestBase() {
             stubLocalData()
             coEvery { savedSessionDao.getAllSync() } returns listOf(study, reading)
             val json = repository.exportJson()
-            val inserted = mutableListOf<SavedSessionEntity>()
-            coEvery { savedSessionDao.insert(capture(inserted)) } returns 0
+            val insertedBatches = mutableListOf<List<SavedSessionEntity>>()
+            coEvery { savedSessionDao.insertAll(capture(insertedBatches)) } returns emptyList()
 
             val outcome = repository.importFromJson(json, ImportMode.REPLACE)
 
             assertThat(outcome).isInstanceOf(ImportOutcome.Success::class.java)
             coVerify { savedSessionDao.deleteAll() }
-            assertThat(inserted).containsExactly(study, reading).inOrder()
+            assertThat(insertedBatches.single()).containsExactly(study, reading).inOrder()
             coVerify { savedSessionDao.trimTo(SavedSession.RECENT_LIMIT) }
         }
 
@@ -542,5 +547,40 @@ class BackupRepositoryImplTest : BackupRepositoryTestBase() {
                 """{"schemaVersion":2,"categories":[],"tasks":[{"id":1,"title":"Orphan","categoryId":42}]}"""
             assertThat(repository.inspectBackup(orphanJson))
                 .isInstanceOf(BackupInspection.ValidationFailed::class.java)
+        }
+
+    @Test
+    fun `unsupported version with breaking payload shape still reports UnsupportedVersion`() =
+        runTest {
+            val futureBreaking =
+                """{"schemaVersion":99,"tasks":[{"unexpectedObject":{"nested":true},"id":"not-a-long"}]}"""
+            val futureCloud =
+                """{"schemaVersion":99,"exportVersion":1,"tasks":[{"id":"not-a-long"}]}"""
+            val futureBadType =
+                """{"schemaVersion":"99","tasks":[{"id":"not-a-long"}]}"""
+
+            assertThat(repository.inspectBackup(futureBreaking))
+                .isEqualTo(BackupInspection.UnsupportedVersion(fileVersion = 99, maxSupported = BACKUP_SCHEMA_VERSION))
+            assertThat(repository.inspectBackup(futureCloud)).isEqualTo(BackupInspection.CorruptFile)
+            assertThat(repository.inspectBackup(futureBadType)).isEqualTo(BackupInspection.CorruptFile)
+        }
+
+    @Test
+    fun `backup with any single supported payload section passes structural check`() =
+        runTest {
+            val singleSectionPayloads =
+                listOf(
+                    """{"schemaVersion":2,"habits":[]}""",
+                    """{"schemaVersion":2,"habitChains":[]}""",
+                    """{"schemaVersion":2,"habitChainMembers":[]}""",
+                    """{"schemaVersion":2,"settings":{}}""",
+                    """{"schemaVersion":2,"dailyFocusActivity":[]}""",
+                    """{"schemaVersion":2,"taskSections":[]}""",
+                    """{"schemaVersion":2,"focusSessions":[]}""",
+                )
+
+            singleSectionPayloads.forEach { payload ->
+                assertThat(repository.inspectBackup(payload)).isEqualTo(BackupInspection.ValidPlaintext)
+            }
         }
 }

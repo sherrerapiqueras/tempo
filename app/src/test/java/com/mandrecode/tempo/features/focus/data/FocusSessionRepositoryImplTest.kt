@@ -444,4 +444,14 @@ class FocusSessionRepositoryImplTest {
         repository.setSetupSessionId(null)
         assertThat(repository.previewTaskId.value).isEqualTo(9)
     }
+
+    @Test
+    fun `focusOn for today reads from focusTodayFlow without re-reading serialized records`() {
+        val repository = createRepository(storedDay("7:2:50"))
+
+        assertThat(repository.focusOn(taskId = 7, date = today)).isEqualTo(TaskFocusToday(sessions = 2, minutes = 50))
+        assertThat(repository.focusOn(taskId = 9, date = today)).isEqualTo(TaskFocusToday())
+        // Only the initial load in constructor read sessions_today_by_task.
+        verify(exactly = 1) { prefs.getString("sessions_today_by_task", any()) }
+    }
 }

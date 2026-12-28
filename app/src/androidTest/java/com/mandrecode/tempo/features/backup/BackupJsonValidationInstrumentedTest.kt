@@ -29,6 +29,7 @@ import com.mandrecode.tempo.features.backup.domain.util.BackupPayloadValidator
 import com.mandrecode.tempo.features.backup.domain.util.MergePlanner
 import com.mandrecode.tempo.features.tasks.domain.repository.CompletedTaskRetentionPreferences
 import com.mandrecode.tempo.infrastructure.security.BackupEncryptionService
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -73,7 +74,11 @@ class BackupJsonValidationInstrumentedTest {
                 validator = BackupPayloadValidator(),
                 mergePlanner = MergePlanner(),
                 settingsDataSource = BackupSettingsDataSource(themePrefs, retentionPrefs, vacationPrefs),
-                dailyFocusActivityRepository = DailyFocusActivityRepositoryImpl(database.dailyFocusActivityDao()),
+                dailyFocusActivityRepository =
+                    DailyFocusActivityRepositoryImpl(
+                        database.dailyFocusActivityDao(),
+                        Dispatchers.IO,
+                    ),
                 encryptionService = encryptionService,
                 context = context,
             )

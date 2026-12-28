@@ -60,7 +60,14 @@ class FocusSessionRepositoryImpl
         override fun focusOn(
             taskId: Long,
             date: LocalDate,
-        ): TaskFocusToday = prefs.readFocusOn(taskId, date)
+        ): TaskFocusToday =
+            if (date == clock.todayIn(TimeZone.currentSystemDefault()) &&
+                prefs.getString(KEY_SESSIONS_DATE, null) == date.toString()
+            ) {
+                focusTodayFlow.value[taskId] ?: TaskFocusToday()
+            } else {
+                prefs.readFocusOn(taskId, date)
+            }
 
         override fun recordSessionFor(
             taskId: Long,

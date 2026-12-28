@@ -22,6 +22,7 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.DateTimeUnit
@@ -61,7 +62,15 @@ class HabitRepositoryTest {
             (args[1] as (suspend () -> Any?)).invoke()
         }
 
-        repository = HabitRepositoryImpl(habitDao, habitChainDao, habitChainMemberDao, liveActivityManager, database)
+        repository =
+            HabitRepositoryImpl(
+                habitDao,
+                habitChainDao,
+                habitChainMemberDao,
+                liveActivityManager,
+                database,
+                Dispatchers.Unconfined,
+            )
 
         today = Clock.System.todayIn(TimeZone.currentSystemDefault())
         yesterday = today.minus(1, DateTimeUnit.DAY)
@@ -99,12 +108,13 @@ class HabitRepositoryTest {
             val habit = Habit(id = 9L, title = "Read", description = "", createdDate = now)
             val chain = HabitChain(id = 10L, title = "Evening", habitIds = listOf(9L), createdDate = now)
             coEvery { habitDao.getHabitById(9L) } returns null
-            coEvery { habitChainDao.getHabitChainById(10L) } returns
-                HabitChainEntity(id = 10L, title = "Evening", createdDate = now)
+            coEvery { habitChainDao.getHabitChainsByIds(listOf(10L)) } returns
+                listOf(HabitChainEntity(id = 10L, title = "Evening", createdDate = now))
 
             repository.restoreDeletedHabit(HabitDeletionSnapshot(habit, listOf(chain)))
 
             coVerify { habitDao.insertHabit(match { it.id == 9L }) }
+            coVerify(exactly = 1) { habitChainDao.getHabitChainsByIds(listOf(10L)) }
             coVerify(exactly = 0) { habitChainDao.updateHabitChain(any()) }
             coVerify { habitChainMemberDao.deleteByChainId(10L) }
             coVerify { habitChainMemberDao.insertMembers(match { it.single().habitId == 9L }) }
@@ -129,7 +139,8 @@ class HabitRepositoryTest {
             val habit = Habit(id = 9L, title = "Read", description = "", createdDate = now)
             val chain = HabitChain(id = 10L, title = "Evening", habitIds = listOf(9L), createdDate = now)
             coEvery { habitDao.getHabitById(9L) } returns null
-            coEvery { habitChainDao.getHabitChainById(10L) } returns HabitChainEntity(id = 10L, title = "Unrelated")
+            coEvery { habitChainDao.getHabitChainsByIds(listOf(10L)) } returns
+                listOf(HabitChainEntity(id = 10L, title = "Unrelated"))
 
             val result = runCatching { repository.restoreDeletedHabit(HabitDeletionSnapshot(habit, listOf(chain))) }
 
@@ -168,14 +179,16 @@ class HabitRepositoryTest {
 
             coEvery { habitDao.getHabitById(habitId) } returns habitEntity
             coEvery { habitChainMemberDao.getChainIdsForHabit(habitId) } returns listOf(chainId)
-            coEvery { habitChainMemberDao.getHabitIdsForChain(chainId) } returns listOf(1L, 2L)
-            coEvery { habitChainDao.getHabitChainWithMembersById(chainId) } returns chainWithMembers
+            coEvery { habitChainDao.getHabitChainsWithMembersByIds(listOf(chainId)) } returns listOf(chainWithMembers)
             coEvery { habitDao.getHabitsByIds(any()) } returns listOf(habitEntity)
 
             repository.toggleHabitCompletion(habitId, true, today)
 
             // Verify junction table query is used
             coVerify { habitChainMemberDao.getChainIdsForHabit(habitId) }
+            coVerify(exactly = 1) { habitChainDao.getHabitChainsWithMembersByIds(listOf(chainId)) }
+            coVerify(exactly = 0) { habitChainMemberDao.getHabitIdsForChain(any()) }
+            coVerify(exactly = 0) { habitChainDao.getHabitChainWithMembersById(any()) }
 
             // Verify we do NOT fetch all chains
             coVerify(exactly = 0) { habitChainDao.getAllHabitChainsWithMembers() }
@@ -223,10 +236,8 @@ class HabitRepositoryTest {
 
             coEvery { habitDao.getHabitById(habitId) } returns habitEntity1
             coEvery { habitChainMemberDao.getChainIdsForHabit(habitId) } returns listOf(10L, 11L)
-            coEvery { habitChainMemberDao.getHabitIdsForChain(10L) } returns listOf(1L, 2L)
-            coEvery { habitChainMemberDao.getHabitIdsForChain(11L) } returns listOf(1L)
-            coEvery { habitChainDao.getHabitChainWithMembersById(10L) } returns chainWithMembers1
-            coEvery { habitChainDao.getHabitChainWithMembersById(11L) } returns chainWithMembers2
+            coEvery { habitChainDao.getHabitChainsWithMembersByIds(listOf(10L, 11L)) } returns
+                listOf(chainWithMembers1, chainWithMembers2)
             // Ensure getHabitsByIds returns correct habits for any call
             coEvery { habitDao.getHabitsByIds(any()) } answers {
                 val ids = firstArg<List<Long>>()
@@ -235,7 +246,9 @@ class HabitRepositoryTest {
 
             repository.toggleHabitCompletion(habitId, true, today)
 
-            // It should fetch habits only ONCE (batching all unique IDs)
+            // It should fetch chains and habits only ONCE (batching all unique IDs)
+            coVerify(exactly = 1) { habitChainDao.getHabitChainsWithMembersByIds(listOf(10L, 11L)) }
+            coVerify(exactly = 0) { habitChainMemberDao.getHabitIdsForChain(any()) }
             coVerify(exactly = 1) { habitDao.getHabitsByIds(any()) }
         }
 
@@ -276,8 +289,7 @@ class HabitRepositoryTest {
 
             coEvery { habitDao.getHabitById(1L) } returns habitEntity1
             coEvery { habitChainMemberDao.getChainIdsForHabit(1L) } returns listOf(chainId)
-            coEvery { habitChainMemberDao.getHabitIdsForChain(chainId) } returns listOf(1L, 2L)
-            coEvery { habitChainDao.getHabitChainWithMembersById(chainId) } returns chainWithMembers
+            coEvery { habitChainDao.getHabitChainsWithMembersByIds(listOf(chainId)) } returns listOf(chainWithMembers)
             // After DAO update, getHabitsByIds returns the updated habit 1 with today in history
             coEvery { habitDao.getHabitsByIds(any()) } returns
                 listOf(
@@ -335,8 +347,7 @@ class HabitRepositoryTest {
 
             coEvery { habitDao.getHabitById(1L) } returns habitEntity1
             coEvery { habitChainMemberDao.getChainIdsForHabit(1L) } returns listOf(chainId)
-            coEvery { habitChainMemberDao.getHabitIdsForChain(chainId) } returns listOf(1L, 2L)
-            coEvery { habitChainDao.getHabitChainWithMembersById(chainId) } returns chainWithMembers
+            coEvery { habitChainDao.getHabitChainsWithMembersByIds(listOf(chainId)) } returns listOf(chainWithMembers)
             // After DAO update, habit 1 no longer has today in history
             coEvery { habitDao.getHabitsByIds(any()) } returns
                 listOf(
@@ -414,8 +425,7 @@ class HabitRepositoryTest {
 
             coEvery { habitDao.getHabitById(1L) } returns habitEntity
             coEvery { habitChainMemberDao.getChainIdsForHabit(1L) } returns listOf(chainId)
-            coEvery { habitChainMemberDao.getHabitIdsForChain(chainId) } returns listOf(1L)
-            coEvery { habitChainDao.getHabitChainWithMembersById(chainId) } returns chainWithMembers
+            coEvery { habitChainDao.getHabitChainsWithMembersByIds(listOf(chainId)) } returns listOf(chainWithMembers)
             coEvery { habitDao.getHabitsByIds(any()) } returns
                 listOf(habitEntity.copy(completionHistory = yesterdayStr))
 
@@ -491,8 +501,7 @@ class HabitRepositoryTest {
             coEvery { habitDao.getHabitById(1L) } returns habitEntity
             coEvery { habitChainMemberDao.getChainIdsForHabit(1L) } returns listOf(chainId)
             every { liveActivityManager.hasActiveLiveActivity(chainId) } returns true
-            coEvery { habitChainMemberDao.getHabitIdsForChain(chainId) } returns listOf(1L)
-            coEvery { habitChainDao.getHabitChainWithMembersById(chainId) } returns chainWithMembers
+            coEvery { habitChainDao.getHabitChainsWithMembersByIds(listOf(chainId)) } returns listOf(chainWithMembers)
             coEvery { habitDao.getHabitsByIds(any()) } returns
                 listOf(habitEntity.copy(completionHistory = yesterdayStr))
 
@@ -529,6 +538,7 @@ class HabitRepositoryTest {
             coVerify { habitDao.updateHabitCompletionHistory(1L, any()) }
             // Legacy isCompleted field should NOT be touched — it reflects today's state
             coVerify(exactly = 0) { habitDao.updateHabitCompletion(any(), any()) }
+            coVerify(exactly = 0) { habitDao.updateHabitCompletionAndHistory(any(), any(), any()) }
         }
 
     @Test
@@ -542,7 +552,9 @@ class HabitRepositoryTest {
 
             repository.toggleHabitCompletion(1L, true, today)
 
-            coVerify { habitDao.updateHabitCompletion(1L, true) }
+            coVerify { habitDao.updateHabitCompletionAndHistory(1L, true, today.toString()) }
+            coVerify(exactly = 0) { habitDao.updateHabitCompletion(any(), any()) }
+            coVerify(exactly = 0) { habitDao.updateHabitCompletionHistory(any(), any()) }
         }
 
     // --- refreshHabitChainLiveActivity overnight ---
@@ -631,8 +643,7 @@ class HabitRepositoryTest {
 
             coEvery { habitDao.getHabitById(1L) } returns habitEntity
             coEvery { habitChainMemberDao.getChainIdsForHabit(1L) } returns listOf(chainId)
-            coEvery { habitChainMemberDao.getHabitIdsForChain(chainId) } returns listOf(1L)
-            coEvery { habitChainDao.getHabitChainWithMembersById(chainId) } returns chainWithMembers
+            coEvery { habitChainDao.getHabitChainsWithMembersByIds(listOf(chainId)) } returns listOf(chainWithMembers)
             coEvery { habitDao.getHabitsByIds(any()) } returns
                 listOf(habitEntity.copy(completionHistory = today.toString()))
 
@@ -641,9 +652,10 @@ class HabitRepositoryTest {
             // Verify withTransaction was called — all DB writes happen atomically
             coVerify { database.withTransaction(any()) }
 
-            // Verify all writes occurred inside the transaction
-            coVerify { habitDao.updateHabitCompletionHistory(1L, any()) }
-            coVerify { habitDao.updateHabitCompletion(1L, true) }
+            // Verify all writes occurred inside the transaction in a single habit update
+            coVerify { habitDao.updateHabitCompletionAndHistory(1L, true, today.toString()) }
+            coVerify(exactly = 0) { habitDao.updateHabitCompletion(any(), any()) }
+            coVerify(exactly = 0) { habitDao.updateHabitCompletionHistory(any(), any()) }
             coVerify { habitChainDao.updateHabitChainCompletionHistory(chainId, any()) }
         }
 
@@ -660,7 +672,41 @@ class HabitRepositoryTest {
 
             // Even standalone habits use transaction for consistency
             coVerify { database.withTransaction(any()) }
-            coVerify { habitDao.updateHabitCompletionHistory(1L, any()) }
-            coVerify { habitDao.updateHabitCompletion(1L, true) }
+            coVerify { habitDao.updateHabitCompletionAndHistory(1L, true, today.toString()) }
+            coVerify(exactly = 0) { habitDao.updateHabitCompletion(any(), any()) }
+            coVerify(exactly = 0) { habitDao.updateHabitCompletionHistory(any(), any()) }
+        }
+
+    @Test
+    fun `toggleHabitCompletion handles chains with no member rows without querying habits by empty list`() =
+        runTest {
+            val habitEntity = HabitEntity(id = 1L, title = "H1", description = "", createdDate = now)
+            val emptyChain =
+                HabitChainWithMembers(
+                    chain = HabitChainEntity(id = 10L, title = "Empty"),
+                    members = emptyList(),
+                )
+            coEvery { habitDao.getHabitById(1L) } returns habitEntity
+            coEvery { habitChainMemberDao.getChainIdsForHabit(1L) } returns listOf(10L)
+            coEvery { habitChainDao.getHabitChainsWithMembersByIds(listOf(10L)) } returns listOf(emptyChain)
+
+            repository.toggleHabitCompletion(1L, true, today)
+
+            coVerify(exactly = 0) { habitDao.getHabitsByIds(any()) }
+            coVerify { habitChainDao.updateHabitChainCompletionHistory(10L, "") }
+        }
+
+    @Test
+    fun `restoreDeletedHabit inserts missing affected chains`() =
+        runTest {
+            val habit = Habit(id = 9L, title = "Read", description = "", createdDate = now)
+            val chain = HabitChain(id = 10L, title = "Evening", habitIds = emptyList(), createdDate = now)
+            coEvery { habitDao.getHabitById(9L) } returns null
+            coEvery { habitChainDao.getHabitChainsByIds(listOf(10L)) } returns emptyList()
+
+            repository.restoreDeletedHabit(HabitDeletionSnapshot(habit, listOf(chain)))
+
+            coVerify { habitChainDao.insertHabitChains(match { it.single().id == 10L }) }
+            coVerify(exactly = 0) { habitChainMemberDao.insertMembers(any()) }
         }
 }

@@ -29,6 +29,9 @@ interface SavedSessionDao {
     @Insert
     suspend fun insert(session: SavedSessionEntity): Long
 
+    @Insert
+    suspend fun insertAll(sessions: List<SavedSessionEntity>): List<Long>
+
     @Update
     suspend fun update(session: SavedSessionEntity)
 

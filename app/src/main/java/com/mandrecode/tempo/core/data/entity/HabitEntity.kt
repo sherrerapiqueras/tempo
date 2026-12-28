@@ -11,7 +11,10 @@ import kotlinx.datetime.LocalDateTime
 
 @Entity(
     tableName = "habits",
-    indices = [Index(value = ["uid"], unique = true)],
+    indices = [
+        Index(value = ["uid"], unique = true),
+        Index("reminderDate"),
+    ],
 )
 data class HabitEntity(
     @PrimaryKey(autoGenerate = true)

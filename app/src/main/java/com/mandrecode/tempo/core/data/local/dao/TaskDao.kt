@@ -199,7 +199,10 @@ interface TaskDao {
             AND (
                 (:sectionId IS NULL AND (
                     sectionId IS NULL
-                    OR sectionId NOT IN (SELECT id FROM task_sections WHERE categoryId = tasks.categoryId)
+                    OR NOT EXISTS (
+                        SELECT 1 FROM task_sections s
+                        WHERE s.id = tasks.sectionId AND s.categoryId = tasks.categoryId
+                    )
                 ))
                 OR sectionId = :sectionId
             )

@@ -22,6 +22,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
@@ -47,7 +48,7 @@ class CategoryRepositoryTest {
         coEvery { database.withTransaction(any<suspend () -> Any?>()) } coAnswers {
             (args[1] as (suspend () -> Any?)).invoke()
         }
-        repository = CategoryRepositoryImpl(categoryDao, taskDao, sectionDao, database)
+        repository = CategoryRepositoryImpl(categoryDao, taskDao, sectionDao, database, Dispatchers.Unconfined)
     }
 
     @After
@@ -82,24 +83,26 @@ class CategoryRepositoryTest {
             val grandchild =
                 Task(id = 52L, title = "Grandchild", description = "", categoryId = 5L, parentTaskId = 51L)
             coEvery { categoryDao.getCategoryById(5L) } returns null
-            coEvery { taskDao.getTaskById(50L) } returns null
-            coEvery { taskDao.getTaskById(51L) } returns
-                TaskEntity(id = 51L, title = "Child", description = "", categoryId = 5L, parentTaskId = 50L)
-            coEvery { taskDao.getTaskById(52L) } returns null
+            coEvery { taskDao.getTasksByIds(listOf(50L, 51L, 52L)) } returns
+                listOf(
+                    TaskEntity(id = 51L, title = "Child", description = "", categoryId = 5L, parentTaskId = 50L),
+                )
 
             repository.restoreDeletedCategory(CategoryDeletionSnapshot(category, listOf(grandchild, child, root)))
 
             coVerify { categoryDao.insertCategory(CategoryEntity(id = 5L, name = "Restored")) }
-            coVerifyOrder {
-                taskDao.insertTask(TaskEntity(id = 50L, title = "Root", description = "", categoryId = 5L))
-                taskDao.getTaskById(51L)
-                taskDao.insertTask(
-                    TaskEntity(
-                        id = 52L,
-                        title = "Grandchild",
-                        description = "",
-                        categoryId = 5L,
-                        parentTaskId = 51L,
+            coVerify(exactly = 1) { taskDao.getTasksByIds(listOf(50L, 51L, 52L)) }
+            coVerify {
+                taskDao.insertTasks(
+                    listOf(
+                        TaskEntity(id = 50L, title = "Root", description = "", categoryId = 5L),
+                        TaskEntity(
+                            id = 52L,
+                            title = "Grandchild",
+                            description = "",
+                            categoryId = 5L,
+                            parentTaskId = 51L,
+                        ),
                     ),
                 )
             }
@@ -124,8 +127,8 @@ class CategoryRepositoryTest {
             val category = Category(id = 5L, name = "Restored")
             val task = Task(id = 50L, title = "Deleted", description = "", categoryId = 5L)
             coEvery { categoryDao.getCategoryById(5L) } returns CategoryEntity(id = 5L, name = "Restored")
-            coEvery { taskDao.getTaskById(50L) } returns
-                TaskEntity(id = 50L, title = "Unrelated", description = "", categoryId = 5L)
+            coEvery { taskDao.getTasksByIds(listOf(50L)) } returns
+                listOf(TaskEntity(id = 50L, title = "Unrelated", description = "", categoryId = 5L))
 
             val result =
                 runCatching {
@@ -239,14 +242,34 @@ class CategoryRepositoryTest {
             val section = TaskSection(id = 8L, categoryId = 3L, name = "Cat", sortOrder = 0)
             val task = Task(id = 20L, title = "Buy litter", description = "", categoryId = 3L, sectionId = 8L)
             coEvery { categoryDao.getCategoryById(3L) } returns null
-            coEvery { sectionDao.getSectionById(8L) } returns null
-            coEvery { taskDao.getTaskById(20L) } returns null
+            coEvery { sectionDao.getSectionsByIds(listOf(8L)) } returns emptyList()
+            coEvery { taskDao.getTasksByIds(listOf(20L)) } returns emptyList()
 
             repository.restoreDeletedCategory(CategoryDeletionSnapshot(category, listOf(task), listOf(section)))
 
             coVerifyOrder {
-                sectionDao.insertSection(TaskSectionEntity(id = 8L, categoryId = 3L, name = "Cat", sortOrder = 0))
-                taskDao.insertTask(match { it.id == 20L && it.sectionId == 8L })
+                sectionDao.insertSections(
+                    listOf(TaskSectionEntity(id = 8L, categoryId = 3L, name = "Cat", sortOrder = 0)),
+                )
+                taskDao.insertTasks(match { it.single().id == 20L && it.single().sectionId == 8L })
             }
+        }
+
+    @Test
+    fun `restoreDeletedCategory rejects a reused section id`() =
+        runTest {
+            val category = Category(id = 3L, name = "S&V")
+            val section = TaskSection(id = 8L, categoryId = 3L, name = "Cat", sortOrder = 0)
+            coEvery { categoryDao.getCategoryById(3L) } returns CategoryEntity(id = 3L, name = "S&V")
+            coEvery { sectionDao.getSectionsByIds(listOf(8L)) } returns
+                listOf(TaskSectionEntity(id = 8L, categoryId = 3L, name = "Unrelated", sortOrder = 0))
+
+            val result =
+                runCatching {
+                    repository.restoreDeletedCategory(CategoryDeletionSnapshot(category, emptyList(), listOf(section)))
+                }
+
+            assertThat(result.exceptionOrNull()).isInstanceOf(IllegalStateException::class.java)
+            coVerify(exactly = 0) { sectionDao.insertSections(any()) }
         }
 }

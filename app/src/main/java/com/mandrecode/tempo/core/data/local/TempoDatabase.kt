@@ -55,7 +55,7 @@ import kotlin.time.Clock
         TombstoneEntity::class,
         PendingChangeEntity::class,
     ],
-    version = 17,
+    version = 18,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -390,6 +390,42 @@ abstract class TempoDatabase : RoomDatabase() {
                 }
             }
 
+        /**
+         * Adds indices on hot `tasks`, `habits`, and `habit_chains` filter/sort columns.
+         * Standard Room indices (no partial `WHERE`) keep the migrated schema identity-equal
+         * to exported `18.json`.
+         */
+        val MIGRATION_17_18 =
+            object : Migration(17, 18) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE INDEX IF NOT EXISTS " +
+                            "`index_tasks_categoryId_parentTaskId_isCompleted_sortOrder` " +
+                            "ON `tasks` (`categoryId`, `parentTaskId`, `isCompleted`, `sortOrder`)",
+                    )
+                    db.execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_tasks_parentTaskId_sortOrder` " +
+                            "ON `tasks` (`parentTaskId`, `sortOrder`)",
+                    )
+                    db.execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_tasks_reminderDate` " +
+                            "ON `tasks` (`reminderDate`)",
+                    )
+                    db.execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_tasks_isCompleted_parentTaskId_completedAt` " +
+                            "ON `tasks` (`isCompleted`, `parentTaskId`, `completedAt`)",
+                    )
+                    db.execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_habits_reminderDate` " +
+                            "ON `habits` (`reminderDate`)",
+                    )
+                    db.execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_habit_chains_periodicReminder` " +
+                            "ON `habit_chains` (`periodicReminder`)",
+                    )
+                }
+            }
+
         val MIGRATIONS =
             arrayOf(
                 MIGRATION_1_2,
@@ -408,6 +444,7 @@ abstract class TempoDatabase : RoomDatabase() {
                 MIGRATION_14_15,
                 MIGRATION_15_16,
                 MIGRATION_16_17,
+                MIGRATION_17_18,
             )
 
         suspend fun getDatabase(
@@ -485,7 +522,10 @@ abstract class TempoDatabase : RoomDatabase() {
         internal val OrphanedAttachmentRowsCallback =
             object : RoomDatabase.Callback() {
                 override fun onOpen(db: SupportSQLiteDatabase) {
-                    db.execSQL("DELETE FROM task_attachments WHERE taskId NOT IN (SELECT id FROM tasks)")
+                    db.execSQL(
+                        "DELETE FROM task_attachments " +
+                            "WHERE NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = task_attachments.taskId)",
+                    )
                 }
             }
 

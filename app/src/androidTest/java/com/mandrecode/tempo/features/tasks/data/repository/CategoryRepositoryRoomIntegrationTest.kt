@@ -6,6 +6,7 @@ import com.mandrecode.tempo.core.data.local.InMemoryTempoDatabaseRule
 import com.mandrecode.tempo.features.tasks.data.mapper.toEntity
 import com.mandrecode.tempo.features.tasks.domain.model.Category
 import com.mandrecode.tempo.features.tasks.domain.model.Task
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Before
@@ -28,6 +29,7 @@ class CategoryRepositoryRoomIntegrationTest {
                 databaseRule.database.taskDao(),
                 databaseRule.database.taskSectionDao(),
                 databaseRule.database,
+                Dispatchers.IO,
             )
     }
 

@@ -125,7 +125,7 @@ class DatabaseDecryptionMigratorInstrumentedTest {
 
             migratorWith(provider).migrateIfNeeded(dbName)
 
-            assertReadableByStandardSqlite(expectedVersion = 17)
+            assertReadableByStandardSqlite(expectedVersion = 18)
             assertThat(provider.clearCalls).isEqualTo(1)
             assertThat(DbKdfIterMarker.readOrNull(context)).isNull()
             assertThat(plainTempFile().exists()).isFalse()
@@ -151,7 +151,7 @@ class DatabaseDecryptionMigratorInstrumentedTest {
 
             migratorWith(provider).migrateIfNeeded(dbName)
 
-            assertReadableByStandardSqlite(expectedVersion = 17)
+            assertReadableByStandardSqlite(expectedVersion = 18)
             assertThat(DbKdfIterMarker.readOrNull(context)).isNull()
 
             val plain = openPlainRoomDatabase()
@@ -175,7 +175,7 @@ class DatabaseDecryptionMigratorInstrumentedTest {
 
             migratorWith(FakeTestPassphraseProvider(passphrase)).migrateIfNeeded(dbName)
 
-            assertReadableByStandardSqlite(expectedVersion = 17)
+            assertReadableByStandardSqlite(expectedVersion = 18)
             assertThat(plainTempFile().exists()).isFalse()
             assertThat(File(dbFile().parentFile, "${plainTempFile().name}-wal").exists()).isFalse()
             assertThat(File(dbFile().parentFile, "${plainTempFile().name}-shm").exists()).isFalse()
@@ -268,7 +268,7 @@ class DatabaseDecryptionMigratorInstrumentedTest {
 
             migratorWith(FakeTestPassphraseProvider(passphrase)).migrateIfNeeded(dbName)
 
-            assertReadableByStandardSqlite(expectedVersion = 17)
+            assertReadableByStandardSqlite(expectedVersion = 18)
             assertThat(plainBackupFile().exists()).isFalse()
             val plain = openPlainRoomDatabase()
             assertThat(plain.taskDao().getAllTasksSync().map { it.title })
@@ -303,7 +303,7 @@ class DatabaseDecryptionMigratorInstrumentedTest {
 
             migratorWith(FakeTestPassphraseProvider(passphrase)).migrateIfNeeded(dbName)
 
-            assertReadableByStandardSqlite(expectedVersion = 17)
+            assertReadableByStandardSqlite(expectedVersion = 18)
             val plain = openPlainRoomDatabase()
             assertThat(plain.taskDao().getAllTasksSync().map { it.title })
                 .containsAtLeast("Committed before WAL write", "Lives in WAL")

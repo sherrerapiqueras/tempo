@@ -36,6 +36,7 @@ import com.mandrecode.tempo.features.routines.domain.model.HabitChain
 import com.mandrecode.tempo.features.tasks.data.mapper.toDomain
 import com.mandrecode.tempo.features.tasks.data.mapper.toEntity
 import com.mandrecode.tempo.features.tasks.domain.model.Category
+import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.infrastructure.security.BackupEncryptionService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -60,12 +61,6 @@ class BackupRepositoryImpl
         private val encryptionService: BackupEncryptionService,
         @param:ApplicationContext private val context: Context,
     ) : BackupRepository {
-        private val jsonFormat =
-            Json {
-                ignoreUnknownKeys = true
-                encodeDefaults = true
-            }
-
         override suspend fun exportJson(): String {
             val data =
                 database
@@ -188,16 +183,28 @@ class BackupRepositoryImpl
                 database.taskSectionDao().deleteAll()
                 database.savedSessionDao().deleteAll()
 
-                data.categories.forEach { database.categoryDao().insertCategory(it.toEntity()) }
+                if (data.categories.isNotEmpty()) {
+                    database.categoryDao().insertCategories(data.categories.map { it.toEntity() })
+                }
                 val seededInboxCount = ensureDefaultCategory(data.categories)
-                data.sections.forEach { database.taskSectionDao().insertSection(it.toEntity()) }
-                data.tasks.forEach { database.taskDao().insertTask(it.toEntity()) }
+                if (data.sections.isNotEmpty()) {
+                    database.taskSectionDao().insertSections(data.sections.map { it.toEntity() })
+                }
+                if (data.tasks.isNotEmpty()) {
+                    database.taskDao().insertTasks(data.tasks.map { it.toEntity() })
+                }
                 // Already sanitized by the validator: unique ids and named. Trimmed afterwards, in
                 // case the file was edited to carry more than the app keeps.
-                data.focusSessions.forEach { database.savedSessionDao().insert(it.toEntity()) }
+                if (data.focusSessions.isNotEmpty()) {
+                    database.savedSessionDao().insertAll(data.focusSessions.map { it.toEntity() })
+                }
                 database.savedSessionDao().trimTo(SavedSession.RECENT_LIMIT)
-                data.habits.forEach { database.habitDao().insertHabit(it.toEntity()) }
-                data.habitChains.forEach { database.habitChainDao().insertHabitChain(it.toEntity()) }
+                if (data.habits.isNotEmpty()) {
+                    database.habitDao().insertHabits(data.habits.map { it.toEntity() })
+                }
+                if (data.habitChains.isNotEmpty()) {
+                    database.habitChainDao().insertHabitChains(data.habitChains.map { it.toEntity() })
+                }
                 memberDao.insertMembers(
                     data.chainMemberships.map {
                         HabitChainMemberEntity(chainId = it.chainId, habitId = it.habitId, sortOrder = it.sortOrder)
@@ -256,7 +263,9 @@ class BackupRepositoryImpl
          * the database assigns one.
          */
         private suspend fun merge(data: BackupData): ImportSummary {
-            val plan = mergePlanner.plan(incoming = data, local = readAll())
+            val local = readAll()
+            val localTasksById = local.tasks.associateBy { it.id }
+            val plan = mergePlanner.plan(incoming = data, local = local)
             return database.withTransaction {
                 val categoryIds = plan.categoryIdMap.toMutableMap()
                 plan.categoriesToInsert.forEach { category ->
@@ -273,7 +282,7 @@ class BackupRepositoryImpl
                 plan.sectionAliases.forEach { (alias, canonical) ->
                     sectionIds[canonical]?.let { sectionIds[alias] = it }
                 }
-                insertMergedTasks(plan, categoryIds, sectionIds)
+                insertMergedTasks(plan, categoryIds, sectionIds, localTasksById)
                 database.savedSessionDao().insertMerged(data.focusSessions)
                 val habitIds = plan.habitIdMap.toMutableMap()
                 plan.habitsToInsert.forEach { habit ->
@@ -301,6 +310,7 @@ class BackupRepositoryImpl
             plan: MergePlan,
             categoryIds: Map<Long, Long>,
             sectionIds: Map<Long, Long>,
+            localTasksById: Map<Long, Task>,
         ): Map<Long, Long> {
             val taskIds = plan.taskIdMap.toMutableMap()
             // Category of each inserted task, so a subtask can follow its parent without a lookup.
@@ -311,7 +321,7 @@ class BackupRepositoryImpl
                 // A subtask lives in its parent's category. A parent matched by identity (#283) may
                 // have moved to another category on this device since the backup was taken.
                 val categoryId =
-                    parentId?.let { insertedCategory[it] ?: database.taskDao().getTaskById(it)?.categoryId }
+                    parentId?.let { insertedCategory[it] ?: localTasksById[it]?.categoryId }
                         ?: fileCategory
                 val newId =
                     database.taskDao().insertTask(
@@ -338,6 +348,14 @@ class BackupRepositoryImpl
                     }
                 }
             return taskIds
+        }
+
+        private companion object {
+            val jsonFormat =
+                Json {
+                    ignoreUnknownKeys = true
+                    encodeDefaults = true
+                }
         }
     }
 
