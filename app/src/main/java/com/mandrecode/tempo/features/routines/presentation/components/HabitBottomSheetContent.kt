@@ -615,11 +615,24 @@ internal fun HabitBottomSheetContent(
             flushParentAutosave()
             chainHostActions?.onOpenNewChainHabit(title, descriptionState.value.text)
         }
+        val editingChainId = formState.editingHabitChain?.id
+        val habitIdsInOtherChains =
+            remember(habitChains, editingChainId) {
+                habitChains
+                    .asSequence()
+                    .filter { it.id != editingChainId }
+                    .flatMap { it.habitIds.asSequence() }
+                    .toSet()
+            }
         val membersActions =
             HabitChainMembersActions(
                 onAddClick = {
                     val availableBuildHabits =
-                        habits.filter { it.habitType == HabitType.BUILD && it.id !in effectiveExistingIds }
+                        habits.filter {
+                            it.habitType == HabitType.BUILD &&
+                                it.id !in effectiveExistingIds &&
+                                it.id !in habitIdsInOtherChains
+                        }
                     if (availableBuildHabits.isNotEmpty()) {
                         pickerCandidateIds = availableBuildHabits.map { it.id }
                         isAddHabitPickerVisible = true
@@ -647,9 +660,11 @@ internal fun HabitBottomSheetContent(
                 onToggleHabitCompletion = onToggleHabitCompletion,
             )
         val pickerCandidateHabits =
-            remember(habits, pickerCandidateIds) {
+            remember(habits, pickerCandidateIds, habitIdsInOtherChains) {
                 val habitsById = habits.associateBy { it.id }
-                pickerCandidateIds.mapNotNull { id -> habitsById[id] }
+                pickerCandidateIds
+                    .filterNot { it in habitIdsInOtherChains }
+                    .mapNotNull { id -> habitsById[id] }
             }
 
         val parentScrollState = remember(editorKey) { ScrollState(0) }

@@ -30,7 +30,7 @@ The habit chain editor sheet SHALL display its Habits section above Reminder and
 - **THEN** the member order updates in place (persisted via autosave on saved chains or updated in draft order on unsaved chains)
 
 ### Requirement: Slide-in add-habit picker for existing and new habits
-Tapping `+ Add` inside the habit chain editor SHALL slide horizontally to a dedicated add-habit picker pane using the shared Option B header when unassigned `BUILD` habits exist, presenting a prominent `+ Create new habit` card above connected multi-select rows for candidate existing `BUILD` habits and a pinned `Done` button. When no existing `BUILD` habits are available, tapping `+ Add` SHALL slide directly to the new habit creation form.
+Tapping `+ Add` inside the habit chain editor SHALL slide horizontally to a dedicated add-habit picker pane using the shared Option B header when unassigned `BUILD` habits exist, presenting a prominent `+ Create new habit` card above connected multi-select rows for candidate existing `BUILD` habits and a pinned `Done` button. Habits that already belong to another habit chain MUST be excluded from the picker candidates and rejected from being added to a second chain. When no unassigned `BUILD` habits are available, tapping `+ Add` SHALL slide directly to the new habit creation form.
 
 #### Scenario: Slide to add-habit picker with available BUILD habits
 - **WHEN** the user taps `+ Add` and at least one unassigned `BUILD` habit exists
@@ -44,8 +44,12 @@ Tapping `+ Add` inside the habit chain editor SHALL slide horizontally to a dedi
 - **WHEN** the user taps an available `BUILD` habit row that currently has an individual reminder
 - **THEN** the row displays a reminder-cleared hint and the clear-reminders confirmation dialog is shown before adding the habit and clearing its reminder
 
+#### Scenario: Exclude habits already assigned to another chain
+- **WHEN** a `BUILD` habit already belongs to another habit chain and the user opens the add-habit picker
+- **THEN** that habit does not appear as a candidate row in the picker
+
 #### Scenario: No existing BUILD habits available
-- **WHEN** the user taps `+ Add` and no unassigned `BUILD` habits exist
+- **WHEN** the user taps `+ Add` and no unassigned `BUILD` habits exist (including when all `BUILD` habits already belong to other chains)
 - **THEN** the editor slides horizontally directly to the new habit creation form
 
 ### Requirement: Option 2A habit row controls inside the chain editor

@@ -530,6 +530,7 @@
     <string name="error_habit_description_too_long">Descripción demasiado larga. ¡Hazla más corta!</string>
     <string name="error_habit_chain_too_long">La cadena de hábitos no puede contener más de 50 hábitos.</string>
     <string name="error_habit_chain_quit_not_allowed">Los hábitos para dejar no pueden pertenecer a cadenas.</string>
+    <string name="error_habit_already_in_chain">Este hábito ya pertenece a otra cadena.</string>
 
     <!-- HABIT ICON KEYWORDS -->
     <string name="keywords_fitness">fitness, gimnasio, entrenamiento, ejercicio, entrenar, fuerza</string>

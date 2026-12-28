@@ -543,6 +543,50 @@ class RoutinesViewModelChainSheetTest {
             assertThat(viewModel.uiState.value.habitForm.chainMembers).hasSize(ValidationUtils.MAX_HABIT_CHAIN_SIZE)
         }
 
+    @Test
+    fun `addExistingHabitToChain rejects habit already in another chain before reminder dialog`() =
+        runTest {
+            val hInOtherChain = habit(2L, reminderDate = LocalDateTime(2099, 1, 1, 9, 0))
+            val otherChain = chain(20L, habitIds = listOf(2L))
+            every { habitRepository.getAllHabits() } returns flowOf(listOf(hInOtherChain))
+            every { habitChainRepository.getAllHabitChains() } returns flowOf(listOf(otherChain))
+            val effects = mutableListOf<RoutinesContract.UiEffect>()
+            val viewModel = createViewModel()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiEffect.toList(effects) }
+            advanceUntilIdle()
+
+            viewModel.onEvent(UiEvent.ShowHabitChainBottomSheet())
+            viewModel.onEvent(UiEvent.AddExistingHabitToChain(2L, "New Chain", ""))
+            advanceUntilIdle()
+
+            assertThat(viewModel.uiState.value.habitForm.chainMembers).isEmpty()
+            assertThat(viewModel.uiState.value.showClearRemindersConfirmationDialog).isFalse()
+            assertThat(effects).containsExactly(
+                RoutinesContract.UiEffect.ShowSnackbar(R.string.error_habit_already_in_chain),
+            )
+        }
+
+    @Test
+    fun `createOrUpdateHabitChain handles HABIT_ALREADY_IN_CHAIN validation error with snackbar`() =
+        runTest {
+            coEvery { createOrUpdateHabitChainUseCase(any()) } returns
+                CreateOrUpdateHabitChainUseCase.Result.ValidationError(
+                    CreateOrUpdateHabitChainUseCase.ValidationErrorType.HABIT_ALREADY_IN_CHAIN,
+                )
+            val effects = mutableListOf<RoutinesContract.UiEffect>()
+            val viewModel = createViewModel()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiEffect.toList(effects) }
+            advanceUntilIdle()
+
+            viewModel.onEvent(UiEvent.ShowHabitChainBottomSheet())
+            viewModel.onEvent(UiEvent.CreateOrUpdateHabitChain("Chain", "", listOf(1L)))
+            advanceUntilIdle()
+
+            assertThat(effects).containsExactly(
+                RoutinesContract.UiEffect.ShowSnackbar(R.string.error_habit_already_in_chain),
+            )
+        }
+
     private fun habit(
         id: Long,
         reminderDate: LocalDateTime? = null,

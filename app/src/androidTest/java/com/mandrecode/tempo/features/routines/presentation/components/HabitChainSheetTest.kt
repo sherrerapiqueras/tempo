@@ -291,6 +291,74 @@ class HabitChainSheetTest {
     }
 
     @Test
+    fun pickerHidesHabitsAlreadyAssignedToAnotherChain() {
+        val otherChain = HabitChain(id = 20L, title = "Evening Routine", habitIds = listOf(1L), createdDate = createdDate)
+        composeTestRule.setContent {
+            TempoTheme {
+                HabitBottomSheet(
+                    formState = RoutinesContract.HabitFormState(selectedTab = HabitSheetTab.HABIT_CHAIN),
+                    selectedDate = selectedDate,
+                    habits = listOf(habit(1L, "Already chained"), habit(2L, "Available habit")),
+                    habitChains = listOf(otherChain),
+                    onSelectTab = {},
+                    onSetHabitType = {},
+                    onSetReminder = { _, _, _, _, _ -> },
+                    onClearReminder = {},
+                    onSetColorKey = {},
+                    onClearColor = {},
+                    onSetIcon = {},
+                    onClearIcon = {},
+                    onDismiss = {},
+                    onClearErrors = {},
+                    onConfirmHabit = { _, _ -> },
+                    onConfirmHabitChain = { _, _, _ -> },
+                    chainHostActions = hostActions(),
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag(CHAIN_ADD_HABIT_BUTTON_TEST_TAG).performScrollTo().performClick()
+        composeTestRule
+            .onNodeWithTag(CHAIN_ADD_PICKER_PANE_TEST_TAG, useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Available habit").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Already chained").assertDoesNotExist()
+    }
+
+    @Test
+    fun tappingAdd_slidesDirectlyToNewHabit_whenAllBuildHabitsBelongToOtherChains() {
+        var created = false
+        val otherChain = HabitChain(id = 20L, title = "Evening Routine", habitIds = listOf(1L), createdDate = createdDate)
+        composeTestRule.setContent {
+            TempoTheme {
+                HabitBottomSheet(
+                    formState = RoutinesContract.HabitFormState(selectedTab = HabitSheetTab.HABIT_CHAIN),
+                    selectedDate = selectedDate,
+                    habits = listOf(habit(1L, "Already chained")),
+                    habitChains = listOf(otherChain),
+                    onSelectTab = {},
+                    onSetHabitType = {},
+                    onSetReminder = { _, _, _, _, _ -> },
+                    onClearReminder = {},
+                    onSetColorKey = {},
+                    onClearColor = {},
+                    onSetIcon = {},
+                    onClearIcon = {},
+                    onDismiss = {},
+                    onClearErrors = {},
+                    onConfirmHabit = { _, _ -> },
+                    onConfirmHabitChain = { _, _, _ -> },
+                    chainHostActions = hostActions(onCreateNew = { _, _ -> created = true }),
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag(CHAIN_ADD_HABIT_BUTTON_TEST_TAG).performScrollTo().performClick()
+        composeTestRule.runOnIdle { assertThat(created).isTrue() }
+    }
+
+    @Test
     fun option2aRows_hideDragHandle_forSingleMember() {
         val reorderLabel = string(R.string.reorder_habit)
         composeTestRule.setContent {

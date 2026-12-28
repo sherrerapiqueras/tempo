@@ -22,6 +22,11 @@ internal fun RoutinesViewModel.addExistingHabitToChain(event: UiEvent.AddExistin
     val form = state.habitForm
     val habit = state.habits.find { it.id == event.habitId }
     if (habit == null || form.chainMembers.any { it == ChainMemberRef.Existing(event.habitId) }) return
+    val editingChainId = form.editingHabitChain?.id
+    val isInAnotherChain =
+        state.habitChains.any { chain ->
+            chain.id != editingChainId && event.habitId in chain.habitIds
+        }
     when {
         habit.habitType == HabitType.QUIT -> {
             viewModelScope.launch { showSnackbar(R.string.error_habit_chain_quit_not_allowed) }
@@ -29,6 +34,10 @@ internal fun RoutinesViewModel.addExistingHabitToChain(event: UiEvent.AddExistin
 
         ValidationUtils.validateHabitChainSize(form.chainMembers.size + 1) is ValidationResult.TooManyItems -> {
             viewModelScope.launch { showSnackbar(R.string.error_habit_chain_too_long) }
+        }
+
+        isInAnotherChain -> {
+            viewModelScope.launch { showSnackbar(R.string.error_habit_already_in_chain) }
         }
 
         habit.reminderDate != null -> {

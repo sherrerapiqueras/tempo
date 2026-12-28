@@ -351,6 +351,49 @@ class CreateOrUpdateHabitChainUseCaseTest {
             assertThat(result).isInstanceOf(CreateOrUpdateHabitChainUseCase.Result.Success::class.java)
         }
 
+    @Test
+    fun `creating chain with habit already in another chain returns HABIT_ALREADY_IN_CHAIN without side effects`() =
+        runTest {
+            val otherChain = chain().copy(id = 99L, habitIds = listOf(1L))
+            coEvery { habitChainRepository.getChainsForHabit(1L) } returns listOf(otherChain)
+
+            val result = useCase(params(habitIds = listOf(1L), editingHabitChain = null))
+
+            assertThat(result).isInstanceOf(CreateOrUpdateHabitChainUseCase.Result.ValidationError::class.java)
+            assertThat((result as CreateOrUpdateHabitChainUseCase.Result.ValidationError).type)
+                .isEqualTo(CreateOrUpdateHabitChainUseCase.ValidationErrorType.HABIT_ALREADY_IN_CHAIN)
+            coVerify(exactly = 0) { habitChainRepository.runInTransaction<Any>(any()) }
+            coVerify(exactly = 0) { habitRepository.clearRemindersForHabits(any()) }
+            coVerify(exactly = 0) { habitRepository.insertHabit(any()) }
+            coVerify(exactly = 0) { habitChainRepository.insertHabitChain(any()) }
+        }
+
+    @Test
+    fun `editing chain to add habit already in another chain returns HABIT_ALREADY_IN_CHAIN`() =
+        runTest {
+            val existingChain = chain().copy(habitIds = listOf(1L))
+            val otherChain = chain().copy(id = 99L, habitIds = listOf(2L))
+            coEvery { habitChainRepository.getChainsForHabit(2L) } returns listOf(otherChain)
+
+            val result = useCase(params(habitIds = listOf(1L, 2L), editingHabitChain = existingChain))
+
+            assertThat(result).isInstanceOf(CreateOrUpdateHabitChainUseCase.Result.ValidationError::class.java)
+            assertThat((result as CreateOrUpdateHabitChainUseCase.Result.ValidationError).type)
+                .isEqualTo(CreateOrUpdateHabitChainUseCase.ValidationErrorType.HABIT_ALREADY_IN_CHAIN)
+            coVerify(exactly = 0) { habitChainRepository.runInTransaction<Any>(any()) }
+        }
+
+    @Test
+    fun `editing chain keeping its existing members succeeds without cross-chain query`() =
+        runTest {
+            val existingChain = chain().copy(habitIds = listOf(1L, 2L))
+
+            val result = useCase(params(habitIds = listOf(1L, 2L), editingHabitChain = existingChain))
+
+            assertThat(result).isInstanceOf(CreateOrUpdateHabitChainUseCase.Result.Success::class.java)
+            coVerify(exactly = 0) { habitChainRepository.getChainsForHabit(any()) }
+        }
+
     // --- Draft habits & transaction boundary ---
 
     @Test

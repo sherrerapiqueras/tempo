@@ -760,6 +760,10 @@ internal fun RoutinesViewModel.handleHabitChainValidationError(type: CreateOrUpd
         CreateOrUpdateHabitChainUseCase.ValidationErrorType.QUIT_HABITS_NOT_ALLOWED -> {
             viewModelScope.launch { showSnackbar(R.string.error_habit_chain_quit_not_allowed) }
         }
+
+        CreateOrUpdateHabitChainUseCase.ValidationErrorType.HABIT_ALREADY_IN_CHAIN -> {
+            viewModelScope.launch { showSnackbar(R.string.error_habit_already_in_chain) }
+        }
     }
 }
 

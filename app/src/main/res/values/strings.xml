@@ -517,6 +517,7 @@
     <string name="error_habit_description_too_long">Description is too long. Keep it short!</string>
     <string name="error_habit_chain_too_long">Habit chain cannot contain more than 50 habits.</string>
     <string name="error_habit_chain_quit_not_allowed">Quit habits cannot belong to chains.</string>
+    <string name="error_habit_already_in_chain">This habit already belongs to another chain.</string>
 
     <!-- HABIT ICON KEYWORDS -->
     <string name="keywords_fitness">fitness, gym, workout, exercise, training, strength</string>

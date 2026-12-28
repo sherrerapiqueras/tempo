@@ -69,6 +69,7 @@ class CreateOrUpdateHabitChainUseCase
             DESCRIPTION_TOO_LONG,
             TOO_MANY_HABITS,
             QUIT_HABITS_NOT_ALLOWED,
+            HABIT_ALREADY_IN_CHAIN,
         }
 
         private data class PersistedChainResult(
@@ -101,6 +102,9 @@ class CreateOrUpdateHabitChainUseCase
                 }
             if (existingHabits.any { it.habitType == HabitType.QUIT }) {
                 return Result.ValidationError(ValidationErrorType.QUIT_HABITS_NOT_ALLOWED)
+            }
+            if (hasHabitInAnotherChain(existingIds, params.editingHabitChain)) {
+                return Result.ValidationError(ValidationErrorType.HABIT_ALREADY_IN_CHAIN)
             }
 
             val createdDate = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
@@ -142,6 +146,17 @@ class CreateOrUpdateHabitChainUseCase
                 reminderAdvanced = persisted.reminderAdvanced,
                 chain = persisted.chain,
             )
+        }
+
+        private suspend fun hasHabitInAnotherChain(
+            existingIds: List<Long>,
+            editingChain: HabitChain?,
+        ): Boolean {
+            val previousHabitIds = editingChain?.habitIds?.toSet().orEmpty()
+            val newlyLinkedIds = existingIds.filterNot { it in previousHabitIds }
+            return newlyLinkedIds.any { habitId ->
+                habitChainRepository.getChainsForHabit(habitId).any { it.id != editingChain?.id }
+            }
         }
 
         private fun validateParamsAndDrafts(
