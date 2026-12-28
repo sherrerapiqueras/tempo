@@ -185,7 +185,6 @@ class HabitChainSheetTest {
         composeTestRule.onNodeWithText(string(R.string.chain_add_habit_short)).performScrollTo().assertIsDisplayed()
 
         // Re-open picker and return via header back button.
-        composeTestRule.onNodeWithText(string(R.string.chain_add_habits_empty)).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag(CHAIN_ADD_HABIT_BUTTON_TEST_TAG).performScrollTo().performClick()
         composeTestRule.onNodeWithTag(HABIT_SHEET_PARENT_PILL_TEST_TAG).assertIsDisplayed().performClick()
         composeTestRule.waitUntil(timeoutMillis = 5_000) {

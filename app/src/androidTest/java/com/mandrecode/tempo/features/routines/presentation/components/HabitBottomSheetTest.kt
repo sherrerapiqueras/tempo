@@ -235,7 +235,7 @@ class HabitBottomSheetTest {
         composeTestRule.onNodeWithText("Go for a walk").performTextInput("My Habit")
 
         // Click Cancel
-        composeTestRule.onNodeWithText("Cancel").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Cancel").performClick()
 
         // Verify dialog is shown
         composeTestRule.onNodeWithText("Discard changes?").assertIsDisplayed()
@@ -366,7 +366,7 @@ class HabitBottomSheetTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Add habit").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Add habit").assertIsDisplayed()
     }
 
     @Test
@@ -863,7 +863,6 @@ class HabitBottomSheetTest {
 
         composeTestRule
             .onNodeWithText("Add habit")
-            .performScrollTo()
             .assertIsNotEnabled()
     }
 
@@ -877,7 +876,6 @@ class HabitBottomSheetTest {
 
         composeTestRule
             .onNodeWithText("Add habit")
-            .performScrollTo()
             .assertIsEnabled()
     }
 
@@ -911,7 +909,6 @@ class HabitBottomSheetTest {
 
         composeTestRule
             .onNodeWithText("Add habit")
-            .performScrollTo()
             .assertIsNotEnabled()
     }
 
@@ -963,7 +960,6 @@ class HabitBottomSheetTest {
         // the title gate must keep Save disabled.
         composeTestRule
             .onNodeWithText("Add habit")
-            .performScrollTo()
             .assertIsNotEnabled()
     }
 
@@ -998,7 +994,6 @@ class HabitBottomSheetTest {
 
         composeTestRule
             .onNodeWithText("Add habit")
-            .performScrollTo()
             .assertIsEnabled()
     }
 
@@ -1065,7 +1060,6 @@ class HabitBottomSheetTest {
         // Title is still blank → Save must remain disabled.
         composeTestRule
             .onNodeWithText("Add habit")
-            .performScrollTo()
             .assertIsNotEnabled()
 
         // Scroll back to the title field and type a title → Save becomes enabled.
@@ -1076,7 +1070,6 @@ class HabitBottomSheetTest {
 
         composeTestRule
             .onNodeWithText("Add habit")
-            .performScrollTo()
             .assertIsEnabled()
     }
 

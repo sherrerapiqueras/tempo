@@ -179,7 +179,7 @@ class TaskBottomSheetTest {
             .performTextInput("My Task")
 
         // Click Cancel
-        composeTestRule.onNodeWithText(cancelLabel).performScrollTo().performClick()
+        composeTestRule.onNodeWithText(cancelLabel).performClick()
 
         // Verify dialog is shown
         composeTestRule.onNodeWithText(discardChangesLabel).assertIsDisplayed()
@@ -279,7 +279,7 @@ class TaskBottomSheetTest {
             }
         }
 
-        composeTestRule.onNodeWithText(addTaskLabel).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(addTaskLabel).assertIsDisplayed()
     }
 
     @Test
