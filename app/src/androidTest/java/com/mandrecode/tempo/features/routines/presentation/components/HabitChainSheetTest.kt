@@ -4,13 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.layout.boundsInParent
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -19,7 +13,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.printToString
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.R
@@ -183,7 +176,7 @@ class HabitChainSheetTest {
                 .fetchSemanticsNodes()
                 .isEmpty()
         }
-        assertSelectedRowDisplayedWithDiagnostics()
+        composeTestRule.onNodeWithTag(SELECTED_HABIT_ROW_TEST_TAG).performScrollTo().assertIsDisplayed()
 
         // Re-open picker and return via header back button.
         composeTestRule.onNodeWithTag(CHAIN_ADD_HABIT_BUTTON_TEST_TAG).performScrollTo().performClick()
@@ -399,68 +392,5 @@ class HabitChainSheetTest {
 
         composeTestRule.onNodeWithTag(HABIT_SHEET_PARENT_PILL_TEST_TAG).assertIsDisplayed().performClick()
         composeTestRule.runOnIdle { assertThat(returned).isTrue() }
-    }
-
-    private fun assertSelectedRowDisplayedWithDiagnostics() {
-        val interaction = composeTestRule.onNodeWithTag(SELECTED_HABIT_ROW_TEST_TAG).performScrollTo()
-        try {
-            interaction.assertIsDisplayed()
-        } catch (error: AssertionError) {
-            val node = interaction.fetchSemanticsNode()
-            val posBefore = node.positionInRoot
-            val scrollAncestors =
-                generateSequence(node.parent) { it.parent }
-                    .filter { hasScrollAction().matches(it) }
-                    .mapIndexed { idx, sNode ->
-                        val c = sNode.layoutInfo.coordinates
-                        val range = sNode.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
-                        val pPos = c.parentLayoutCoordinates?.positionInRoot()
-                        "scrollAncestor[$idx] id=${sNode.id} size=${c.size} posRoot=${c.positionInRoot()} " +
-                            "inParent=${c.boundsInParent()} parentPos=$pPos " +
-                            "vRange=${range?.value?.invoke()}/${range?.maxValue?.invoke()} " +
-                            "hasScrollBy=${sNode.config.getOrNull(SemanticsActions.ScrollBy) != null}"
-                    }.joinToString("\n")
-            val allScrollables =
-                composeTestRule
-                    .onAllNodes(hasScrollAction())
-                    .fetchSemanticsNodes()
-                    .joinToString("\n") { sNode ->
-                        val c = sNode.layoutInfo.coordinates
-                        val range = sNode.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
-                        "allScroll id=${sNode.id} size=${c.size} posRoot=${c.positionInRoot()} " +
-                            "inParent=${c.boundsInParent()} " +
-                            "vRange=${range?.value?.invoke()}/${range?.maxValue?.invoke()}"
-                    }
-            interaction.performScrollTo()
-            val afterSecondScroll = interaction.fetchSemanticsNode()
-            val scrollTarget =
-                generateSequence(afterSecondScroll.parent) { it.parent }
-                    .firstOrNull { hasScrollAction().matches(it) }
-            val scrollByRet =
-                scrollTarget?.let { sNode ->
-                    var ret: Boolean? = null
-                    composeTestRule.runOnUiThread {
-                        ret =
-                            sNode.config
-                                .getOrNull(SemanticsActions.ScrollBy)
-                                ?.action
-                                ?.invoke(0f, 100f)
-                    }
-                    ret
-                }
-            composeTestRule.waitForIdle()
-            val afterManual = interaction.fetchSemanticsNode()
-            val manualRange = scrollTarget?.config?.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
-            throw AssertionError(
-                "selected_habit_row not displayed!\n" +
-                    "posBefore=$posBefore posAfter2nd=${afterSecondScroll.positionInRoot} " +
-                    "scrollByRet=$scrollByRet posAfterManual=${afterManual.positionInRoot} " +
-                    "manualRange=${manualRange?.value?.invoke()}/${manualRange?.maxValue?.invoke()}\n" +
-                    "scrollAncestors:\n$scrollAncestors\n" +
-                    "allScrollables:\n$allScrollables\n" +
-                    "node tree:\n${interaction.printToString()}",
-                error,
-            )
-        }
     }
 }

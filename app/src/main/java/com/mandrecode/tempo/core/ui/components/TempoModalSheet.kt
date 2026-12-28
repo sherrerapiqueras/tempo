@@ -5,6 +5,7 @@ import androidx.activity.ExperimentalActivityApi
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -297,11 +298,10 @@ private fun BoxScope.TempoModalSheetSurface(
                         size.height >= state.dismissAxisSizePx.roundToInt()
                 }.align(state.direction.alignment)
                 .offset { state.direction.translationOffset(state.offset.value.roundToInt(), layoutFactor) }
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                ).then(if (state.direction == TempoModalSheetDirection.Bottom) Modifier.imePadding() else Modifier),
+                // Consume unconsumed background taps without merging descendants (clickable merges
+                // inner scroll semantics onto the full sheet bounds, breaking performScrollTo()).
+                .pointerInput(Unit) { detectTapGestures {} }
+                .then(if (state.direction == TempoModalSheetDirection.Bottom) Modifier.imePadding() else Modifier),
         shape = state.direction.shape,
         color = sheetColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
