@@ -78,6 +78,13 @@ fun RoutinesScreen(
 
     LaunchedEffect(Unit) {
         viewModel.checkPermissionsAndSyncReminders()
+        viewModel.uiEffect.collect { effect ->
+            when (effect) {
+                is RoutinesContract.UiEffect.ShowSnackbar -> {
+                    showRoutinesSnackbar(effect, context, snackbarHostState, viewModel::onEvent)
+                }
+            }
+        }
     }
 
     val currentOnConsumePendingNotificationAction by rememberUpdatedState(onConsumePendingNotificationAction)
@@ -115,16 +122,6 @@ fun RoutinesScreen(
             }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    LaunchedEffect(Unit) {
-        viewModel.uiEffect.collect { effect ->
-            when (effect) {
-                is RoutinesContract.UiEffect.ShowSnackbar -> {
-                    showRoutinesSnackbar(effect, context, snackbarHostState, viewModel::onEvent)
-                }
-            }
-        }
     }
 
     val isRailLayout = isFloatingNavigationRailLayout()

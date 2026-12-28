@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FloatingActionButton
@@ -136,8 +137,8 @@ fun RoutinesContent(
                             .clip(ContentBlockShape)
                             .glassPanel(ContentBlockShape, MaterialTheme.colorScheme.surface),
                 ) {
-                    val allBuildItems = scheduledItems + unscheduledItems
-                    if (allBuildItems.isEmpty() && quitHabits.isEmpty()) {
+                    val hasBuildItems = scheduledItems.isNotEmpty() || unscheduledItems.isNotEmpty()
+                    if (!hasBuildItems && quitHabits.isEmpty()) {
                         EmptyDayMessage(
                             selectedDate = uiState.selectedDate,
                             modifier = Modifier.fillMaxSize(),
@@ -161,13 +162,11 @@ fun RoutinesContent(
                                 ),
                             verticalArrangement = Arrangement.spacedBy(TimelineItemGap),
                         ) {
-                            items(
+                            itemsIndexed(
                                 items = scheduledItems,
-                                key = {
-                                    it.chainId?.let { id -> "c$id" }
-                                        ?: it.habitId?.let { id -> "h$id" } ?: 0L
-                                },
-                            ) { item ->
+                                key = { index, item -> timelineItemKey(item, index, prefix = "") },
+                                contentType = { _, item -> timelineItemContentType(item) },
+                            ) { index, item ->
                                 TimelineItemCard(
                                     item = item,
                                     uiState = uiState,
@@ -175,20 +174,19 @@ fun RoutinesContent(
                                     onEvent = onEvent,
                                     showTimeline = showTimeline,
                                     // Carries the line over the list's gap to the next scheduled item.
-                                    timelineExtension = timelineExtensionAfter(item, scheduledItems),
+                                    timelineExtension =
+                                        if (index == scheduledItems.lastIndex) 0.dp else TimelineItemGap,
                                     selectedHabitId = selectedHabitId,
                                     selectedHabitChainId = selectedHabitChainId,
                                     modifier = Modifier.animateItem(),
                                 )
                             }
 
-                            items(
+                            itemsIndexed(
                                 items = unscheduledItems,
-                                key = {
-                                    it.chainId?.let { id -> "uc$id" }
-                                        ?: it.habitId?.let { id -> "uh$id" } ?: 0L
-                                },
-                            ) { item ->
+                                key = { index, item -> timelineItemKey(item, index, prefix = "u") },
+                                contentType = { _, item -> timelineItemContentType(item) },
+                            ) { _, item ->
                                 TimelineItemCard(
                                     item = item,
                                     uiState = uiState,
@@ -203,7 +201,7 @@ fun RoutinesContent(
 
                             quitHabitsSection(
                                 quitHabits = quitHabits,
-                                hasItemsAbove = allBuildItems.isNotEmpty(),
+                                hasItemsAbove = hasBuildItems,
                                 selectedDate = uiState.selectedDate,
                                 onEvent = onEvent,
                                 vacationPeriods = uiState.vacationPeriods,
@@ -248,10 +246,20 @@ fun RoutinesContent(
 
 private val TimelineItemGap = 8.dp
 
-private fun timelineExtensionAfter(
+private fun timelineItemKey(
     item: RoutinesContract.TimelineItem,
-    scheduledItems: List<RoutinesContract.TimelineItem>,
-): Dp = if (item == scheduledItems.lastOrNull()) 0.dp else TimelineItemGap
+    index: Int,
+    prefix: String,
+): String =
+    item.chainId?.let { id -> "${prefix}c$id" }
+        ?: item.habitId?.let { id -> "${prefix}h$id" }
+        ?: "${prefix}_idx_$index"
+
+private fun timelineItemContentType(item: RoutinesContract.TimelineItem): String =
+    when {
+        item.isChain -> "habit_chain"
+        else -> "habit"
+    }
 
 @Composable
 @Suppress("LongMethod")
@@ -400,7 +408,7 @@ private fun LazyListScope.quitHabitsSection(
 ) {
     if (quitHabits.isEmpty()) return
     if (hasItemsAbove) {
-        item(key = "quit_top_spacer") {
+        item(key = "quit_top_spacer", contentType = "quit_spacer") {
             Spacer(
                 modifier =
                     Modifier
@@ -410,10 +418,10 @@ private fun LazyListScope.quitHabitsSection(
             )
         }
     }
-    item(key = "quit_separator") {
+    item(key = "quit_separator", contentType = "quit_separator") {
         QuitHabitsSeparator(modifier = Modifier.animateItem())
     }
-    items(items = quitHabits, key = { "q${it.id}" }) { habit ->
+    items(items = quitHabits, key = { "q${it.id}" }, contentType = { "quit_habit" }) { habit ->
         QuitHabitCard(
             habit = habit,
             selectedDate = selectedDate,

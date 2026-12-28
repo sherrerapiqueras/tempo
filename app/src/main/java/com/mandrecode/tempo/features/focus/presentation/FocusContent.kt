@@ -1,7 +1,9 @@
 package com.mandrecode.tempo.features.focus.presentation
 
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -18,11 +19,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -50,9 +53,9 @@ import com.mandrecode.tempo.features.focus.presentation.components.SessionFinish
 import com.mandrecode.tempo.features.focus.presentation.components.StartSessionButton
 import com.mandrecode.tempo.features.focus.presentation.components.UpNextCard
 import com.mandrecode.tempo.features.focus.presentation.components.WorkedOnActions
+import com.mandrecode.tempo.features.focus.presentation.components.runningCardFitsThreeAcross
 import com.mandrecode.tempo.features.focus.presentation.components.upNextMetadata
 import com.mandrecode.tempo.features.tasks.presentation.components.cards.TaskItem
-import kotlinx.collections.immutable.ImmutableList
 
 private val ContentBlockTopCornerRadius = 28.dp
 private val ContentBlockShape =
@@ -147,41 +150,62 @@ private fun FocusAgendaList(
     selectedTaskId: Long?,
 ) {
     val horizontalMargin = adaptiveHorizontalMargin()
-    LazyColumn(
-        contentPadding =
-            PaddingValues(start = horizontalMargin, end = horizontalMargin, top = 12.dp, bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        upNextSection(uiState = uiState, onEvent = onEvent)
+    val context = LocalContext.current
+    val visibleToday = uiState.visibleToday
+    val visibleOverdue = uiState.visibleOverdue
+    val expandedTaskIdsSet = remember(uiState.expandedTaskIds) { uiState.expandedTaskIds.toSet() }
+    val session = uiState.session
+    val queued = uiState.queuedUpNext
+    val upNextCardCount = queued.size + if (session != null) 1 else 0
 
-        // Today above Overdue. Both are the day, but only one of them is the day you are in, and
-        // opening Focus onto last week's leftovers put the work you came for below the fold.
-        agendaSection(
-            key = "today",
-            label = { stringResource(R.string.focus_section_today, uiState.visibleToday.size) },
-            entries = uiState.visibleToday,
-            uiState = uiState,
-            onEvent = onEvent,
-            selectedTaskId = selectedTaskId,
-        )
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val rowWidth = (maxWidth - horizontalMargin * 2).coerceAtLeast(0.dp)
+        val runningCardWidth = if (upNextCardCount > 1) rowWidth * SINGLE_PEEK_FRACTION else rowWidth
+        val actionsThreeAcross = runningCardFitsThreeAcross(runningCardWidth)
 
-        agendaSection(
-            key = "overdue",
-            label = { stringResource(R.string.focus_section_overdue, uiState.visibleOverdue.size) },
-            entries = uiState.visibleOverdue,
-            uiState = uiState,
-            onEvent = onEvent,
-            selectedTaskId = selectedTaskId,
-        )
+        LazyColumn(
+            contentPadding =
+                PaddingValues(start = horizontalMargin, end = horizontalMargin, top = 12.dp, bottom = bottomPadding),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            upNextSection(
+                uiState = uiState,
+                queued = queued,
+                cardCount = upNextCardCount,
+                actionsThreeAcross = actionsThreeAcross,
+                context = context,
+                onEvent = onEvent,
+            )
 
-        if (uiState.undatedTaskCount > 0) {
-            item(key = "undated_footer") {
-                UndatedTasksFooter(
-                    count = uiState.undatedTaskCount,
-                    onClick = { onEvent(FocusContract.UiEvent.UndatedTasksClicked) },
-                    modifier = Modifier.animateItem(),
-                )
+            // Today above Overdue. Both are the day, but only one of them is the day you are in, and
+            // opening Focus onto last week's leftovers put the work you came for below the fold.
+            agendaSection(
+                key = "today",
+                label = { stringResource(R.string.focus_section_today, visibleToday.size) },
+                entries = visibleToday,
+                expandedTaskIds = expandedTaskIdsSet,
+                onEvent = onEvent,
+                selectedTaskId = selectedTaskId,
+            )
+
+            agendaSection(
+                key = "overdue",
+                label = { stringResource(R.string.focus_section_overdue, visibleOverdue.size) },
+                entries = visibleOverdue,
+                expandedTaskIds = expandedTaskIdsSet,
+                onEvent = onEvent,
+                selectedTaskId = selectedTaskId,
+            )
+
+            if (uiState.undatedTaskCount > 0) {
+                item(key = "undated_footer", contentType = "undated_footer") {
+                    UndatedTasksFooter(
+                        count = uiState.undatedTaskCount,
+                        onClick = { onEvent(FocusContract.UiEvent.UndatedTasksClicked) },
+                        modifier = Modifier.animateItem(),
+                    )
+                }
             }
         }
     }
@@ -195,19 +219,19 @@ private fun LazyListScope.agendaSection(
     key: String,
     label: @Composable () -> String,
     entries: List<FocusAgendaItem>,
-    uiState: FocusContract.UiState,
+    expandedTaskIds: Set<Long>,
     onEvent: (FocusContract.UiEvent) -> Unit,
     selectedTaskId: Long?,
 ) {
     if (entries.isEmpty()) return
 
-    item(key = "${key}_header") {
+    item(key = "${key}_header", contentType = "section_header") {
         SectionHeader(label = label(), modifier = Modifier.animateItem())
     }
-    items(entries, key = { it.id }) { entry ->
+    items(entries, key = { it.id }, contentType = { "agenda_row" }) { entry ->
         AgendaRow(
             entry = entry,
-            expandedTaskIds = uiState.expandedTaskIds,
+            expandedTaskIds = expandedTaskIds,
             selectedTaskId = selectedTaskId,
             onEvent = onEvent,
             // Rows slide out of each other's way when one grows, the way they do in Routines and
@@ -224,12 +248,16 @@ private fun LazyListScope.agendaSection(
  */
 private fun LazyListScope.upNextSection(
     uiState: FocusContract.UiState,
+    queued: List<FocusAgendaItem.TaskEntry>,
+    cardCount: Int,
+    actionsThreeAcross: Boolean,
+    context: Context,
     onEvent: (FocusContract.UiEvent) -> Unit,
 ) {
     val session = uiState.session
     if (session == null && uiState.upNext.isEmpty()) return
 
-    item(key = "up_next_label") {
+    item(key = "up_next_label", contentType = "up_next_label") {
         Text(
             // The header names what the slot is holding. It said FOCUSING through a break too,
             // which is the same thing the card was doing one level down.
@@ -249,7 +277,14 @@ private fun LazyListScope.upNextSection(
     // One row whatever is happening: the running card is pinned first and the rest of the
     // shortlist stays beside it, so you can still see what is queued without ending what you are
     // doing to look.
-    upNextRow(uiState, onEvent)
+    upNextRow(
+        uiState = uiState,
+        queued = queued,
+        cardCount = cardCount,
+        actionsThreeAcross = actionsThreeAcross,
+        context = context,
+        onEvent = onEvent,
+    )
 }
 
 /**
@@ -264,26 +299,31 @@ private fun LazyListScope.upNextSection(
  */
 private fun LazyListScope.upNextRow(
     uiState: FocusContract.UiState,
+    queued: List<FocusAgendaItem.TaskEntry>,
+    cardCount: Int,
+    actionsThreeAcross: Boolean,
+    context: Context,
     onEvent: (FocusContract.UiEvent) -> Unit,
 ) {
     val session = uiState.session
-    val queued = uiState.queuedUpNext
 
-    item(key = "up_next_row") {
+    item(key = "up_next_row", contentType = "up_next_row") {
+        val runningEntry = uiState.runningEntry
         PeekingCardRow(
-            cardCount = queued.size + if (session != null) 1 else 0,
+            cardCount = cardCount,
             modifier = Modifier.animateItem(),
             // The running card is put first and has to be seen there.
             startKey = session?.subjectKey,
-        ) { cardWidth ->
+        ) { cardWidthFraction ->
             if (session != null) {
-                item(key = "running_session") {
+                item(key = "running_session", contentType = "running_session") {
                     RunningSessionCard(
                         session = session,
                         // The running task's own row, not the screen's subject: a sheet open on
                         // some other card must not relabel the one still counting down.
-                        subtasks = uiState.runningEntry?.subtasks.orEmpty(),
-                        focusToday = uiState.runningEntry?.focusToday ?: TaskFocusToday(),
+                        subtasks = runningEntry?.subtasks.orEmpty(),
+                        focusToday = runningEntry?.focusToday ?: TaskFocusToday(),
+                        actionsThreeAcross = actionsThreeAcross,
                         onExpand = { onEvent(FocusContract.UiEvent.OpenSessionScreen) },
                         onPauseResume = { onEvent(session.pauseResumeEvent()) },
                         onStop = { onEvent(FocusContract.UiEvent.StopSession) },
@@ -291,19 +331,19 @@ private fun LazyListScope.upNextRow(
                             { onEvent(FocusContract.UiEvent.CompleteSessionTask) }
                                 .takeIf { uiState.canCompleteRunningTask },
                         onBackToWork = { onEvent(FocusContract.UiEvent.BackToWork) },
-                        modifier = Modifier.width(cardWidth),
+                        modifier = Modifier.fillParentMaxWidth(cardWidthFraction),
                     )
                 }
             }
-            items(queued, key = { it.id }) { entry ->
+            items(queued, key = { it.id }, contentType = { "up_next_card" }) { entry ->
                 UpNextCard(
                     title = entry.displayTitle(),
-                    metadata = entry.upNextMetadata(uiState.today),
+                    metadata = entry.upNextMetadata(uiState.today, context = context),
                     metadataIconRes = R.drawable.ic_flag.takeIf { entry.priority != null },
                     onClick = {
                         onEvent(FocusContract.UiEvent.PreviewUpNext(entry.task.id))
                     },
-                    modifier = Modifier.width(cardWidth),
+                    modifier = Modifier.fillParentMaxWidth(cardWidthFraction),
                     trailingContent = {
                         UpNextAction(
                             entry = entry,
@@ -346,7 +386,7 @@ private fun UpNextAction(
 @Composable
 private fun AgendaRow(
     entry: FocusAgendaItem,
-    expandedTaskIds: ImmutableList<Long>,
+    expandedTaskIds: Set<Long>,
     selectedTaskId: Long?,
     onEvent: (FocusContract.UiEvent) -> Unit,
     modifier: Modifier = Modifier,

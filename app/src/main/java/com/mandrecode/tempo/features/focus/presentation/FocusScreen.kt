@@ -279,8 +279,8 @@ private fun TaskEditorEffects(
     snackbarHostState: SnackbarHostState,
 ) {
     var hasOpenedTaskEditor by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(isEditorOpen) {
-        if (isEditorOpen) hasOpenedTaskEditor = true
+    SideEffect {
+        if (isEditorOpen && !hasOpenedTaskEditor) hasOpenedTaskEditor = true
     }
     if (hasOpenedTaskEditor) {
         CollectTaskEditorEffects(snackbarHostState)

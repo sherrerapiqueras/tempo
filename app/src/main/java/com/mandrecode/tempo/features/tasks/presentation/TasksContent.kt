@@ -24,7 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -40,7 +39,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -133,17 +131,9 @@ fun TasksContent(
             SectionDragState(manualOrder = uiState.sortOption == SortOption.MANUAL)
         }
 
-    val hasCompletedTasks by remember(completedTaskGroups) {
-        derivedStateOf {
-            completedTaskGroups.isNotEmpty()
-        }
-    }
-
-    val hasActiveTasks by remember(activeTaskGroups) {
-        derivedStateOf {
-            activeTaskGroups.isNotEmpty()
-        }
-    }
+    val hasCompletedTasks = completedTaskGroups.isNotEmpty()
+    val hasActiveTasks = activeTaskGroups.isNotEmpty()
+    val expandedTaskIdsSet = remember(uiState.expandedTaskIds) { uiState.expandedTaskIds.toSet() }
 
     // Checking a task off sends it to the completed section, which is below — and the list would
     // otherwise go after it, because the row checked is usually the first one visible. Held here
@@ -184,7 +174,7 @@ fun TasksContent(
             TaskListItem(
                 task = task,
                 subtasks = taskSubtasks,
-                isSubtasksExpanded = task.id in uiState.expandedTaskIds || taskSubtasks.isEmpty(),
+                isSubtasksExpanded = task.id in expandedTaskIdsSet || taskSubtasks.isEmpty(),
                 isSelected = task.id == selectedTaskId,
                 onEvent = onRowEvent,
                 groupPosition = groupPositions[task.id] ?: CardGroupPosition.SINGLE,
@@ -258,7 +248,7 @@ fun TasksContent(
                             // rounded top corners instead of respecting the seam.
                             .clip(ContentBlockShape)
                             .glassPanel(ContentBlockShape, MaterialTheme.colorScheme.surface)
-                            .onGloballyPositioned { sectionDragState?.setViewport(it.boundsInRoot()) },
+                            .onGloballyPositioned { sectionDragState?.setViewportCoordinates(it) },
                 ) {
                     sectionDragState?.let { drag ->
                         SectionDragAutoScroll(drag) { delta -> listState.scrollBy(delta) }
@@ -310,7 +300,10 @@ fun TasksContent(
 
                                     activeEntries.forEachIndexed { groupIndex, (key, tasksForGroup) ->
                                         if (showActiveHeaders) {
-                                            item(key = "active_header_${key.stableKey}") {
+                                            item(
+                                                key = "active_header_${key.stableKey}",
+                                                contentType = "active_header",
+                                            ) {
                                                 ActiveGroupHeader(
                                                     label = resolveActiveGroupLabel(key),
                                                     isFirst = groupIndex == 0,
@@ -341,7 +334,7 @@ fun TasksContent(
                                             sortOption = sortOption,
                                         )
 
-                                    item(key = "completed_separator") {
+                                    item(key = "completed_separator", contentType = "completed_separator") {
                                         // A sectioned list always ends in its section controls (Add
                                         // section, or the field naming a new one), so the separator
                                         // follows them even when no task is active.
@@ -372,7 +365,10 @@ fun TasksContent(
                                         completedEntries.forEachIndexed { index, (key, tasksForGroup) ->
                                             // Skip first group header — it's shown in the separator
                                             if (index > 0 && showDivider) {
-                                                item(key = "group_header_${key.stableKey}") {
+                                                item(
+                                                    key = "group_header_${key.stableKey}",
+                                                    contentType = "completed_group_header",
+                                                ) {
                                                     CompletedGroupHeader(
                                                         label = resolveGroupLabel(key),
                                                         modifier =
@@ -394,7 +390,7 @@ fun TasksContent(
                                                     task = task,
                                                     subtasks = taskSubtasks,
                                                     isSubtasksExpanded =
-                                                        task.id in uiState.expandedTaskIds || taskSubtasks.isEmpty(),
+                                                        task.id in expandedTaskIdsSet || taskSubtasks.isEmpty(),
                                                     isSelected = task.id == selectedTaskId,
                                                     onEvent = onRowEvent,
                                                     groupPosition =
@@ -406,7 +402,7 @@ fun TasksContent(
 
                                         // Below the last completed task rather than in the separator: it
                                         // only shows once the tasks it deletes are on screen.
-                                        item(key = "completed_clear") {
+                                        item(key = "completed_clear", contentType = "completed_clear") {
                                             ClearCompletedFooter(
                                                 onClick = {
                                                     onEvent(TasksContract.UiEvent.RequestDeleteCompletedTasks)
@@ -651,8 +647,8 @@ internal fun CompletedGroupHeader(
  */
 @Composable
 internal fun resolveGroupLabel(key: CompletedGroupKey?): String? {
-    val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
-    val yesterday = today.minus(1, DateTimeUnit.DAY)
+    val today = remember { Clock.System.todayIn(TimeZone.currentSystemDefault()) }
+    val yesterday = remember(today) { today.minus(1, DateTimeUnit.DAY) }
 
     return when (key) {
         is CompletedGroupKey.ByDate -> {
@@ -660,7 +656,7 @@ internal fun resolveGroupLabel(key: CompletedGroupKey?): String? {
                 today -> stringResource(R.string.completed_today)
                 yesterday -> stringResource(R.string.completed_yesterday)
                 null -> stringResource(R.string.completed_older)
-                else -> DateTimeFormatter.formatDate(key.date)
+                else -> remember(key.date) { DateTimeFormatter.formatDate(key.date) }
             }
         }
 
@@ -799,8 +795,8 @@ internal fun ActiveGroupHeader(
  */
 @Composable
 private fun resolveActiveGroupLabel(key: ActiveGroupKey?): String? {
-    val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
-    val tomorrow = today.plus(1, DateTimeUnit.DAY)
+    val today = remember { Clock.System.todayIn(TimeZone.currentSystemDefault()) }
+    val tomorrow = remember(today) { today.plus(1, DateTimeUnit.DAY) }
 
     return when (key) {
         ActiveGroupKey.Overdue -> {
@@ -812,7 +808,7 @@ private fun resolveActiveGroupLabel(key: ActiveGroupKey?): String? {
                 null -> stringResource(R.string.active_no_date)
                 today -> stringResource(R.string.completed_today)
                 tomorrow -> stringResource(R.string.tomorrow)
-                else -> DateTimeFormatter.formatDate(key.date)
+                else -> remember(key.date) { DateTimeFormatter.formatDate(key.date) }
             }
         }
 

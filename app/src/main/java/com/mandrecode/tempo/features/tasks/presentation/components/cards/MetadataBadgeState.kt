@@ -1,5 +1,6 @@
 package com.mandrecode.tempo.features.tasks.presentation.components.cards
 
+import android.content.Context
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.tween
@@ -57,6 +58,7 @@ internal fun Task.metadataBadgeState(): MetadataBadgeState =
 
 @Composable
 internal fun TaskDateBadge(taskBadgeState: MetadataBadgeState) {
+    val context = LocalContext.current
     Box(modifier = Modifier.heightIn(min = 22.dp), contentAlignment = Alignment.CenterStart) {
         AnimatedContent(
             targetState = taskBadgeState,
@@ -70,11 +72,11 @@ internal fun TaskDateBadge(taskBadgeState: MetadataBadgeState) {
         ) { kind ->
             when (kind) {
                 is MetadataBadgeState.Completed -> {
-                    CompletedDateBadgeContent(kind.completedAt)
+                    CompletedDateBadgeContent(kind.completedAt, context)
                 }
 
                 is MetadataBadgeState.Reminder -> {
-                    ReminderDateBadgeContent(kind.reminderDate)
+                    ReminderDateBadgeContent(kind.reminderDate, context)
                 }
 
                 MetadataBadgeState.None -> {}
@@ -84,7 +86,10 @@ internal fun TaskDateBadge(taskBadgeState: MetadataBadgeState) {
 }
 
 @Composable
-private fun CompletedDateBadgeContent(completedAt: LocalDateTime) {
+private fun CompletedDateBadgeContent(
+    completedAt: LocalDateTime,
+    context: Context,
+) {
     Badge(
         containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
     ) {
@@ -104,7 +109,7 @@ private fun CompletedDateBadgeContent(completedAt: LocalDateTime) {
             )
             Spacer(modifier = Modifier.width(3.dp))
             Text(
-                text = getSimpleFormattedDate(completedAt),
+                text = getSimpleFormattedDate(completedAt, context),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.metadataLabel,
                 maxLines = 1,
@@ -116,7 +121,10 @@ private fun CompletedDateBadgeContent(completedAt: LocalDateTime) {
 }
 
 @Composable
-private fun ReminderDateBadgeContent(reminderDate: LocalDateTime) {
+private fun ReminderDateBadgeContent(
+    reminderDate: LocalDateTime,
+    context: Context,
+) {
     Badge(
         containerColor =
             MaterialTheme.colorScheme.tertiaryContainer.copy(
@@ -139,7 +147,7 @@ private fun ReminderDateBadgeContent(reminderDate: LocalDateTime) {
             )
             Spacer(modifier = Modifier.width(3.dp))
             Text(
-                text = getSimpleFormattedDate(reminderDate),
+                text = getSimpleFormattedDate(reminderDate, context),
                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                 style = MaterialTheme.typography.metadataLabel,
                 maxLines = 1,
@@ -151,9 +159,11 @@ private fun ReminderDateBadgeContent(reminderDate: LocalDateTime) {
 }
 
 @Composable
-internal fun getSimpleFormattedDate(dateTime: LocalDateTime): String {
-    val context = LocalContext.current
-    return remember(dateTime, context) {
+internal fun getSimpleFormattedDate(
+    dateTime: LocalDateTime,
+    context: Context = LocalContext.current,
+): String =
+    remember(dateTime, context) {
         DateTimeFormatter.format(
             dateTime,
             DateTimeFormatter.Format.Short,
@@ -161,4 +171,3 @@ internal fun getSimpleFormattedDate(dateTime: LocalDateTime): String {
             useNaturalDates = true,
         )
     }
-}

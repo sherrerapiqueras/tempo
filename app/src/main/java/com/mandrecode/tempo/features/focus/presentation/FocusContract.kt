@@ -205,19 +205,41 @@ object FocusContract {
          */
         private fun entryFor(taskId: Long?): FocusAgendaItem.TaskEntry? {
             if (taskId == null) return null
-            val entries = (upNext + overdue + todayItems).filterIsInstance<FocusAgendaItem.TaskEntry>()
-            return entries.firstOrNull { it.task.id == taskId }
-                ?: entries.firstNotNullOfOrNull { parent ->
-                    parent.subtasks
-                        .firstOrNull { it.id == taskId }
-                        ?.let { subtask ->
-                            FocusAgendaItem.TaskEntry(
-                                task = subtask,
-                                categoryName = parent.categoryName,
-                                focusToday = parent.subtaskFocusToday[subtask.id] ?: TaskFocusToday(),
-                            )
-                        }
+            return findEntry(upNext, taskId)
+                ?: findEntry(overdue, taskId)
+                ?: findEntry(todayItems, taskId)
+                ?: findSubtaskEntry(upNext, taskId)
+                ?: findSubtaskEntry(overdue, taskId)
+                ?: findSubtaskEntry(todayItems, taskId)
+        }
+
+        private fun findEntry(
+            items: List<FocusAgendaItem>,
+            taskId: Long,
+        ): FocusAgendaItem.TaskEntry? {
+            for (item in items) {
+                if (item is FocusAgendaItem.TaskEntry && item.task.id == taskId) return item
+            }
+            return null
+        }
+
+        private fun findSubtaskEntry(
+            items: List<FocusAgendaItem>,
+            taskId: Long,
+        ): FocusAgendaItem.TaskEntry? {
+            for (item in items) {
+                if (item is FocusAgendaItem.TaskEntry) {
+                    val subtask = item.subtasks.firstOrNull { it.id == taskId }
+                    if (subtask != null) {
+                        return FocusAgendaItem.TaskEntry(
+                            task = subtask,
+                            categoryName = item.categoryName,
+                            focusToday = item.subtaskFocusToday[subtask.id] ?: TaskFocusToday(),
+                        )
+                    }
                 }
+            }
+            return null
         }
     }
 

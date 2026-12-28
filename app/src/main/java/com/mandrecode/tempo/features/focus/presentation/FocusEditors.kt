@@ -2,6 +2,7 @@ package com.mandrecode.tempo.features.focus.presentation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -117,13 +118,22 @@ private fun DismissWhenClosed(
     isOpen: Boolean,
     onClose: () -> Unit,
 ) {
-    var hasOpened by remember { mutableStateOf(false) }
+    val state =
+        remember {
+            object {
+                var hasOpened = false
+                var lastIsOpen: Boolean? = null
+            }
+        }
     val currentOnClose by rememberUpdatedState(onClose)
-    LaunchedEffect(isOpen) {
-        if (isOpen) {
-            hasOpened = true
-        } else if (hasOpened) {
-            currentOnClose()
+    SideEffect {
+        if (state.lastIsOpen != isOpen) {
+            state.lastIsOpen = isOpen
+            if (isOpen) {
+                state.hasOpened = true
+            } else if (state.hasOpened) {
+                currentOnClose()
+            }
         }
     }
 }

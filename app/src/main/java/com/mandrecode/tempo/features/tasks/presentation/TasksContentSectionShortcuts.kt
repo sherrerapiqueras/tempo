@@ -3,12 +3,13 @@ package com.mandrecode.tempo.features.tasks.presentation
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.mandrecode.tempo.R
@@ -19,6 +20,7 @@ import com.mandrecode.tempo.features.tasks.presentation.components.sections.Sect
 import com.mandrecode.tempo.features.tasks.presentation.components.sections.SectionShortcutGroup
 import com.mandrecode.tempo.features.tasks.presentation.model.SectionedTaskList
 import kotlinx.collections.immutable.toPersistentList
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /**
@@ -45,21 +47,25 @@ internal fun TasksSectionShortcuts(
         }
     // The last section seen stays checked while the list shows something that belongs to none,
     // such as the Completed block.
-    var lastSection by remember(list) { mutableStateOf<SectionKey>(SectionKey.Of(shortcuts.firstOrNull()?.sectionId)) }
-    val checkedIndex by remember(shortcuts, listState) {
-        derivedStateOf {
-            val firstKey =
-                listKeySection(
-                    listState.layoutInfo.visibleItemsInfo
-                        .firstOrNull()
-                        ?.key,
-                    list,
-                )
-            if (firstKey is SectionKey.Of) lastSection = firstKey
-            val current = (firstKey as? SectionKey.Of ?: lastSection as? SectionKey.Of)?.sectionId
-            shortcuts.indexOfFirst { it.sectionId == current }
+    var currentSectionId by remember(list, shortcuts) { mutableStateOf(shortcuts.firstOrNull()?.sectionId) }
+    LaunchedEffect(listState, list, shortcuts) {
+        snapshotFlow {
+            listKeySection(
+                listState.layoutInfo.visibleItemsInfo
+                    .firstOrNull()
+                    ?.key,
+                list,
+            )
+        }.distinctUntilChanged().collect { firstKey ->
+            if (firstKey is SectionKey.Of) {
+                currentSectionId = firstKey.sectionId
+            }
         }
     }
+    val checkedIndex =
+        remember(shortcuts, currentSectionId) {
+            shortcuts.indexOfFirst { it.sectionId == currentSectionId }
+        }
     val scope = rememberCoroutineScope()
     val colorScheme = MaterialTheme.colorScheme
     val isDarkTheme = LocalIsDarkTheme.current

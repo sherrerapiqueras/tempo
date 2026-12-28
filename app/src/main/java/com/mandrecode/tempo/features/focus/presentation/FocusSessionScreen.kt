@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -80,8 +81,13 @@ fun FocusSessionRoute(
             current = uiState.sessionSubjectKey,
             startedSessionId = uiState.startedNewSessionId,
         )
-    subject.value = nextSessionSubject(placement == SheetPlacement.DockedPane, latched, uiState.sessionSubjectKey)
-    val subjectKey = subject.value
+    val subjectKey =
+        nextSessionSubject(placement == SheetPlacement.DockedPane, latched, uiState.sessionSubjectKey)
+    SideEffect {
+        if (subject.value != subjectKey) {
+            subject.value = subjectKey
+        }
+    }
     val hasSomethingToShow = subjectKey != null && uiState.sessionSubjectKey == subjectKey
     LaunchedEffect(subjectKey, hasSomethingToShow) {
         if (subjectKey != null && !hasSomethingToShow) currentOnBack()

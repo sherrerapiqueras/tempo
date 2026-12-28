@@ -23,8 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -43,6 +42,7 @@ import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.presentation.components.cards.SubtaskItem
 import com.mandrecode.tempo.features.tasks.presentation.components.cards.getSimpleFormattedDate
 import kotlin.time.Clock
+import kotlin.time.Duration
 
 /** Small enough to share a line with the title, large enough to read the time across a desk. */
 private val DialSize = 104.dp
@@ -103,19 +103,20 @@ internal fun SessionBody(
     /** The title — a name field or plain text — and anything under it, beside the dial. */
     heading: @Composable ColumnScope.() -> Unit,
 ) {
-    val counted by rememberSessionCountdown(session, clock)
-    // Before it starts there is nothing to count down, so the ring shows the whole session ahead —
-    // at the length being set, so changing it is seen where it will be counted.
-    val remaining = if (session == null) FocusSession.lengthOf(form.focusMinutes) else counted
-    val elapsedFraction =
-        if (session == null || session.plannedLength.inWholeSeconds <= 0) {
-            0f
-        } else {
-            1f - (remaining.inWholeSeconds.toFloat() / session.plannedLength.inWholeSeconds)
-        }.coerceIn(0f, 1f)
-    // A break drains where a session fills, the same way the card's ring does. The two surfaces
-    // show the same countdown, so they have to run the same direction.
-    val progress = if (session?.isBreak == true) 1f - elapsedFraction else elapsedFraction
+    val countedState = rememberSessionCountdown(session, clock)
+    val plannedSeconds = session?.plannedLength?.inWholeSeconds ?: 0L
+    val isBreak = session?.isBreak == true
+    val hasSession = session != null
+    val progressProvider =
+        rememberSessionProgressProvider(hasSession, isBreak, plannedSeconds) { countedState.value }
+    val focusMinutes = form.focusMinutes
+    val countdownLabelProvider: () -> String =
+        remember(hasSession, focusMinutes, countedState) {
+            {
+                val remaining = if (!hasSession) FocusSession.lengthOf(focusMinutes) else countedState.value
+                remaining.asCountdownLabel()
+            }
+        }
 
     Column(
         modifier =
@@ -131,8 +132,8 @@ internal fun SessionBody(
         SessionHero(
             session = session,
             focusToday = focusToday,
-            progress = progress,
-            countdownLabel = remaining.asCountdownLabel(),
+            progressProvider = progressProvider,
+            countdownLabelProvider = countdownLabelProvider,
             rounds = session?.let { SessionRounds.of(it.cycle, it.isBreak) } ?: SessionRounds.planned(form.rounds),
             heading = heading,
         )
@@ -295,8 +296,8 @@ private fun ColumnScope.WorkedOnControls(
 private fun SessionHero(
     session: FocusSession?,
     focusToday: TaskFocusToday,
-    progress: Float,
-    countdownLabel: String,
+    progressProvider: () -> Float,
+    countdownLabelProvider: () -> String,
     rounds: SessionRounds?,
     heading: @Composable ColumnScope.() -> Unit,
 ) {
@@ -337,20 +338,25 @@ private fun SessionHero(
             }
         }
         SessionDial(
-            progress = progress,
+            progressProvider = progressProvider,
             isRunning = session?.isPaused == false,
             isBreak = session?.isBreak == true,
             colors = sessionSheetDialColors(),
             modifier = Modifier.size(DialSize),
             strokeWidth = 4.dp,
         ) {
-            Text(
-                text = countdownLabel,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-            )
+            SessionHeroCountdownText(labelProvider = countdownLabelProvider)
         }
     }
+}
+
+@Composable
+private fun SessionHeroCountdownText(labelProvider: () -> String) {
+    Text(
+        text = labelProvider(),
+        style = MaterialTheme.typography.headlineSmall,
+        fontWeight = FontWeight.Bold,
+    )
 }
 
 /**
@@ -458,6 +464,26 @@ private fun ColumnScope.RunningControls(
         )
     }
 }
+
+@Composable
+private fun rememberSessionProgressProvider(
+    hasSession: Boolean,
+    isBreak: Boolean,
+    plannedSeconds: Long,
+    remainingProvider: () -> Duration,
+): () -> Float =
+    remember(hasSession, isBreak, plannedSeconds, remainingProvider) {
+        {
+            val elapsedFraction =
+                if (!hasSession || plannedSeconds <= 0) {
+                    0f
+                } else {
+                    1f - (remainingProvider().inWholeSeconds.toFloat() / plannedSeconds)
+                }.coerceIn(0f, 1f)
+            // A break drains where a session fills, the same way the card's ring does.
+            if (isBreak) 1f - elapsedFraction else elapsedFraction
+        }
+    }
 
 private val SessionHorizontalPadding = 16.dp
 private val SubtaskRadius = 14.dp

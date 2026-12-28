@@ -37,6 +37,7 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.datetime.LocalDate
 
 private val HeroCornerRadius = 24.dp
+private val HeroShape = RoundedCornerShape(HeroCornerRadius)
 private val HistoryDotSize = 10.dp
 private val HistoryDotSpacing = 4.dp
 private val ProgressIndicatorSize = 64.dp
@@ -70,10 +71,9 @@ internal fun FocusSummaryHero(
         label = "focus_day_progress",
     )
 
-    val heroShape = RoundedCornerShape(HeroCornerRadius)
     Surface(
         modifier = modifier,
-        shape = heroShape,
+        shape = HeroShape,
         color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
     ) {

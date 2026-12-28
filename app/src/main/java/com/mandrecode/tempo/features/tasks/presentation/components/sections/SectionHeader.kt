@@ -50,6 +50,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -160,10 +161,11 @@ private fun SectionTitle(
     onToggleCollapse: () -> Unit,
     shape: RoundedCornerShape,
 ) {
-    val rotation by animateFloatAsState(
-        targetValue = if (isCollapsed) COLLAPSED_CHEVRON_ROTATION else EXPANDED_CHEVRON_ROTATION,
-        label = "sectionChevron",
-    )
+    val rotation =
+        animateFloatAsState(
+            targetValue = if (isCollapsed) COLLAPSED_CHEVRON_ROTATION else EXPANDED_CHEVRON_ROTATION,
+            label = "sectionChevron",
+        )
     val countDescription = pluralStringResource(R.plurals.tasks_count, taskCount, taskCount)
     val stateText =
         stringResource(if (isCollapsed) R.string.section_state_collapsed else R.string.section_state_expanded)
@@ -186,7 +188,7 @@ private fun SectionTitle(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp).rotate(rotation),
+                modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = rotation.value },
             )
         }
         Text(

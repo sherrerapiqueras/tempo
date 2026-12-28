@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -50,6 +51,16 @@ private fun cardEntryKey(taskId: Long) = "card_$taskId"
 internal class SectionDragState(
     private val manualOrder: Boolean = true,
 ) {
+    private class RegisteredTarget(
+        var coordinates: LayoutCoordinates,
+        var kind: DropEntry.Kind,
+        var sectionId: Long?,
+        var index: Int,
+        var taskCount: Int,
+    )
+
+    // Non-snapshot registry updated on layout without invalidating composition during normal scroll.
+    private val registeredTargets = mutableMapOf<String, RegisteredTarget>()
     val entries = mutableStateMapOf<String, DropEntry>()
     var draggedTaskId by mutableStateOf<Long?>(null)
         private set
@@ -66,11 +77,44 @@ internal class SectionDragState(
     // State, so [target] recomputes as the finger moves.
     private var dragTotal by mutableFloatStateOf(0f)
     private var scrolled = 0f
-    private var viewport: Rect? = null
+    private var viewportCoordinates: LayoutCoordinates? = null
 
-    /** The visible extent of the scrolling list, in root coordinates; auto-scroll works off it. */
-    fun setViewport(bounds: Rect) {
-        viewport = bounds
+    /** Keeps a reference to the scrolling list's coordinates for lazy bounds reads during drag. */
+    fun setViewportCoordinates(coordinates: LayoutCoordinates) {
+        viewportCoordinates = coordinates
+    }
+
+    /** Records a drop target's coordinates; writes snapshot [entries] only while a drag is active. */
+    fun registerTarget(
+        key: String,
+        coordinates: LayoutCoordinates,
+        kind: DropEntry.Kind,
+        sectionId: Long?,
+        index: Int,
+        taskCount: Int,
+    ) {
+        val existing = registeredTargets[key]
+        if (existing != null) {
+            existing.coordinates = coordinates
+            existing.kind = kind
+            existing.sectionId = sectionId
+            existing.index = index
+            existing.taskCount = taskCount
+        } else {
+            registeredTargets[key] = RegisteredTarget(coordinates, kind, sectionId, index, taskCount)
+        }
+        if (draggedTaskId != null && coordinates.isAttached) {
+            val bounds = coordinates.boundsInRoot()
+            val entry = DropEntry(kind, sectionId, bounds.top, bounds.bottom, index, taskCount)
+            if (entries[key] != entry) {
+                entries[key] = entry
+            }
+        }
+    }
+
+    fun unregisterTarget(key: String) {
+        registeredTargets.remove(key)
+        entries.remove(key)
     }
 
     /** Where the dragged task would land now; its own card is left out so it never targets itself. */
@@ -86,6 +130,23 @@ internal class SectionDragState(
         sectionId: Long?,
         index: Int,
     ) {
+        if (registeredTargets.isNotEmpty()) {
+            entries.clear()
+            registeredTargets.forEach { (key, target) ->
+                if (target.coordinates.isAttached) {
+                    val bounds = target.coordinates.boundsInRoot()
+                    entries[key] =
+                        DropEntry(
+                            kind = target.kind,
+                            sectionId = target.sectionId,
+                            top = bounds.top,
+                            bottom = bounds.bottom,
+                            index = target.index,
+                            taskCount = target.taskCount,
+                        )
+                }
+            }
+        }
         val own = entries[cardEntryKey(taskId)] ?: return
         draggedTaskId = taskId
         fromSectionId = sectionId
@@ -106,10 +167,11 @@ internal class SectionDragState(
         edgePx: Float,
         maxStepPx: Float,
     ): Float {
-        val bounds = viewport
-        return if (bounds == null || draggedTaskId == null) {
+        val coords = viewportCoordinates?.takeIf { it.isAttached }
+        return if (coords == null || draggedTaskId == null) {
             0f
         } else {
+            val bounds = coords.boundsInRoot()
             autoScrollStep(startCenterY + dragTotal, bounds.top, bounds.bottom, edgePx, maxStepPx)
         }
     }
@@ -132,6 +194,9 @@ internal class SectionDragState(
         dragTotal = 0f
         scrolled = 0f
         offsetY = 0f
+        if (registeredTargets.isNotEmpty()) {
+            entries.clear()
+        }
     }
 
     fun isTargeting(
@@ -155,10 +220,9 @@ internal fun Modifier.dropEntry(
     index: Int = 0,
     taskCount: Int = 0,
 ): Modifier {
-    DisposableEffect(state, key) { onDispose { state.entries.remove(key) } }
+    DisposableEffect(state, key) { onDispose { state.unregisterTarget(key) } }
     return onGloballyPositioned { coordinates ->
-        val bounds = coordinates.boundsInRoot()
-        state.entries[key] = DropEntry(kind, sectionId, bounds.top, bounds.bottom, index, taskCount)
+        state.registerTarget(key, coordinates, kind, sectionId, index, taskCount)
     }
 }
 

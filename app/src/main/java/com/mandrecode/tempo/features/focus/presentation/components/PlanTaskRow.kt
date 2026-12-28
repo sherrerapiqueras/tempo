@@ -29,6 +29,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.ui.components.ExpressiveChip
@@ -57,6 +58,9 @@ private val QuickPlanChipHeight = 36.dp
  */
 private val ChipsBesideMinWidth = 480.dp
 
+/** Whether a [PlanTaskRow] of [rowWidth] has enough room to place quick-plan chips beside the text. */
+internal fun planRowChipsFitBeside(rowWidth: Dp): Boolean = rowWidth >= ChipsBesideMinWidth
+
 /**
  * The corner where the tray meets the rest of the card — the only one it draws for itself. The card
  * clips the outer ones, so those follow whatever radius it is currently animating through and the
@@ -81,15 +85,18 @@ internal fun PlanTaskRow(
     onEdit: (Task) -> Unit,
     onToggleCompletion: (Task) -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * When supplied by a parent container (such as `PlanTasksSheet`), avoids a per-item
+     * `BoxWithConstraints` subcomposition inside the lazy grid.
+     */
+    chipsBeside: Boolean? = null,
 ) {
     // Folded is the resting state here. The count badge is the part that matters when you are
     // choosing a day — how much is left in this task — and unfolding every step of every row would
     // bury the question the sheet is asking. The chevron is still there for anyone who wants to look.
     var isSubtasksExpanded by remember(row.task.id) { mutableStateOf(false) }
 
-    BoxWithConstraints(modifier = modifier) {
-        val roomToSit = maxWidth >= ChipsBesideMinWidth
-
+    val renderCard: @Composable (Boolean, Modifier) -> Unit = { roomToSit, cardModifier ->
         // The card's bottom band: it reaches both of the card's sides and rounds only along its top.
         val chipBand: @Composable () -> Unit = {
             ChipTray(
@@ -141,7 +148,16 @@ internal fun PlanTaskRow(
             // text and the checkbox belongs against the title, as it does everywhere else — which
             // the card falls back to on its own whenever it is not using the column.
             verticalAlignment = Alignment.CenterVertically,
+            modifier = cardModifier,
         )
+    }
+
+    if (chipsBeside != null) {
+        renderCard(chipsBeside, modifier)
+    } else {
+        BoxWithConstraints(modifier = modifier) {
+            renderCard(planRowChipsFitBeside(maxWidth), Modifier)
+        }
     }
 }
 
