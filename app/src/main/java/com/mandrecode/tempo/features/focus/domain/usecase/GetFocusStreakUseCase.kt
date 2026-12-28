@@ -64,9 +64,48 @@ class GetFocusStreakUseCase
                     cursor = cursor.minus(1, DateTimeUnit.DAY)
                 }
 
-                windowEnd = windowStart.minus(1, DateTimeUnit.DAY)
+                if (!broken && byDate.isEmpty()) {
+                    val skipped = skipEmptyVacationSpan(vacationPeriods, cursor)
+                    if (skipped == null) {
+                        // Nothing recorded in the window and no vacation covering the boundary.
+                        broken = true
+                    } else {
+                        streak += skipped.second
+                        cursor = skipped.first
+                    }
+                }
+
+                windowEnd = cursor
             }
             return streak
+        }
+
+        /**
+         * Walks backward across a long/open-ended vacation span in one bounded query instead of
+         * issuing empty 90-day queries. Returns `(nextCursor, creditedDays)` or null when no
+         * vacation covers [startCursor].
+         */
+        private suspend fun skipEmptyVacationSpan(
+            vacationPeriods: List<VacationPeriod>,
+            startCursor: LocalDate,
+        ): Pair<LocalDate, Int>? {
+            val covering = VacationPeriod.activeOn(vacationPeriods, startCursor) ?: return null
+            return if (covering.start >= startCursor) {
+                startCursor to 0
+            } else {
+                val vacationByDate =
+                    repository
+                        .observeRange(covering.start, startCursor)
+                        .first()
+                        .associateBy { it.date }
+                var cursor = startCursor
+                var credited = 0
+                while (cursor >= covering.start) {
+                    if (vacationByDate[cursor]?.hasActivity == true) credited++
+                    cursor = cursor.minus(1, DateTimeUnit.DAY)
+                }
+                cursor to credited
+            }
         }
 
         private companion object {

@@ -64,6 +64,9 @@ class TodayWidgetUpdater
         @Volatile
         private var lastScheduledDate: LocalDate? = null
 
+        @Volatile
+        private var lastScheduledWidgetCount: Int = 0
+
         fun start(scope: CoroutineScope) {
             synchronized(watchLock) {
                 appScope = scope
@@ -105,6 +108,7 @@ class TodayWidgetUpdater
                 watchJob?.cancel()
                 watchJob = null
                 lastScheduledDate = null
+                lastScheduledWidgetCount = 0
             }
         }
 
@@ -144,13 +148,13 @@ class TodayWidgetUpdater
          */
         @Suppress("TooGenericExceptionCaught") // AlarmManager failures are best-effort here.
         private fun scheduleMidnightRefresh(today: LocalDate) {
-            if (lastScheduledDate != today) {
-                try {
+            try {
+                val ids =
+                    AppWidgetManager
+                        .getInstance(context)
+                        .getAppWidgetIds(ComponentName(context, QuickAddTaskWidgetReceiver::class.java))
+                if (lastScheduledDate != today || lastScheduledWidgetCount != ids.size) {
                     val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
-                    val ids =
-                        AppWidgetManager
-                            .getInstance(context)
-                            .getAppWidgetIds(ComponentName(context, QuickAddTaskWidgetReceiver::class.java))
                     val intent =
                         Intent(context, QuickAddTaskWidgetReceiver::class.java)
                             .setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
@@ -165,6 +169,7 @@ class TodayWidgetUpdater
                     if (ids.isEmpty()) {
                         alarmManager.cancel(pendingIntent)
                         lastScheduledDate = null
+                        lastScheduledWidgetCount = 0
                     } else {
                         val nextMidnight =
                             today.plus(DatePeriod(days = 1)).atStartOfDayIn(TimeZone.currentSystemDefault())
@@ -174,10 +179,11 @@ class TodayWidgetUpdater
                             pendingIntent,
                         )
                         lastScheduledDate = today
+                        lastScheduledWidgetCount = ids.size
                     }
-                } catch (e: Exception) {
-                    Log.w(TAG, "Unable to arm the widget's midnight refresh", e)
                 }
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to arm the widget's midnight refresh", e)
             }
         }
 
@@ -197,6 +203,7 @@ class TodayWidgetUpdater
                     ) ?: return
                 alarmManager.cancel(pendingIntent)
                 lastScheduledDate = null
+                lastScheduledWidgetCount = 0
             } catch (e: Exception) {
                 Log.w(TAG, "Unable to cancel the widget's midnight refresh", e)
             }

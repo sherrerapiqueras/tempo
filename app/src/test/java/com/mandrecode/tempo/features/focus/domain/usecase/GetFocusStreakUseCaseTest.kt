@@ -230,4 +230,25 @@ class GetFocusStreakUseCaseTest {
             assertThat(streakOf(*days)).isEqualTo(2)
             verify(exactly = 1) { repository.observeRange(any(), any()) }
         }
+
+    @Test
+    fun `empty history with ancient open-ended vacation terminates in bounded queries`() =
+        runTest {
+            vacationPeriods.value = listOf(VacationPeriod(start = LocalDate(2000, 1, 1)))
+
+            assertThat(streakOf()).isEqualTo(0)
+            // 1 initial 90-day window + 1 bounded jump across the empty vacation span + 1 boundary check.
+            verify(atMost = 3) { repository.observeRange(any(), any()) }
+        }
+
+    @Test
+    fun `work before an ancient open-ended vacation still counts`() =
+        runTest {
+            vacationPeriods.value = listOf(VacationPeriod(start = LocalDate(2000, 1, 1)))
+            val beforeVacation =
+                DailyFocusActivity(date = LocalDate(1999, 12, 31), scheduledCount = 1, completedCount = 1)
+
+            assertThat(streakOf(beforeVacation)).isEqualTo(1)
+            verify(atMost = 3) { repository.observeRange(any(), any()) }
+        }
 }
