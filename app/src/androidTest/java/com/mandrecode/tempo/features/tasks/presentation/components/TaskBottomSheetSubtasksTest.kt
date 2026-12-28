@@ -126,7 +126,10 @@ class TaskBottomSheetSubtasksTest {
             }
         }
 
-        composeTestRule.onNodeWithTag(TASK_SHEET_SUBTASK_COUNT_BADGE_TEST_TAG).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag(TASK_SHEET_ADD_SUBTASK_BUTTON_TEST_TAG).performScrollTo().assertIsDisplayed()
+        composeTestRule
+            .onNodeWithTag(TASK_SHEET_SUBTASK_COUNT_BADGE_TEST_TAG, useUnmergedTree = true)
+            .assertIsDisplayed()
         composeTestRule.onNodeWithText("1/2").assertIsDisplayed()
         composeTestRule.onAllNodesWithContentDescription(attachmentsLabel).fetchSemanticsNodes().let {
             assertTrue(it.isNotEmpty())
