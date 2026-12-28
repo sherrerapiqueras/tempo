@@ -6,6 +6,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 
+internal const val DISMISS_THRESHOLD_FRACTION = 0.3f
+internal val MAX_DISMISS_THRESHOLD = 128.dp
+internal val FLING_VELOCITY_THRESHOLD = 400.dp
+
 private val BOTTOM_SHEET_TOP_AIR = 48.dp
 
 /**
@@ -13,6 +17,17 @@ private val BOTTOM_SHEET_TOP_AIR = 48.dp
  */
 internal val TempoModalSheetDirection.isHorizontal: Boolean
     get() = this == TempoModalSheetDirection.End
+
+/**
+ * Sign along the normalized dismiss axis that moves the sheet toward dismissal.
+ */
+internal val TempoModalSheetDirection.dismissSign: Float
+    get() =
+        when (this) {
+            TempoModalSheetDirection.Top -> -1f
+            TempoModalSheetDirection.Bottom -> 1f
+            TempoModalSheetDirection.End -> 1f
+        }
 
 internal val TempoModalSheetDirection.alignment: Alignment
     get() =
@@ -71,15 +86,27 @@ internal fun TempoModalSheetDirection.coerceDragOffset(
         TempoModalSheetDirection.End -> offset.coerceIn(0f, axisSizePx)
     }
 
+internal fun dismissThresholdPx(
+    sheetExtentPx: Float,
+    maxDismissThresholdPx: Float,
+): Float = minOf(sheetExtentPx * DISMISS_THRESHOLD_FRACTION, maxDismissThresholdPx)
+
 internal fun TempoModalSheetDirection.shouldDismiss(
     offset: Float,
-    axisSizePx: Float,
-): Boolean =
-    when (this) {
-        TempoModalSheetDirection.Top -> offset < -axisSizePx * DISMISS_THRESHOLD_FRACTION
-        TempoModalSheetDirection.Bottom -> offset > axisSizePx * DISMISS_THRESHOLD_FRACTION
-        TempoModalSheetDirection.End -> offset > axisSizePx * DISMISS_THRESHOLD_FRACTION
+    sheetExtentPx: Float,
+    velocityPxPerSec: Float = 0f,
+    maxDismissThresholdPx: Float = Float.MAX_VALUE,
+    flingVelocityThresholdPx: Float = Float.MAX_VALUE,
+): Boolean {
+    val signedOffset = offset * dismissSign
+    val signedVelocity = velocityPxPerSec * dismissSign
+    return when {
+        signedOffset <= 0f -> false
+        signedVelocity <= -flingVelocityThresholdPx -> false
+        signedVelocity >= flingVelocityThresholdPx -> true
+        else -> signedOffset > dismissThresholdPx(sheetExtentPx, maxDismissThresholdPx)
     }
+}
 
 /**
  * Maps a dismiss-axis offset to a translation. [layoutFactor] is 1 for LTR and -1 for RTL so

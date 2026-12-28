@@ -1,13 +1,15 @@
 package com.mandrecode.tempo.core.ui.components
 
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -17,6 +19,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.core.ui.theme.TempoMotionTokens
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -24,30 +28,136 @@ private val SIDE_SHEET_WIDTH = 412.dp
 
 internal class TempoModalSheetState(
     val direction: TempoModalSheetDirection,
-    val maxSheetHeight: Dp,
-    val dismissAxisSizePx: Float,
-    val offset: Animatable<Float, *>,
-    val dismissing: MutableState<Boolean>,
-    val showDiscardDialog: MutableState<Boolean>,
-    val forceDismiss: MutableState<Boolean>,
-    val isExpandedToStatusBar: MutableState<Boolean>,
-    val animateDismiss: () -> Unit,
-    val onRequestDismiss: () -> Unit,
+    private val maxSheetHeightState: State<Dp>,
+    private val dismissAxisSizePxState: State<Float>,
+    private val maxDismissThresholdPxState: State<Float>,
+    private val flingVelocityThresholdPxState: State<Float>,
+    private val hasUnsavedChangesState: State<Boolean>,
+    private val onDismissState: State<() -> Unit>,
+    private val scope: CoroutineScope,
+    initialAxisSizePx: Float,
 ) {
-    suspend fun restore() {
-        offset.animateTo(
-            0f,
-            animationSpec = tween(TempoMotionTokens.DURATION_SHEET_MILLIS),
-        )
+    val maxSheetHeight: Dp
+        get() = maxSheetHeightState.value
+
+    val dismissAxisSizePx: Float
+        get() = dismissAxisSizePxState.value
+
+    val offsetPx: MutableFloatState = mutableFloatStateOf(direction.hiddenOffset(initialAxisSizePx))
+    val sheetExtentPx: MutableFloatState = mutableFloatStateOf(0f)
+    val isOpening: MutableState<Boolean> = mutableStateOf(true)
+    val dismissing: MutableState<Boolean> = mutableStateOf(false)
+    val showDiscardDialog: MutableState<Boolean> = mutableStateOf(false)
+    val forceDismiss: MutableState<Boolean> = mutableStateOf(false)
+    val isExpandedToStatusBar: MutableState<Boolean> = mutableStateOf(false)
+
+    private var animationJob: Job? = null
+
+    val isDraggedFromRest: Boolean
+        get() = !isOpening.value && offsetPx.floatValue != 0f
+
+    val onRequestDismiss: () -> Unit = {
+        if (hasUnsavedChangesState.value && !forceDismiss.value) {
+            animateRestore()
+            showDiscardDialog.value = true
+        } else {
+            animateDismiss()
+        }
     }
 
-    suspend fun handlePredictiveBackProgress(progress: Float) {
-        offset.snapTo(
+    fun effectiveAxisSizePx(): Float =
+        if (sheetExtentPx.floatValue > 0f) {
+            sheetExtentPx.floatValue
+        } else {
+            dismissAxisSizePx
+        }
+
+    fun startEntranceAnimation() {
+        if (dismissing.value) return
+        animationJob?.cancel()
+        animationJob =
+            scope.launch {
+                try {
+                    animateOffsetTo(0f)
+                } finally {
+                    isOpening.value = false
+                }
+            }
+    }
+
+    fun dispatchDragDelta(deltaPx: Float): Float {
+        if (dismissing.value || isOpening.value) return 0f
+        animationJob?.cancel()
+        val current = offsetPx.floatValue
+        val target = direction.coerceDragOffset(current + deltaPx, effectiveAxisSizePx())
+        val consumed = target - current
+        if (consumed != 0f) {
+            offsetPx.floatValue = target
+        }
+        return consumed
+    }
+
+    fun settle(velocityPxPerSec: Float) {
+        if (dismissing.value) return
+        val dismiss =
+            direction.shouldDismiss(
+                offset = offsetPx.floatValue,
+                sheetExtentPx = effectiveAxisSizePx(),
+                velocityPxPerSec = velocityPxPerSec,
+                maxDismissThresholdPx = maxDismissThresholdPxState.value,
+                flingVelocityThresholdPx = flingVelocityThresholdPxState.value,
+            )
+        if (dismiss) {
+            onRequestDismiss()
+        } else {
+            animateRestore()
+        }
+    }
+
+    fun animateRestore() {
+        if (dismissing.value) return
+        animationJob?.cancel()
+        isOpening.value = false
+        animationJob =
+            scope.launch {
+                animateOffsetTo(0f)
+            }
+    }
+
+    fun handlePredictiveBackProgress(progress: Float) {
+        if (dismissing.value) return
+        animationJob?.cancel()
+        isOpening.value = false
+        offsetPx.floatValue =
             direction.dismissOffsetForProgress(
-                axisSizePx = dismissAxisSizePx,
+                axisSizePx = effectiveAxisSizePx(),
                 progress = progress,
-            ),
-        )
+            )
+    }
+
+    fun animateDismiss() {
+        if (dismissing.value) return
+        dismissing.value = true
+        isOpening.value = false
+        animationJob?.cancel()
+        animationJob =
+            scope.launch {
+                try {
+                    animateOffsetTo(direction.hiddenOffset(effectiveAxisSizePx()))
+                } finally {
+                    onDismissState.value()
+                }
+            }
+    }
+
+    private suspend fun animateOffsetTo(targetValue: Float) {
+        animate(
+            initialValue = offsetPx.floatValue,
+            targetValue = targetValue,
+            animationSpec = tween(TempoMotionTokens.DURATION_SHEET_MILLIS),
+        ) { value, _ ->
+            offsetPx.floatValue = value
+        }
     }
 }
 
@@ -57,59 +167,34 @@ internal fun rememberTempoModalSheetState(
     onDismissRequest: () -> Unit,
     hasUnsavedChanges: Boolean,
 ): TempoModalSheetState {
-    val currentHasUnsavedChanges by rememberUpdatedState(hasUnsavedChanges)
-    val currentOnDismiss by rememberUpdatedState(onDismissRequest)
+    val currentHasUnsavedChanges = rememberUpdatedState(hasUnsavedChanges)
+    val currentOnDismiss = rememberUpdatedState(onDismissRequest)
     val scope = rememberCoroutineScope()
-    val currentAxisSizePx by rememberUpdatedState(rememberDismissAxisSizePx(direction))
-    val maxSheetHeight = rememberTempoModalSheetMaxHeight(direction, rememberWindowHeightDp())
-    val offset = remember(direction) { Animatable(direction.hiddenOffset(currentAxisSizePx)) }
-    val dismissing = remember { mutableStateOf(false) }
-    val showDiscardDialog = remember { mutableStateOf(false) }
-    val forceDismiss = remember { mutableStateOf(false) }
-    val isExpandedToStatusBar = remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val initialAxisSizePx = rememberDismissAxisSizePx(direction)
+    val currentAxisSizePx = rememberUpdatedState(initialAxisSizePx)
+    val maxSheetHeightState =
+        rememberUpdatedState(
+            rememberTempoModalSheetMaxHeight(direction, rememberWindowHeightDp()),
+        )
+    val maxDismissThresholdPxState =
+        rememberUpdatedState(with(density) { MAX_DISMISS_THRESHOLD.toPx() })
+    val flingVelocityThresholdPxState =
+        rememberUpdatedState(with(density) { FLING_VELOCITY_THRESHOLD.toPx() })
 
-    lateinit var state: TempoModalSheetState
-    val animateRestore: () -> Unit = {
-        scope.launch { state.restore() }
-    }
-    val animateDismiss: () -> Unit = {
-        if (!dismissing.value) {
-            dismissing.value = true
-            scope.launch {
-                try {
-                    offset.animateTo(
-                        direction.hiddenOffset(currentAxisSizePx),
-                        animationSpec = tween(TempoMotionTokens.DURATION_SHEET_MILLIS),
-                    )
-                } finally {
-                    currentOnDismiss()
-                }
-            }
-        }
-    }
-    val onRequestDismiss: () -> Unit = {
-        if (currentHasUnsavedChanges && !forceDismiss.value) {
-            animateRestore()
-            showDiscardDialog.value = true
-        } else {
-            animateDismiss()
-        }
-    }
-
-    state =
+    return remember(direction) {
         TempoModalSheetState(
             direction = direction,
-            maxSheetHeight = maxSheetHeight,
-            dismissAxisSizePx = currentAxisSizePx,
-            offset = offset,
-            dismissing = dismissing,
-            showDiscardDialog = showDiscardDialog,
-            forceDismiss = forceDismiss,
-            isExpandedToStatusBar = isExpandedToStatusBar,
-            animateDismiss = animateDismiss,
-            onRequestDismiss = onRequestDismiss,
+            maxSheetHeightState = maxSheetHeightState,
+            dismissAxisSizePxState = currentAxisSizePx,
+            maxDismissThresholdPxState = maxDismissThresholdPxState,
+            flingVelocityThresholdPxState = flingVelocityThresholdPxState,
+            hasUnsavedChangesState = currentHasUnsavedChanges,
+            onDismissState = currentOnDismiss,
+            scope = scope,
+            initialAxisSizePx = initialAxisSizePx,
         )
-    return state
+    }
 }
 
 @Composable
@@ -150,5 +235,7 @@ private fun rememberWindowHeightDp(): Dp =
     }
 
 /** How far the sheet is open along its dismiss axis: 0 hidden, 1 fully in place. */
-internal fun TempoModalSheetState.openFraction(): Float =
-    if (dismissAxisSizePx <= 0f) 1f else (1f - abs(offset.value) / dismissAxisSizePx).coerceIn(0f, 1f)
+internal fun TempoModalSheetState.openFraction(): Float {
+    val extent = effectiveAxisSizePx()
+    return if (extent <= 0f) 1f else (1f - abs(offsetPx.floatValue) / extent).coerceIn(0f, 1f)
+}
