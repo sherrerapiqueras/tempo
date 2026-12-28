@@ -21,6 +21,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -94,9 +95,8 @@ fun EditorSlideContainer(
         )
     }
 
-    val p = slideProgress.value
-    val showParent = !isDetailVisible || p < 1f
-    val showDetail = isDetailVisible || p > 0f
+    val showParent by remember(isDetailVisible) { derivedStateOf { !isDetailVisible || slideProgress.value < 1f } }
+    val showDetail by remember(isDetailVisible) { derivedStateOf { isDetailVisible || slideProgress.value > 0f } }
     val paneModifier =
         Modifier
             .fillMaxWidth()
@@ -114,7 +114,7 @@ fun EditorSlideContainer(
         },
     ) { measurables, constraints ->
         val placeables = measurables.map { it.measure(constraints) }
-        layoutSlidePanes(placeables, constraints, p)
+        layoutSlidePanes(placeables, constraints, slideProgress.value)
     }
 }
 

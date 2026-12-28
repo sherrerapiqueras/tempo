@@ -37,12 +37,16 @@ internal val TempoModalSheetDirection.alignment: Alignment
             TempoModalSheetDirection.End -> Alignment.CenterEnd
         }
 
+private val TopSheetShape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
+private val BottomSheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+private val EndSheetShape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
+
 internal val TempoModalSheetDirection.shape: RoundedCornerShape
     get() =
         when (this) {
-            TempoModalSheetDirection.Top -> RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
-            TempoModalSheetDirection.Bottom -> RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-            TempoModalSheetDirection.End -> RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
+            TempoModalSheetDirection.Top -> TopSheetShape
+            TempoModalSheetDirection.Bottom -> BottomSheetShape
+            TempoModalSheetDirection.End -> EndSheetShape
         }
 
 internal fun TempoModalSheetDirection.maxHeight(

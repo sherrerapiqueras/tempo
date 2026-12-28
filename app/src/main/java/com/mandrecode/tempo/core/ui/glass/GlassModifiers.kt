@@ -7,12 +7,14 @@ import android.os.Build
 import android.view.View
 import android.view.ViewTreeObserver
 import androidx.annotation.RequiresApi
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.Shape
@@ -102,19 +104,33 @@ private class GlassNode(
     private var positionInWindow = Offset.Unspecified
     private var blurredLastFrame = false
     private var observedView: View? = null
+    private var observedBackdrop: GlassBackdrop? = null
+    private var lastRenderedGeneration = -1L
+    private var lastRenderedLayer: GraphicsLayer? = null
+    private var lastRenderedSourcePosition = Offset.Unspecified
+    private var lastRenderedPosition = Offset.Unspecified
     private val clip = OutlineClip()
     private var frost: RenderEffect? = null
     private var frostRadius = Float.NaN
+    private val onBackdropLayerChanged: () -> Unit = { invalidateDraw() }
 
     /**
      * Content changing behind the glass (a list scrolling, a tab switching) does not redraw the
      * glass by itself. So, while it is blurring, the surface marks itself dirty just before each
-     * frame the window draws anyway: inside that frame, so it costs a re-record rather than
-     * scheduling frames of its own.
+     * frame the window draws anyway — but only when the backdrop generation, layer, or position
+     * actually changed, avoiding redundant re-records on idle or cursor-blink frames.
      */
     private val preDrawListener =
         ViewTreeObserver.OnPreDrawListener {
-            if (blurredLastFrame) invalidateDraw()
+            val backdrop = observedBackdrop
+            if (blurredLastFrame && backdrop != null) {
+                val dirty =
+                    backdrop.generation != lastRenderedGeneration ||
+                        backdrop.layer !== lastRenderedLayer ||
+                        backdrop.positionInWindow != lastRenderedSourcePosition ||
+                        positionInWindow != lastRenderedPosition
+                if (dirty) invalidateDraw()
+            }
             true
         }
 
@@ -125,6 +141,7 @@ private class GlassNode(
     override fun onDetach() {
         observedView?.viewTreeObserver?.removeOnPreDrawListener(preDrawListener)
         observedView = null
+        updateObservedBackdrop(null)
     }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
@@ -135,12 +152,24 @@ private class GlassNode(
         }
     }
 
+    private fun updateObservedBackdrop(backdrop: GlassBackdrop?) {
+        if (observedBackdrop === backdrop) return
+        observedBackdrop?.removeLayerListener(onBackdropLayerChanged)
+        observedBackdrop = backdrop
+        backdrop?.addLayerListener(onBackdropLayerChanged)
+    }
+
     override fun ContentDrawScope.draw() {
         val glass = currentValueOf(LocalTempoGlass)
         val backdrop = currentValueOf(LocalGlassBackdrop)
+        updateObservedBackdrop(backdrop)
         val sourceLayer = backdrop?.layer?.takeIf { glass.blurEnabled && positionInWindow.isSpecified }
         val blurred = sourceLayer != null
         blurredLastFrame = blurred
+        lastRenderedGeneration = backdrop?.generation ?: -1L
+        lastRenderedLayer = sourceLayer
+        lastRenderedSourcePosition = backdrop?.positionInWindow ?: Offset.Unspecified
+        lastRenderedPosition = positionInWindow
 
         clipPath(clip.pathFor(shape, size, layoutDirection, this)) {
             if (sourceLayer != null) drawBlurredBackdrop(sourceLayer, backdrop.positionInWindow, glass)
@@ -159,8 +188,9 @@ private class GlassNode(
         }
 
     /**
-     * Records the slice of [source] behind this surface — padded by the blur radius, so the edges
-     * blur in real content rather than clamped pixels — into a layer with the blur applied.
+     * Records the slice of [source] behind this surface — padded by the blur radius and clamped to
+     * [source]'s bounds, so edges blur real content without allocating off-window pixels — into a
+     * layer with the blur applied.
      *
      * A fresh layer every draw, released once drawn: a reused one keeps showing what was behind the
      * glass when it was first drawn, however often it is re-recorded — the renderer holds on to the
@@ -173,23 +203,42 @@ private class GlassNode(
     ) {
         val radius = glass.blurRadius.toPx()
         val padding = ceil(radius * 2).toInt()
+        val sourceSize = source.size
+        val relX = (positionInWindow.x - sourcePosition.x).toInt()
+        val relY = (positionInWindow.y - sourcePosition.y).toInt()
+        val widthPx = size.width.toInt()
+        val heightPx = size.height.toInt()
+        val padLeft = if (sourceSize.width > 0) padding.coerceAtMost(relX.coerceAtLeast(0)) else padding
+        val padTop = if (sourceSize.height > 0) padding.coerceAtMost(relY.coerceAtLeast(0)) else padding
+        val padRight =
+            if (sourceSize.width > 0) {
+                padding.coerceAtMost((sourceSize.width - (relX + widthPx)).coerceAtLeast(0))
+            } else {
+                padding
+            }
+        val padBottom =
+            if (sourceSize.height > 0) {
+                padding.coerceAtMost((sourceSize.height - (relY + heightPx)).coerceAtLeast(0))
+            } else {
+                padding
+            }
         val graphicsContext = requireGraphicsContext()
         val layer = graphicsContext.createGraphicsLayer()
         // The effect only depends on the radius, so it is built once rather than every frame.
-        layer.renderEffect = frost.takeIf { frostRadius == radius } ?: frostedBlur(radius).also {
-            frost = it
-            frostRadius = radius
-        }
-        layer.topLeft = IntOffset(-padding, -padding)
+        layer.renderEffect =
+            frost.takeIf { frostRadius == radius } ?: frostedBlur(radius).also {
+                frost = it
+                frostRadius = radius
+            }
+        layer.topLeft = IntOffset(-padLeft, -padTop)
         layer.record(
             size =
                 IntSize(
-                    width = size.width.toInt() + padding * 2,
-                    height = size.height.toInt() + padding * 2,
+                    width = (widthPx + padLeft + padRight).coerceAtLeast(1),
+                    height = (heightPx + padTop + padBottom).coerceAtLeast(1),
                 ),
         ) {
-            val offset = sourcePosition - positionInWindow
-            translate(offset.x + padding, offset.y + padding) {
+            translate(-relX.toFloat() + padLeft, -relY.toFloat() + padTop) {
                 drawLayer(source)
             }
         }
@@ -223,14 +272,17 @@ private class GlassPanelNode(
 ) : Modifier.Node(),
     DrawModifierNode,
     CompositionLocalConsumerModifierNode {
+    private val outlineCache = OutlineCache()
+    private val washCache = TopGlowCache()
+
     override fun ContentDrawScope.draw() {
         val glass = currentValueOf(LocalTempoGlass)
-        val outline = shape.createOutline(size, layoutDirection, this)
+        val outline = outlineCache.outlineFor(shape, size, layoutDirection, this)
         drawOutline(outline, color.copy(alpha = color.alpha * glass.panelAlpha))
         if (glass.panelWash.alpha > 0f) {
             // The one colour inside the panel: a very smooth wash of the secondary tone from its top
             // edge, fading out well before the bottom, under the cards.
-            drawOutline(outline, brush = topGlow(glass.panelWash, PanelWashExtent.toPx()))
+            drawOutline(outline, brush = washCache.brushFor(glass.panelWash, PanelWashExtent.toPx()))
         }
         drawContent()
     }
@@ -262,12 +314,46 @@ private fun saturatedBlur(radius: Float): RenderEffect {
 
 private const val FROST_SATURATION = 1.2f
 
-/** A clip path for a shape, rebuilt only when the shape, size or direction changes. */
+/** Tracks the inputs that determine a cached [Outline] for a [CornerBasedShape]. */
+private data class OutlineKey(
+    val shape: Shape,
+    val size: Size,
+    val direction: LayoutDirection,
+    val density: Float,
+    val fontScale: Float,
+)
+
+/** An [Outline] for a shape, rebuilt only when shape, size, direction, density, or a dynamic shape changes. */
+private class OutlineCache {
+    private var outline: Outline? = null
+    private var key: OutlineKey? = null
+
+    fun outlineFor(
+        shape: Shape,
+        size: Size,
+        direction: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val cached = outline
+        val nextKey =
+            if (shape is CornerBasedShape) {
+                OutlineKey(shape, size, direction, density.density, density.fontScale)
+            } else {
+                null
+            }
+        if (cached != null && nextKey != null && nextKey == key) return cached
+        return shape.createOutline(size, direction, density).also {
+            outline = it
+            key = nextKey
+        }
+    }
+}
+
+/** A clip path for a shape, rebuilt only when the shape, size, direction, density, or outline changes. */
 private class OutlineClip {
     private val path = Path()
-    private var shape: Shape? = null
-    private var size = Size.Unspecified
-    private var direction: LayoutDirection? = null
+    private var lastOutline: Outline? = null
+    private var key: OutlineKey? = null
 
     fun pathFor(
         shape: Shape,
@@ -275,13 +361,20 @@ private class OutlineClip {
         direction: LayoutDirection,
         density: Density,
     ): Path {
-        if (shape != this.shape || size != this.size || direction != this.direction) {
-            path.reset()
-            path.addOutline(shape.createOutline(size, direction, density))
-            this.shape = shape
-            this.size = size
-            this.direction = direction
+        val nextKey =
+            if (shape is CornerBasedShape) {
+                OutlineKey(shape, size, direction, density.density, density.fontScale)
+            } else {
+                null
+            }
+        if (lastOutline != null && nextKey != null && nextKey == key) return path
+        val outline = shape.createOutline(size, direction, density)
+        if (outline != lastOutline) {
+            path.rewind()
+            path.addOutline(outline)
+            lastOutline = outline
         }
+        key = nextKey
         return path
     }
 }

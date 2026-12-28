@@ -91,8 +91,8 @@ internal fun underlayModifier(
     widthPx: Float,
 ): Modifier =
     if (activeOverlayPage != null && widthPx > 0f) {
-        val reveal = (overlayOffsetX.value / widthPx).coerceIn(0f, 1f)
         Modifier.offset {
+            val reveal = (overlayOffsetX.value / widthPx).coerceIn(0f, 1f)
             IntOffset(
                 x = (-(1f - reveal) * widthPx / UNDERLAY_SLIDE_DIVISOR).roundToInt(),
                 y = 0,

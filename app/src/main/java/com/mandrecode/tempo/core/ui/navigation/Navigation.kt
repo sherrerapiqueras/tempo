@@ -121,9 +121,7 @@ fun TempoNavHost(
     onRouteChange: (String) -> Unit = {},
 ) {
     val navigator = rememberTempoNavigator(startDestination)
-    var focusFloatingBarState by remember { mutableStateOf(FocusFloatingBarState()) }
-    var routinesFloatingBarState by remember { mutableStateOf(RoutinesFloatingBarState()) }
-    var tasksFloatingBarState by remember { mutableStateOf(TasksFloatingBarState()) }
+    val floatingBarStates = remember { FloatingBarStateHolder() }
 
     NotificationNavigationEffects(
         navigator = navigator,
@@ -137,11 +135,12 @@ fun TempoNavHost(
             navigator = navigator,
             pendingNotificationAction = pendingNotificationAction,
             onConsumePendingNotificationAction = onConsumePendingNotificationAction,
-            onFocusFloatingBarStateChange = { focusFloatingBarState = it },
-            onRoutinesFloatingBarStateChange = { routinesFloatingBarState = it },
-            onTasksFloatingBarStateChange = { tasksFloatingBarState = it },
+            onFocusFloatingBarStateChange = floatingBarStates.onFocusChange,
+            onRoutinesFloatingBarStateChange = floatingBarStates.onRoutinesChange,
+            onTasksFloatingBarStateChange = floatingBarStates.onTasksChange,
         )
     val insetPaddingModifier = rememberHorizontalInsetPadding()
+    val onOpenSettings = remember(navigator) { { navigator.navigate(SettingsRoute) } }
 
     GlassChromeLayers(
         entries = activeEntries,
@@ -154,14 +153,24 @@ fun TempoNavHost(
             topLevelRoute = navigator.topLevelRoute,
             focusSessionRepository = focusSessionRepository,
             onOpenSession = navigator::openSession,
-            focusState = focusFloatingBarState,
-            routinesState = routinesFloatingBarState,
-            tasksState = tasksFloatingBarState,
+            focusState = floatingBarStates.focusState,
+            routinesState = floatingBarStates.routinesState,
+            tasksState = floatingBarStates.tasksState,
             onNavigateToTopLevel = navigator::navigateToTopLevel,
-            onOpenSettings = { navigator.navigate(SettingsRoute) },
+            onOpenSettings = onOpenSettings,
             onRouteChange = onRouteChange,
         )
     }
+}
+
+private class FloatingBarStateHolder {
+    var focusState by mutableStateOf(FocusFloatingBarState())
+    var routinesState by mutableStateOf(RoutinesFloatingBarState())
+    var tasksState by mutableStateOf(TasksFloatingBarState())
+
+    val onFocusChange: (FocusFloatingBarState) -> Unit = { focusState = it }
+    val onRoutinesChange: (RoutinesFloatingBarState) -> Unit = { routinesState = it }
+    val onTasksChange: (TasksFloatingBarState) -> Unit = { tasksState = it }
 }
 
 /**
@@ -289,19 +298,20 @@ private fun rememberActiveEntries(
     onRoutinesFloatingBarStateChange: (RoutinesFloatingBarState) -> Unit,
     onTasksFloatingBarStateChange: (TasksFloatingBarState) -> Unit,
 ): List<NavEntry<NavKey>> {
+    val saveableDecorator = rememberSaveableStateHolderNavEntryDecorator<NavKey>()
+    val viewModelDecorator = rememberViewModelStoreNavEntryDecorator<NavKey>()
     val decorators =
-        listOf<NavEntryDecorator<NavKey>>(
-            rememberSaveableStateHolderNavEntryDecorator(),
-            rememberViewModelStoreNavEntryDecorator(),
-        )
+        remember(saveableDecorator, viewModelDecorator) {
+            listOf<NavEntryDecorator<NavKey>>(saveableDecorator, viewModelDecorator)
+        }
     val entries =
         rememberNavEntryProvider(
-            navigator,
-            pendingNotificationAction,
-            onConsumePendingNotificationAction,
-            onFocusFloatingBarStateChange,
-            onRoutinesFloatingBarStateChange,
-            onTasksFloatingBarStateChange,
+            navigator = navigator,
+            pendingNotificationAction = pendingNotificationAction,
+            onConsumePendingNotificationAction = onConsumePendingNotificationAction,
+            onFocusFloatingBarStateChange = onFocusFloatingBarStateChange,
+            onRoutinesFloatingBarStateChange = onRoutinesFloatingBarStateChange,
+            onTasksFloatingBarStateChange = onTasksFloatingBarStateChange,
         )
 
     val focusEntries = rememberDecoratedNavEntries(navigator.focusBackStack, decorators, entries)
@@ -319,8 +329,16 @@ private fun rememberActiveEntries(
         }
     // Settings slides in as its own overlay (SettingsSlideOverlay) rather than as a NavDisplay
     // scene, so its entry never reaches NavDisplay here regardless of which section is active.
-    return sectionEntries.filterNot { it.metadata.containsKey(SETTINGS_ROUTE_METADATA) }
+    return remember(sectionEntries) {
+        sectionEntries.filterNot { it.metadata.containsKey(SETTINGS_ROUTE_METADATA) }
+    }
 }
+
+private val TopLevelFocusMetadata = mapOf(TOP_LEVEL_ROUTE_METADATA to FocusRoute)
+private val TopLevelRoutinesMetadata = mapOf(TOP_LEVEL_ROUTE_METADATA to RoutinesRoute)
+private val TopLevelTasksMetadata = mapOf(TOP_LEVEL_ROUTE_METADATA to TasksRoute)
+private val OnboardingMetadata = mapOf(ONBOARDING_ROUTE_METADATA to true)
+private val SettingsRouteMetadata = mapOf(SETTINGS_ROUTE_METADATA to true)
 
 @Composable
 private fun rememberNavEntryProvider(
@@ -330,42 +348,55 @@ private fun rememberNavEntryProvider(
     onFocusFloatingBarStateChange: (FocusFloatingBarState) -> Unit,
     onRoutinesFloatingBarStateChange: (RoutinesFloatingBarState) -> Unit,
     onTasksFloatingBarStateChange: (TasksFloatingBarState) -> Unit,
-) = entryProvider<NavKey> {
-    entry<FocusRoute>(metadata = mapOf(TOP_LEVEL_ROUTE_METADATA to FocusRoute)) {
-        FocusDestination(
-            navigator = navigator,
-            onFloatingBarStateChange = onFocusFloatingBarStateChange,
-        )
-    }
-    entry<RoutinesRoute>(metadata = mapOf(TOP_LEVEL_ROUTE_METADATA to RoutinesRoute)) {
-        RoutinesDestination(
-            navigator = navigator,
-            pendingNotificationAction = pendingNotificationAction,
-            onConsumePendingNotificationAction = onConsumePendingNotificationAction,
-            onFloatingBarStateChange = onRoutinesFloatingBarStateChange,
-        )
-    }
-    entry<TasksRoute>(metadata = mapOf(TOP_LEVEL_ROUTE_METADATA to TasksRoute)) {
-        TasksDestination(
-            navigator = navigator,
-            pendingNotificationAction = pendingNotificationAction,
-            onConsumePendingNotificationAction = onConsumePendingNotificationAction,
-            onFloatingBarStateChange = onTasksFloatingBarStateChange,
-        )
-    }
-    entry<OnboardingRoute>(metadata = mapOf(ONBOARDING_ROUTE_METADATA to true)) { route ->
-        OnboardingDestination(navigator = navigator, isReplay = route.isReplay)
-    }
-    // navigator.navigate(SettingsRoute) pushes onto whichever section's back stack is
-    // currently active, so this registration is needed for every section's entries, not
-    // just settingsBackStack's. It supplies SettingsDestination for SettingsSlideOverlay;
-    // the resulting entry is filtered out before reaching NavDisplay (see below) since
-    // Settings is never rendered as a NavDisplay scene.
-    entry<SettingsRoute>(metadata = mapOf(SETTINGS_ROUTE_METADATA to true)) {
-        SettingsDestination(navigator = navigator)
-    }
-    entry<FocusSessionRoute>(metadata = mapOf(SETTINGS_ROUTE_METADATA to true)) {
-        FocusSessionDestination(navigator = navigator)
+): (NavKey) -> NavEntry<NavKey> {
+    val currentOnConsumePendingAction by rememberUpdatedState(onConsumePendingNotificationAction)
+    val stableOnConsume: () -> Unit = remember { { currentOnConsumePendingAction() } }
+    return remember(
+        navigator,
+        pendingNotificationAction,
+        stableOnConsume,
+        onFocusFloatingBarStateChange,
+        onRoutinesFloatingBarStateChange,
+        onTasksFloatingBarStateChange,
+    ) {
+        entryProvider<NavKey> {
+            entry<FocusRoute>(metadata = TopLevelFocusMetadata) {
+                FocusDestination(
+                    navigator = navigator,
+                    onFloatingBarStateChange = onFocusFloatingBarStateChange,
+                )
+            }
+            entry<RoutinesRoute>(metadata = TopLevelRoutinesMetadata) {
+                RoutinesDestination(
+                    navigator = navigator,
+                    pendingNotificationAction = pendingNotificationAction,
+                    onConsumePendingNotificationAction = stableOnConsume,
+                    onFloatingBarStateChange = onRoutinesFloatingBarStateChange,
+                )
+            }
+            entry<TasksRoute>(metadata = TopLevelTasksMetadata) {
+                TasksDestination(
+                    navigator = navigator,
+                    pendingNotificationAction = pendingNotificationAction,
+                    onConsumePendingNotificationAction = stableOnConsume,
+                    onFloatingBarStateChange = onTasksFloatingBarStateChange,
+                )
+            }
+            entry<OnboardingRoute>(metadata = OnboardingMetadata) { route ->
+                OnboardingDestination(navigator = navigator, isReplay = route.isReplay)
+            }
+            // navigator.navigate(SettingsRoute) pushes onto whichever section's back stack is
+            // currently active, so this registration is needed for every section's entries, not
+            // just settingsBackStack's. It supplies SettingsDestination for SettingsSlideOverlay;
+            // the resulting entry is filtered out before reaching NavDisplay (see below) since
+            // Settings is never rendered as a NavDisplay scene.
+            entry<SettingsRoute>(metadata = SettingsRouteMetadata) {
+                SettingsDestination(navigator = navigator)
+            }
+            entry<FocusSessionRoute>(metadata = SettingsRouteMetadata) {
+                FocusSessionDestination(navigator = navigator)
+            }
+        }
     }
 }
 

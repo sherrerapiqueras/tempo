@@ -4,10 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -33,11 +30,45 @@ import com.mandrecode.tempo.core.ui.theme.LocalTempoGlass
  * Recording costs nothing extra on the content's side — the layer is drawn instead of the content,
  * not as well as it — and a glass surface draws the layer by reference, so the content redrawing
  * (a list scrolling under the bar) reaches the glass without the content re-recording anything.
+ *
+ * Uses plain fields and an explicit [generation] counter instead of snapshot `MutableState` so
+ * recording inside `ContentDrawScope.draw()` never triggers cross-phase snapshot writes.
  */
 @Stable
 class GlassBackdrop internal constructor() {
-    internal var layer: GraphicsLayer? by mutableStateOf(null)
-    internal var positionInWindow: Offset by mutableStateOf(Offset.Zero)
+    internal var layer: GraphicsLayer? = null
+    internal var positionInWindow: Offset = Offset.Zero
+    internal var generation: Long = 0L
+        private set
+
+    private val layerListeners = ArrayList<() -> Unit>()
+
+    internal fun addLayerListener(listener: () -> Unit) {
+        layerListeners.add(listener)
+    }
+
+    internal fun removeLayerListener(listener: () -> Unit) {
+        layerListeners.remove(listener)
+    }
+
+    internal fun updateLayer(newLayer: GraphicsLayer?) {
+        if (layer === newLayer) return
+        layer = newLayer
+        generation++
+        for (i in layerListeners.indices) {
+            layerListeners[i]()
+        }
+    }
+
+    internal fun updatePosition(newPosition: Offset) {
+        if (positionInWindow == newPosition) return
+        positionInWindow = newPosition
+        generation++
+    }
+
+    internal fun markDirty() {
+        generation++
+    }
 }
 
 /**
@@ -101,9 +132,9 @@ private class GlassBackdropSourceNode(
 
     fun updateBackdrop(newBackdrop: GlassBackdrop) {
         if (newBackdrop === backdrop) return
-        backdrop.layer = null
+        backdrop.updateLayer(null)
         backdrop = newBackdrop
-        backdrop.layer = layer
+        backdrop.updateLayer(layer)
     }
 
     override fun onDetach() {
@@ -111,7 +142,7 @@ private class GlassBackdropSourceNode(
     }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
-        backdrop.positionInWindow = coordinates.positionInWindow()
+        backdrop.updatePosition(coordinates.positionInWindow())
     }
 
     override fun ContentDrawScope.draw() {
@@ -122,14 +153,15 @@ private class GlassBackdropSourceNode(
             return
         }
         val target = layer ?: requireGraphicsContext().createGraphicsLayer().also { layer = it }
-        if (backdrop.layer !== target) backdrop.layer = target
+        backdrop.updateLayer(target)
         target.record { this@draw.drawContent() }
+        backdrop.markDirty()
         drawLayer(target)
     }
 
     private fun releaseLayer() {
         layer?.let { requireGraphicsContext().releaseGraphicsLayer(it) }
         layer = null
-        if (backdrop.layer != null) backdrop.layer = null
+        backdrop.updateLayer(null)
     }
 }

@@ -2,7 +2,6 @@ package com.mandrecode.tempo.core.ui.components
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -23,11 +22,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.coerceAtLeast
@@ -82,7 +86,11 @@ fun ColorPicker(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                items(allColors) { colorOption ->
+                items(
+                    items = allColors,
+                    key = { it.labelKey },
+                    contentType = { if (it.isSegmented) "segmented" else "solid" },
+                ) { colorOption ->
                     SegmentedColorCircle(
                         colorOption = colorOption,
                         isDarkTheme = isDarkTheme,
@@ -122,17 +130,20 @@ private fun SegmentedColorCircle(
     val accents = colorOption.getAccents(isDarkTheme)
     val size = 48.dp
 
-    val animatedContentSize by animateDpAsState(
-        targetValue = if (isSelected) 32.dp else 40.dp,
-        animationSpec = tween(300),
-        label = "content_size",
-    )
+    val animatedContentSize =
+        animateDpAsState(
+            targetValue = if (isSelected) 32.dp else 40.dp,
+            animationSpec = tween(300),
+            label = "content_size",
+        )
 
-    val animatedCornerRadius by animateDpAsState(
-        targetValue = if (isSelected) 12.dp else 16.dp,
-        animationSpec = tween(300),
-        label = "corner_radius",
-    )
+    val animatedCornerRadius =
+        animateDpAsState(
+            targetValue = if (isSelected) 12.dp else 16.dp,
+            animationSpec = tween(300),
+            label = "corner_radius",
+        )
+    val clipPath = remember { Path() }
 
     Box(
         modifier =
@@ -157,59 +168,70 @@ private fun SegmentedColorCircle(
                         .border(
                             width = 2.dp,
                             color = accents[0],
-                            shape = RoundedCornerShape(16.dp),
+                            shape = SelectedColorBorderShape,
                         ),
             )
         }
 
-        Canvas(
+        Spacer(
             modifier =
                 Modifier
-                    .size(animatedContentSize)
-                    .clip(RoundedCornerShape(animatedCornerRadius)),
-        ) {
-            val canvasSize = this.size
-
-            if (colorOption.isSegmented) {
-                // Top half
-                drawArc(
-                    color = if (enabled) accents[0] else accents[0].copy(alpha = 0.3f),
-                    startAngle = 180f,
-                    sweepAngle = 180f,
-                    useCenter = true,
-                    size = canvasSize,
-                )
-
-                // Bottom-left
-                drawArc(
-                    color = if (enabled) accents[1] else accents[1].copy(alpha = 0.3f),
-                    startAngle = 90f,
-                    sweepAngle = 90f,
-                    useCenter = true,
-                    size = canvasSize,
-                )
-
-                // Bottom-right
-                drawArc(
-                    color = if (enabled) accents[2] else accents[2].copy(alpha = 0.3f),
-                    startAngle = 0f,
-                    sweepAngle = 90f,
-                    useCenter = true,
-                    size = canvasSize,
-                )
-            } else {
-                drawCircle(
-                    color =
-                        if (enabled) {
-                            colorOption.getColor(isDarkTheme)
-                        } else {
-                            colorOption
-                                .getColor(isDarkTheme)
-                                .copy(alpha = 0.3f)
-                        },
-                    radius = canvasSize.minDimension / 2,
-                )
-            }
-        }
+                    .fillMaxSize()
+                    .drawBehind {
+                        val contentSizePx = animatedContentSize.value.toPx()
+                        val cornerRadiusPx = animatedCornerRadius.value.toPx()
+                        val left = (this.size.width - contentSizePx) / 2f
+                        val top = (this.size.height - contentSizePx) / 2f
+                        val swatchSize = Size(contentSizePx, contentSizePx)
+                        val swatchTopLeft = Offset(left, top)
+                        clipPath.rewind()
+                        clipPath.addRoundRect(
+                            RoundRect(
+                                left = left,
+                                top = top,
+                                right = left + contentSizePx,
+                                bottom = top + contentSizePx,
+                                cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
+                            ),
+                        )
+                        clipPath(clipPath) {
+                            if (colorOption.isSegmented) {
+                                drawArc(
+                                    color = if (enabled) accents[0] else accents[0].copy(alpha = 0.3f),
+                                    startAngle = 180f,
+                                    sweepAngle = 180f,
+                                    useCenter = true,
+                                    topLeft = swatchTopLeft,
+                                    size = swatchSize,
+                                )
+                                drawArc(
+                                    color = if (enabled) accents[1] else accents[1].copy(alpha = 0.3f),
+                                    startAngle = 90f,
+                                    sweepAngle = 90f,
+                                    useCenter = true,
+                                    topLeft = swatchTopLeft,
+                                    size = swatchSize,
+                                )
+                                drawArc(
+                                    color = if (enabled) accents[2] else accents[2].copy(alpha = 0.3f),
+                                    startAngle = 0f,
+                                    sweepAngle = 90f,
+                                    useCenter = true,
+                                    topLeft = swatchTopLeft,
+                                    size = swatchSize,
+                                )
+                            } else {
+                                val solidColor = colorOption.getColor(isDarkTheme)
+                                drawCircle(
+                                    color = if (enabled) solidColor else solidColor.copy(alpha = 0.3f),
+                                    radius = contentSizePx / 2f,
+                                    center = Offset(left + contentSizePx / 2f, top + contentSizePx / 2f),
+                                )
+                            }
+                        }
+                    },
+        )
     }
 }
+
+private val SelectedColorBorderShape = RoundedCornerShape(16.dp)

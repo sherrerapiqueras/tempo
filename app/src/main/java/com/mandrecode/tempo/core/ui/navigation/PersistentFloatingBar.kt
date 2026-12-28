@@ -30,10 +30,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -324,15 +322,22 @@ internal fun AddActionButton(addAction: AddAction) {
     )
 }
 
+private class RefHolder<T : Any>(
+    var value: T?,
+)
+
 /**
  * Holds on to the last non-null [value] so content on its way out of an [AnimatedVisibility] still
  * has something to draw while it shrinks.
  */
 @Composable
 internal fun <T : Any> rememberLastNonNull(value: T?): T? {
-    var last by remember { mutableStateOf(value) }
-    if (value != null) last = value
-    return last
+    val holder = remember { RefHolder(value) }
+    if (value != null) {
+        SideEffect { holder.value = value }
+        return value
+    }
+    return holder.value
 }
 
 /**
