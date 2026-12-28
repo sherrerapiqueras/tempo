@@ -38,6 +38,8 @@ import com.mandrecode.tempo.core.ui.editor.EditorDescriptionField
 import com.mandrecode.tempo.core.ui.editor.EditorPropertyRow
 import com.mandrecode.tempo.core.ui.editor.EditorTitleField
 import com.mandrecode.tempo.core.ui.editor.EditorValueChip
+import com.mandrecode.tempo.core.ui.editor.editorDescriptionFocus
+import com.mandrecode.tempo.core.ui.editor.editorTitleFocus
 import com.mandrecode.tempo.core.ui.theme.resolveColor
 import com.mandrecode.tempo.core.ui.util.DescriptionEditorState
 import com.mandrecode.tempo.features.routines.domain.model.HabitType
@@ -112,6 +114,7 @@ internal fun HabitBottomSheetBody(
             descriptionState = descriptionState,
             descriptionError = state.formState.descriptionError,
             onDescriptionChange = actions.onDescriptionChanged,
+            focusConfig = focusConfig,
         )
 
         Spacer(modifier = Modifier.height(EDITOR_PROPERTY_ROW_GAP - EDITOR_TEXT_FIELD_BOTTOM_INSET))
@@ -132,18 +135,22 @@ internal fun HabitBottomSheetBody(
         }
 
         if (state.formState.selectedTab == HabitSheetTab.HABIT_CHAIN) {
-            HabitChainSelectionSection(
-                habits = state.habits,
-                selectedHabitIds = state.selectedHabitIds,
-                onSelectHabits = actions.onSelectHabits,
-                selectedDate = state.selectedDate,
-                onToggleHabitCompletion =
-                    if (editingHabitChain != null) {
-                        actions.onToggleHabitCompletion
-                    } else {
-                        null
-                    },
-            )
+            val memberActions = actions.chainMembersActions
+            if (memberActions != null) {
+                HabitChainMembersSection(
+                    state =
+                        HabitChainMembersState(
+                            habits = state.habits,
+                            members = state.chainMembers,
+                            draftHabits = state.formState.draftHabits,
+                            selectedDate = state.selectedDate,
+                            isPersistedChain = editingHabitChain != null,
+                            chainColorKey = state.formState.selectedColorKey ?: editingHabitChain?.colorKey,
+                            pickerResetKey = state.pickerResetKey,
+                        ),
+                    actions = memberActions,
+                )
+            }
 
             Spacer(modifier = Modifier.height(EDITOR_PROPERTY_ROW_GAP))
         }
@@ -350,7 +357,15 @@ private fun HabitTitleField(
         fieldModifier =
             Modifier
                 .testTag(HABIT_BOTTOM_SHEET_TITLE_FIELD_TEST_TAG)
-                .focusRequester(focusConfig.titleFocusRequester),
+                .then(
+                    focusConfig.focusState?.let { focusState ->
+                        Modifier.editorTitleFocus(
+                            titleFocusRequester = focusConfig.titleFocusRequester,
+                            focusState = focusState,
+                            clearEditorFocus = focusConfig.clearEditorFocus,
+                        )
+                    } ?: Modifier.focusRequester(focusConfig.titleFocusRequester),
+                ),
     )
 }
 
@@ -359,6 +374,7 @@ private fun HabitDescriptionSection(
     descriptionState: DescriptionEditorState,
     descriptionError: Int?,
     onDescriptionChange: (androidx.compose.ui.text.input.TextFieldValue) -> Unit,
+    focusConfig: HabitBottomSheetFocusConfig,
 ) {
     EditorPropertyRow(
         iconPainter = painterResource(R.drawable.ic_short_text),
@@ -372,7 +388,15 @@ private fun HabitDescriptionSection(
             error = descriptionError?.let { stringResource(it) },
             fieldModifier =
                 Modifier
-                    .testTag(HABIT_BOTTOM_SHEET_DESCRIPTION_FIELD_TEST_TAG),
+                    .testTag(HABIT_BOTTOM_SHEET_DESCRIPTION_FIELD_TEST_TAG)
+                    .then(
+                        focusConfig.focusState?.let { focusState ->
+                            Modifier.editorDescriptionFocus(
+                                focusState = focusState,
+                                clearEditorFocus = focusConfig.clearEditorFocus,
+                            )
+                        } ?: Modifier,
+                    ),
             modifier =
                 Modifier
                     .weight(1f)
@@ -451,36 +475,6 @@ private fun HabitColorAndRepeatSection(
                 Spacer(modifier = Modifier.height(EDITOR_PROPERTY_ROW_GAP))
             }
         }
-    }
-}
-
-@Composable
-private fun HabitChainSelectionSection(
-    habits: List<com.mandrecode.tempo.features.routines.domain.model.Habit>,
-    selectedHabitIds: List<Long>,
-    onSelectHabits: (List<Long>) -> Unit,
-    selectedDate: kotlinx.datetime.LocalDate,
-    onToggleHabitCompletion: ((habitId: Long, isCompleted: Boolean) -> Unit)?,
-) {
-    val iconTopPadding = if (selectedHabitIds.isEmpty()) 12.dp else 16.dp
-
-    EditorPropertyRow(
-        iconPainter = painterResource(R.drawable.ic_list),
-        iconContentDescription = stringResource(R.string.select_habits),
-        verticalAlignment = Alignment.Top,
-        iconBoxModifier =
-            Modifier
-                .width(48.dp)
-                .padding(top = iconTopPadding),
-    ) {
-        HabitMultiSelector(
-            habits = habits,
-            selectedHabitIds = selectedHabitIds,
-            onSelectHabits = onSelectHabits,
-            modifier = Modifier.weight(1f),
-            selectedDate = selectedDate,
-            onToggleHabitCompletion = onToggleHabitCompletion,
-        )
     }
 }
 

@@ -57,6 +57,7 @@ class RoutinesViewModel
         internal val pendingDeletionSnapshots = mutableMapOf<Long, PendingRoutineDeletion>()
         internal var nextDeletionToken = 0L
         internal var nextEditorSessionId = 0L
+        internal var nextDraftHabitTempId = 0L
 
         // The day the timeline was last brought up to date with (#438). The view model is created
         // at startup, ahead of the tab, and can outlive a midnight before the tab is first shown.
@@ -113,6 +114,15 @@ class RoutinesViewModel
                 is UiEvent.OnPermissionsGranted -> onPermissionsGranted()
                 is UiEvent.UndoDeletion -> undoDeletion(event.token)
                 is UiEvent.DismissDeletionUndo -> dismissDeletionUndo(event.token)
+                is UiEvent.OpenChainHabitEditor -> openChainHabitEditor(event)
+                is UiEvent.OpenDraftHabitEditor -> openDraftHabitEditor(event)
+                is UiEvent.OpenNewChainHabitEditor -> openNewChainHabitEditor(event)
+                is UiEvent.ReturnToParentChain -> returnToParentChain()
+                is UiEvent.SaveChainHabit -> saveChainHabit(event)
+                is UiEvent.AddExistingHabitToChain -> addExistingHabitToChain(event)
+                is UiEvent.RemoveChainMember -> removeChainMember(event)
+                is UiEvent.ReorderChainMembers -> reorderChainMembers(event)
+                is UiEvent.DeleteDraftHabit -> deleteDraftHabit(event.tempId)
             }
         }
 

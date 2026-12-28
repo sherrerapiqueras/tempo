@@ -32,4 +32,6 @@ interface HabitChainRepository {
     )
 
     suspend fun getChainsForHabit(habitId: Long): List<HabitChain>
+
+    suspend fun <R> runInTransaction(block: suspend () -> R): R
 }

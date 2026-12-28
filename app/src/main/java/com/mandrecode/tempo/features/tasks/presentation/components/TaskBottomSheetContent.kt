@@ -39,6 +39,8 @@ import com.mandrecode.tempo.core.ui.components.TempoModalBottomSheet
 import com.mandrecode.tempo.core.ui.components.TempoTimePickerDialog
 import com.mandrecode.tempo.core.ui.editor.EDITOR_AUTO_SAVE_DEBOUNCE_MS
 import com.mandrecode.tempo.core.ui.editor.EditorSheetLayout
+import com.mandrecode.tempo.core.ui.editor.EditorSlideBackHeader
+import com.mandrecode.tempo.core.ui.editor.EditorSlideContainer
 import com.mandrecode.tempo.core.ui.editor.canAutosaveEditorTitle
 import com.mandrecode.tempo.core.ui.editor.editorSaveableKey
 import com.mandrecode.tempo.core.ui.editor.rememberEditorAutosaveController
@@ -530,8 +532,8 @@ internal fun TaskBottomSheetContent(
         val focusManager = LocalFocusManager.current
         val isDockedPane = (placement ?: rememberSheetPlacement()) == SheetPlacement.DockedPane
 
-        SubtaskSlideContainer(
-            isSubtaskVisible = subtaskEditor != null,
+        EditorSlideContainer(
+            isDetailVisible = subtaskEditor != null,
             predictiveBackEnabled = subtaskEditor != null && subtaskEditor.enteredFromParent,
             isDockedPane = isDockedPane,
             onReturnToParent = onReturnToParent,
@@ -670,8 +672,8 @@ internal fun TaskBottomSheetContent(
                     )
                 }
             },
-            subtaskContent = {
-                val activeSub = displaySubtaskEditor ?: return@SubtaskSlideContainer
+            detailContent = {
+                val activeSub = displaySubtaskEditor ?: return@EditorSlideContainer
                 val isNewSubtask = activeSub.editingSubtask == null && activeSub.editingDraftTempId == null
                 val isDraftSubtask = activeSub.editingDraftTempId != null
                 val isEditingActiveSubtask = !isNewSubtask
@@ -717,15 +719,21 @@ internal fun TaskBottomSheetContent(
                         )
                     },
                 ) {
-                    SubtaskBreadcrumbHeader(
-                        parentTitle = taskTitle.ifBlank { formState.parentTask?.title.orEmpty() },
+                    val parentLabel =
+                        taskTitle
+                            .ifBlank { formState.parentTask?.title.orEmpty() }
+                            .ifBlank { stringResource(R.string.subtasks_section_title) }
+                    EditorSlideBackHeader(
+                        parentTitle = parentLabel,
                         statusLabel =
                             when {
                                 isNewSubtask -> stringResource(R.string.new_subtask_label)
                                 isDraftSubtask -> stringResource(R.string.draft_subtask_in_label)
                                 else -> stringResource(R.string.subtask_label)
                             },
+                        backContentDescription = stringResource(R.string.back_to_parent_task, parentLabel),
                         onBackClick = onReturnToParent,
+                        backButtonTestTag = TASK_SHEET_PARENT_PILL_TEST_TAG,
                     )
                     TaskBottomSheetBody(
                         descriptionState = subtaskDescriptionState,
@@ -797,7 +805,7 @@ internal fun TaskBottomSheetContent(
                 }
             },
         )
-        // Registered after SubtaskSlideContainer so it runs first and closes IME before peeking back.
+        // Registered after EditorSlideContainer so it runs first and closes IME before peeking back.
         TaskEditorBackHandler(focusState = activeFocusState)
     }
 }

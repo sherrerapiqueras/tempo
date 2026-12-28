@@ -881,4 +881,15 @@
     <string name="draft_subtask_in_label">Borrador en</string>
     <string name="draft_subtask_badge">Borrador</string>
     <string name="delete_subtask">Eliminar subtarea</string>
+    <string name="chain_habits_section_title">Hábitos</string>
+    <string name="chain_add_habit_short">Añadir</string>
+    <string name="chain_add_existing_habits_header">Añadir a la cadena</string>
+    <string name="chain_create_new_habit">Crear hábito nuevo</string>
+    <string name="chain_close_picker">Cerrar selector</string>
+    <string name="chain_habit_in_label">Hábito en</string>
+    <string name="new_chain_habit_in_label">Nuevo hábito en</string>
+    <string name="draft_chain_habit_in_label">Borrador en</string>
+    <string name="draft_habit_badge">Borrador</string>
+    <string name="back_to_parent_chain">Volver a %1$s</string>
+    <string name="unlink_habit_from_chain">Quitar %1$s de la cadena</string>
 </resources>

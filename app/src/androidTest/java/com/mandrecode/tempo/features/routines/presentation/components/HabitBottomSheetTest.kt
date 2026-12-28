@@ -718,49 +718,30 @@ class HabitBottomSheetTest {
     }
 
     @Test
-    fun habitSelectorIcon_alignedWithAvailableHabit_whenNoHabitsSelected() {
+    fun habitSelectorIcon_alignedWithAddButton_whenNoHabitsSelected() {
         renderNewHabitChainSheet(habits = listOf(habitInChain(), secondHabitInChain()))
 
         assertHabitSelectorVerticalAlignment(
-            selectorTestTag = AVAILABLE_HABIT_CHIP_TEST_TAG,
-            maxDifferenceDp = 1f,
+            selectorTestTag = CHAIN_ADD_HABIT_BUTTON_TEST_TAG,
+            maxDifferenceDp = 2f,
         )
     }
 
     @Test
-    fun noAvailableHabitsMessage_alignsWithItsRow_whenThereAreNoHabits() {
-        renderNewHabitChainSheet(habits = emptyList())
-        val targetContext = InstrumentationRegistry.getInstrumentation().targetContext
+    fun emptyChainAddRow_expandsInlinePicker_whenAvailableBuildHabitsExist() {
+        renderNewHabitChainSheet(habits = listOf(habitInChain(), secondHabitInChain()))
 
-        // The footer is pinned, so on a short window the form's visible area can end above this row.
         composeTestRule
-            .onNodeWithContentDescription(selectHabits, useUnmergedTree = true)
+            .onNodeWithTag(CHAIN_ADD_HABIT_BUTTON_TEST_TAG)
             .performScrollTo()
-        val icon =
-            composeTestRule
-                .onNodeWithContentDescription(selectHabits, useUnmergedTree = true)
-                .fetchSemanticsNode()
-                .boundsInRoot
-        val message =
-            composeTestRule
-                .onNodeWithText(targetContext.getString(R.string.no_habits_available), useUnmergedTree = true)
-                .fetchSemanticsNode()
-                .boundsInRoot
-        val density = targetContext.resources.displayMetrics.density
+            .performClick()
 
-        assertTrue(
-            "Expected the message centred on the icon; icon=$icon message=$message",
-            abs((icon.top + icon.bottom) / 2f - (message.top + message.bottom) / 2f) <= density,
-        )
-        // The icon sits 8dp into the row's 48dp slot, so the row's content starts 40dp after it.
-        assertTrue(
-            "Expected the message to start where the row's content does; icon=$icon message=$message",
-            abs(message.left - icon.left - 40f * density) <= density,
-        )
+        composeTestRule.onNodeWithTag(CHAIN_ADD_PICKER_CARD_TEST_TAG).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Push-ups").assertIsDisplayed()
     }
 
     @Test
-    fun habitSelectorIcon_remainsAlignedWithFirstSelectedHabit() {
+    fun habitSelectorIcon_remainsAlignedWithSectionHeader() {
         renderEditHabitChainSheet(
             chain = chainContainingHabit().copy(habitIds = listOf(1L, 2L)),
             habits = listOf(habitInChain(), secondHabitInChain()),
@@ -768,7 +749,7 @@ class HabitBottomSheetTest {
         )
 
         assertHabitSelectorVerticalAlignment(
-            selectorTestTag = SELECTED_HABIT_ROW_TEST_TAG,
+            selectorTestTag = CHAIN_ADD_HABIT_BUTTON_TEST_TAG,
             maxDifferenceDp = 4f,
         )
     }
@@ -1043,7 +1024,11 @@ class HabitBottomSheetTest {
             }
         }
 
-        // Select an available habit so hasUnsavedChanges goes true via selectedHabitIds.
+        // Expand Option 2 inline picker and select an available habit.
+        composeTestRule
+            .onNodeWithTag(CHAIN_ADD_HABIT_BUTTON_TEST_TAG)
+            .performScrollTo()
+            .performClick()
         composeTestRule
             .onNodeWithText("Push-ups")
             .performScrollTo()
@@ -1285,7 +1270,11 @@ class HabitBottomSheetTest {
             }
         }
 
-        // Select the habit so it shows up in the chain list.
+        // Expand Option 2 inline picker and select the habit so it shows up in the chain list.
+        composeTestRule
+            .onNodeWithTag(CHAIN_ADD_HABIT_BUTTON_TEST_TAG)
+            .performScrollTo()
+            .performClick()
         composeTestRule.onNodeWithText("Push-ups").performScrollTo().performClick()
 
         // No editing chain → no checkbox in the row.

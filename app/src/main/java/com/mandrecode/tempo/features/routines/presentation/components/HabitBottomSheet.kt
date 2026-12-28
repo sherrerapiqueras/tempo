@@ -46,6 +46,7 @@ fun HabitBottomSheet(
     onToggleHabitCompletion: ((habitId: Long, isCompleted: Boolean) -> Unit)? = null,
     placement: SheetPlacement? = null,
     dismissRequestKey: Int = 0,
+    chainHostActions: HabitChainHostActions? = null,
 ) {
     HabitBottomSheetContent(
         formState = formState,
@@ -75,5 +76,6 @@ fun HabitBottomSheet(
         onToggleHabitCompletion = onToggleHabitCompletion,
         placement = placement,
         dismissRequestKey = dismissRequestKey,
+        chainHostActions = chainHostActions,
     )
 }

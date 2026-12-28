@@ -8,7 +8,6 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.test.platform.app.InstrumentationRegistry
@@ -105,8 +104,7 @@ class CompactHabitCardsTest {
     }
 
     @Test
-    fun habitChainCard_addRowAddsAHabit() {
-        var added = 0
+    fun habitChainCard_doesNotShowAddHabitRow() {
         composeTestRule.setContent {
             TempoTheme {
                 HabitChainCard(
@@ -114,15 +112,13 @@ class CompactHabitCardsTest {
                     chainHabits = listOf(habit(1, "Stretch")),
                     selectedDate = selectedDate,
                     onEdit = {},
-                    onAddHabit = { added++ },
                     showTimeline = false,
                 )
             }
         }
 
-        composeTestRule.onNodeWithText(string(R.string.add_habit)).performClick()
-
-        composeTestRule.runOnIdle { assertThat(added).isEqualTo(1) }
+        composeTestRule.onNodeWithText(string(R.string.add_habit)).assertDoesNotExist()
+        composeTestRule.onNodeWithText("Stretch").assertIsDisplayed()
     }
 
     @Test

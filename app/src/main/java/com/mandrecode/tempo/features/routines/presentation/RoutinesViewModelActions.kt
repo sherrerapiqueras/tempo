@@ -132,6 +132,12 @@ internal fun RoutinesViewModel.showHabitBottomSheet(
     tab: HabitSheetTab = HabitSheetTab.HABIT,
     chainId: Long? = null,
 ) {
+    val owningChain =
+        habit?.let { findChainForHabit(it, mutableUiState.value.habitChains) }
+    if (habit != null && owningChain != null) {
+        openChainedHabitDirectly(habit = habit, owningChain = owningChain)
+        return
+    }
     val chain =
         chainId?.let { id ->
             mutableUiState.value.habitChains.find { it.id == id }
@@ -174,6 +180,14 @@ internal fun RoutinesViewModel.showHabitChainBottomSheet(habitChain: HabitChain?
                     shouldAutoSelectColor = habitChain == null,
                     selectedRepeatDays = habitChain?.repeatDays?.toPersistentSet(),
                     shouldAutoSelectIcon = habitChain == null,
+                    chainMembers =
+                        habitChain
+                            ?.habitIds
+                            ?.map(RoutinesContract.ChainMemberRef::Existing)
+                            .orEmpty()
+                            .toPersistentList(),
+                    draftChainTitle = habitChain?.title.orEmpty(),
+                    draftChainDescription = habitChain?.description.orEmpty(),
                 ),
         )
     }
@@ -282,24 +296,24 @@ internal fun RoutinesViewModel.clearColor() {
 }
 
 internal fun RoutinesViewModel.setIcon(icon: String) {
-    mutableUiState.update {
-        it.copy(
-            habitForm =
-                it.habitForm.copy(
-                    selectedIcon = icon,
-                ),
-        )
+    mutableUiState.update { state ->
+        val editor = state.habitForm.chainHabitEditor
+        if (editor != null) {
+            state.copy(habitForm = state.habitForm.copy(chainHabitEditor = editor.copy(icon = icon)))
+        } else {
+            state.copy(habitForm = state.habitForm.copy(selectedIcon = icon))
+        }
     }
 }
 
 internal fun RoutinesViewModel.clearIcon() {
-    mutableUiState.update {
-        it.copy(
-            habitForm =
-                it.habitForm.copy(
-                    selectedIcon = null,
-                ),
-        )
+    mutableUiState.update { state ->
+        val editor = state.habitForm.chainHabitEditor
+        if (editor != null) {
+            state.copy(habitForm = state.habitForm.copy(chainHabitEditor = editor.copy(icon = null)))
+        } else {
+            state.copy(habitForm = state.habitForm.copy(selectedIcon = null))
+        }
     }
 }
 
@@ -309,6 +323,10 @@ internal fun RoutinesViewModel.createOrUpdateHabit(
     description: String,
     autoSave: Boolean = false,
 ) {
+    if (mutableUiState.value.habitForm.chainHabitEditor != null) {
+        saveChainHabit(title, description, autoSave)
+        return
+    }
     if (ValidationUtils.validateIcon(mutableUiState.value.habitForm.selectedIcon) is ValidationResult.TooLong ||
         ValidationUtils.validateColorKey(mutableUiState.value.habitForm.selectedColorKey) is ValidationResult.TooLong
     ) {
@@ -380,25 +398,23 @@ internal fun RoutinesViewModel.createOrUpdateHabitChain(
         return
     }
 
-    if (habitIds.isEmpty()) {
-        val editingChain = mutableUiState.value.habitForm.editingHabitChain
-        if (editingChain != null) {
-            mutableUiState.update {
-                it.copy(showEmptyHabitChainConfirmationDialog = true)
-            }
-        } else {
-            viewModelScope.launch {
-                showSnackbar(R.string.msg_error_empty_habit_chain)
-            }
-        }
+    val form = mutableUiState.value.habitForm
+    val effectiveMembers =
+        form.chainMembers.ifEmpty { habitIds.map(RoutinesContract.ChainMemberRef::Existing).toPersistentList() }
+    if (effectiveMembers.isEmpty()) {
+        handleEmptyHabitChainSubmission(form.editingHabitChain != null)
         return
     }
-
+    val existingIds =
+        effectiveMembers
+            .mapNotNull { (it as? RoutinesContract.ChainMemberRef.Existing)?.habitId }
+            .toPersistentList()
     val habitsWithReminders =
-        mutableUiState.value.habits.filter { habit ->
-            habitIds.contains(habit.id) && habit.reminderDate != null
+        mutableUiState.value.habits.filter {
+            it.id in existingIds &&
+                it.reminderDate != null &&
+                it.id !in form.confirmedReminderClearHabitIds
         }
-
     if (habitsWithReminders.isNotEmpty()) {
         mutableUiState.update {
             it.copy(
@@ -408,10 +424,12 @@ internal fun RoutinesViewModel.createOrUpdateHabitChain(
                     PendingHabitChainData(
                         title = title,
                         description = description,
-                        habitIds = habitIds,
-                        colorKey = mutableUiState.value.habitForm.selectedColorKey,
-                        icon = mutableUiState.value.habitForm.selectedIcon,
+                        habitIds = existingIds,
+                        colorKey = form.selectedColorKey,
+                        icon = form.selectedIcon,
                         autoSave = autoSave,
+                        members = effectiveMembers,
+                        draftHabits = form.draftHabits,
                     ),
             )
         }
@@ -419,11 +437,21 @@ internal fun RoutinesViewModel.createOrUpdateHabitChain(
         proceedWithHabitChainCreation(
             title,
             description,
-            habitIds,
-            mutableUiState.value.habitForm.selectedColorKey,
-            mutableUiState.value.habitForm.selectedIcon,
+            existingIds,
+            form.selectedColorKey,
+            form.selectedIcon,
             autoSave,
+            membersOverride = effectiveMembers,
+            draftsOverride = form.draftHabits,
         )
+    }
+}
+
+private fun RoutinesViewModel.handleEmptyHabitChainSubmission(isEditing: Boolean) {
+    if (isEditing) {
+        mutableUiState.update { it.copy(showEmptyHabitChainConfirmationDialog = true) }
+    } else {
+        viewModelScope.launch { showSnackbar(R.string.msg_error_empty_habit_chain) }
     }
 }
 
@@ -434,9 +462,12 @@ internal fun RoutinesViewModel.proceedWithHabitChainCreation(
     colorKey: String?,
     icon: String?,
     autoSave: Boolean = false,
+    membersOverride: List<RoutinesContract.ChainMemberRef> = emptyList(),
+    draftsOverride: List<RoutinesContract.HabitDraftItem> = emptyList(),
 ) {
     viewModelScope.launch {
         try {
+            val form = mutableUiState.value.habitForm
             val params =
                 CreateOrUpdateHabitChainUseCase.Params(
                     title = title,
@@ -444,31 +475,25 @@ internal fun RoutinesViewModel.proceedWithHabitChainCreation(
                     habitIds = habitIds,
                     colorKey = colorKey,
                     icon = icon,
-                    reminderDate = mutableUiState.value.habitForm.reminderDate,
-                    repeatDays = mutableUiState.value.habitForm.selectedRepeatDays,
-                    editingHabitChain = mutableUiState.value.habitForm.editingHabitChain,
+                    reminderDate = form.reminderDate,
+                    repeatDays = form.selectedRepeatDays,
+                    editingHabitChain = form.editingHabitChain,
+                    members =
+                        buildUseCaseMembers(
+                            members = membersOverride.ifEmpty { form.chainMembers },
+                            draftHabits = draftsOverride.ifEmpty { form.draftHabits },
+                            fallbackHabitIds = habitIds,
+                        ),
                 )
             val result = createOrUpdateHabitChainUseCase(params)
             when (result) {
                 is CreateOrUpdateHabitChainUseCase.Result.ValidationError -> {
                     handleHabitChainValidationError(result.type)
-                    return@launch
                 }
 
                 is CreateOrUpdateHabitChainUseCase.Result.Success -> {
-                    val isGenericSuccess =
-                        !result.reminderAdvanced &&
-                            (
-                                result.messageResId == R.string.msg_habit_chain_updated_success ||
-                                    result.messageResId == R.string.msg_habit_chain_created_success
-                            )
-                    if (!autoSave || !isGenericSuccess) {
-                        showSnackbar(result.messageResId)
-                    }
+                    handleChainSaveSuccess(result, autoSave)
                 }
-            }
-            if (!autoSave) {
-                hideHabitBottomSheet()
             }
         } catch (e: CancellationException) {
             throw e
@@ -484,8 +509,48 @@ internal fun RoutinesViewModel.proceedWithHabitChainCreation(
     }
 }
 
+private suspend fun RoutinesViewModel.handleChainSaveSuccess(
+    result: CreateOrUpdateHabitChainUseCase.Result.Success,
+    autoSave: Boolean,
+) {
+    val isGenericSuccess =
+        !result.reminderAdvanced &&
+            (
+                result.messageResId == R.string.msg_habit_chain_updated_success ||
+                    result.messageResId == R.string.msg_habit_chain_created_success
+            )
+    if (!autoSave || !isGenericSuccess) {
+        showSnackbar(result.messageResId)
+    }
+    if (autoSave) {
+        result.chain?.let { savedChain ->
+            mutableUiState.update { state ->
+                state.copy(
+                    habitForm =
+                        state.habitForm.copy(
+                            editingHabitChain = savedChain,
+                            chainMembers =
+                                savedChain.habitIds
+                                    .map(RoutinesContract.ChainMemberRef::Existing)
+                                    .toPersistentList(),
+                            draftHabits = persistentListOf(),
+                        ),
+                )
+            }
+        }
+    } else {
+        hideHabitBottomSheet()
+    }
+}
+
 internal fun RoutinesViewModel.confirmClearRemindersAndProceed() {
-    val pendingData = mutableUiState.value.pendingHabitChainData
+    val state = mutableUiState.value
+    if (state.pendingChainHabitToAdd != null) {
+        confirmAddPendingHabitToChain()
+        hideClearRemindersConfirmation()
+        return
+    }
+    val pendingData = state.pendingHabitChainData
     if (pendingData != null) {
         proceedWithHabitChainCreation(
             pendingData.title,
@@ -494,6 +559,8 @@ internal fun RoutinesViewModel.confirmClearRemindersAndProceed() {
             pendingData.colorKey,
             pendingData.icon,
             pendingData.autoSave,
+            membersOverride = pendingData.members,
+            draftsOverride = pendingData.draftHabits,
         )
     }
     hideClearRemindersConfirmation()
@@ -505,6 +572,7 @@ internal fun RoutinesViewModel.hideClearRemindersConfirmation() {
             showClearRemindersConfirmationDialog = false,
             habitsWithRemindersToBeCleared = persistentListOf(),
             pendingHabitChainData = null,
+            pendingChainHabitToAdd = null,
         )
     }
 }
@@ -719,7 +787,11 @@ internal fun RoutinesViewModel.deleteHabit() {
         try {
             val snapshot = deleteHabitUseCase(habit)
             hideDeleteHabitConfirmation()
-            hideHabitBottomSheet()
+            if (mutableUiState.value.habitForm.chainHabitEditor != null) {
+                handleDeletedChainedHabitIfOpen(habit)
+            } else {
+                hideHabitBottomSheet()
+            }
             val token = storePendingDeletion(PendingRoutineDeletion.Habit(snapshot))
             showSnackbar(
                 messageResId = R.string.msg_habit_deleted_success,
@@ -878,10 +950,27 @@ internal fun RoutinesViewModel.toggleHabitCompletion(
 
 internal suspend fun RoutinesViewModel.refreshEditingHabitStateIfNeeded(toggledHabitId: Long) {
     val form = mutableUiState.value.habitForm
-    if (form.editingHabit?.id == toggledHabitId) {
+    if (form.editingHabit?.id == toggledHabitId || form.chainHabitEditor?.editingHabit?.id == toggledHabitId) {
         refreshHabitForForm(toggledHabitId)?.let { refreshed ->
-            mutableUiState.update {
-                it.copy(habitForm = it.habitForm.copy(editingHabit = refreshed))
+            mutableUiState.update { state ->
+                val currentForm = state.habitForm
+                state.copy(
+                    habitForm =
+                        currentForm.copy(
+                            editingHabit =
+                                if (currentForm.editingHabit?.id == toggledHabitId) {
+                                    refreshed
+                                } else {
+                                    currentForm.editingHabit
+                                },
+                            chainHabitEditor =
+                                if (currentForm.chainHabitEditor?.editingHabit?.id == toggledHabitId) {
+                                    currentForm.chainHabitEditor.copy(editingHabit = refreshed)
+                                } else {
+                                    currentForm.chainHabitEditor
+                                },
+                        ),
+                )
             }
         }
     }
@@ -1039,7 +1128,19 @@ internal fun RoutinesViewModel.setRepeatDays(days: Set<DayOfWeek>?) {
 
 internal fun RoutinesViewModel.clearHabitErrors() {
     mutableUiState.update { state ->
-        if (state.habitForm.titleError == null && state.habitForm.descriptionError == null) {
+        val editor = state.habitForm.chainHabitEditor
+        if (editor != null) {
+            if (editor.titleError == null && editor.descriptionError == null) {
+                state
+            } else {
+                state.copy(
+                    habitForm =
+                        state.habitForm.copy(
+                            chainHabitEditor = editor.copy(titleError = null, descriptionError = null),
+                        ),
+                )
+            }
+        } else if (state.habitForm.titleError == null && state.habitForm.descriptionError == null) {
             state
         } else {
             state.copy(

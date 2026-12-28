@@ -10,6 +10,7 @@ import com.mandrecode.tempo.features.routines.domain.model.HabitType
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.PersistentSet
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -42,6 +43,7 @@ object RoutinesContract {
         val showPermissionRevokedDialog: Boolean = false,
         val habitsWithRemindersToBeCleared: ImmutableList<Habit> = persistentListOf(),
         val pendingHabitChainData: PendingHabitChainData? = null,
+        val pendingChainHabitToAdd: Long? = null,
         val vacationPeriods: ImmutableList<VacationPeriod> = persistentListOf(),
         val isVacationModeActive: Boolean = false,
         val selectedDate: LocalDate =
@@ -68,6 +70,42 @@ object RoutinesContract {
         val quitDefaultReminderApplied: Boolean = false,
         val quitClearedRepeatDays: PersistentSet<DayOfWeek>? = null,
         val quitRepeatDaysCleared: Boolean = false,
+        val chainMembers: ImmutableList<ChainMemberRef> = persistentListOf(),
+        val draftHabits: ImmutableList<HabitDraftItem> = persistentListOf(),
+        val confirmedReminderClearHabitIds: PersistentSet<Long> = persistentSetOf(),
+        val draftChainTitle: String = "",
+        val draftChainDescription: String = "",
+        val chainHabitEditor: ChainHabitEditorState? = null,
+        @StringRes val titleError: Int? = null,
+        @StringRes val descriptionError: Int? = null,
+    )
+
+    sealed interface ChainMemberRef {
+        data class Existing(
+            val habitId: Long,
+        ) : ChainMemberRef
+
+        data class Draft(
+            val tempId: Long,
+        ) : ChainMemberRef
+    }
+
+    data class HabitDraftItem(
+        val tempId: Long,
+        val title: String,
+        val description: String = "",
+        val icon: String? = null,
+    )
+
+    data class ChainHabitEditorState(
+        val editorSessionId: Long,
+        val enteredFromChain: Boolean,
+        val editingHabit: Habit? = null,
+        val editingDraftTempId: Long? = null,
+        val title: String = "",
+        val description: String = "",
+        val icon: String? = null,
+        val shouldAutoSelectIcon: Boolean = false,
         @StringRes val titleError: Int? = null,
         @StringRes val descriptionError: Int? = null,
     )
@@ -202,6 +240,55 @@ object RoutinesContract {
         data class DismissDeletionUndo(
             val token: Long,
         ) : UiEvent
+
+        // In-sheet chain habit slide & draft management (#661)
+        data class OpenChainHabitEditor(
+            val habit: Habit,
+            val chainTitle: String,
+            val chainDescription: String,
+        ) : UiEvent
+
+        data class OpenDraftHabitEditor(
+            val tempId: Long,
+            val chainTitle: String,
+            val chainDescription: String,
+        ) : UiEvent
+
+        data class OpenNewChainHabitEditor(
+            val chainTitle: String,
+            val chainDescription: String,
+        ) : UiEvent
+
+        data object ReturnToParentChain : UiEvent
+
+        data class SaveChainHabit(
+            val title: String,
+            val description: String,
+            val autoSave: Boolean = false,
+        ) : UiEvent
+
+        data class AddExistingHabitToChain(
+            val habitId: Long,
+            val chainTitle: String,
+            val chainDescription: String,
+        ) : UiEvent
+
+        data class RemoveChainMember(
+            val member: ChainMemberRef,
+            val chainTitle: String,
+            val chainDescription: String,
+        ) : UiEvent
+
+        data class ReorderChainMembers(
+            val fromIndex: Int,
+            val toIndex: Int,
+            val chainTitle: String,
+            val chainDescription: String,
+        ) : UiEvent
+
+        data class DeleteDraftHabit(
+            val tempId: Long,
+        ) : UiEvent
     }
 
     /**
@@ -223,6 +310,8 @@ object RoutinesContract {
         val colorKey: String? = null,
         val icon: String? = null,
         val autoSave: Boolean = false,
+        val members: ImmutableList<ChainMemberRef> = persistentListOf(),
+        val draftHabits: ImmutableList<HabitDraftItem> = persistentListOf(),
     ) {
         constructor(
             title: String,

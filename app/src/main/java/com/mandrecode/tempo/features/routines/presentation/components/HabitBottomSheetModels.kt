@@ -5,6 +5,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.input.TextFieldValue
 import com.mandrecode.tempo.core.domain.model.DayOfWeek
 import com.mandrecode.tempo.core.domain.model.VacationPeriod
+import com.mandrecode.tempo.core.ui.editor.EditorFocusState
 import com.mandrecode.tempo.features.routines.domain.model.Habit
 import com.mandrecode.tempo.features.routines.domain.model.HabitChain
 import com.mandrecode.tempo.features.routines.domain.model.HabitType
@@ -59,6 +60,8 @@ internal data class HabitBottomSheetBodyState(
     val isDarkTheme: Boolean,
     val vacationPeriods: List<VacationPeriod> = emptyList(),
     val isVacationModeActive: Boolean = false,
+    val chainMembers: List<RoutinesContract.ChainMemberRef> = emptyList(),
+    val pickerResetKey: Any = Unit,
 )
 
 internal data class HabitBottomSheetBodyActions(
@@ -71,12 +74,14 @@ internal data class HabitBottomSheetBodyActions(
     val onSetColorKey: (String) -> Unit,
     val onClearColor: () -> Unit,
     val onSetRepeatDays: ((Set<DayOfWeek>?) -> Unit)?,
-    val onSelectHabits: (List<Long>) -> Unit,
     val onSetReminderClicked: () -> Unit,
     val onClearReminder: () -> Unit,
     val onToggleHabitCompletion: ((habitId: Long, isCompleted: Boolean) -> Unit)?,
+    val chainMembersActions: HabitChainMembersActions? = null,
 )
 
 internal data class HabitBottomSheetFocusConfig(
     val titleFocusRequester: FocusRequester,
+    val focusState: EditorFocusState? = null,
+    val clearEditorFocus: () -> Unit = {},
 )

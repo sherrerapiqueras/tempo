@@ -4,6 +4,8 @@ import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.domain.model.DayOfWeek
 import com.mandrecode.tempo.core.domain.model.ScheduleResult
+import com.mandrecode.tempo.core.domain.util.ValidationUtils
+import com.mandrecode.tempo.features.routines.domain.model.DraftHabit
 import com.mandrecode.tempo.features.routines.domain.model.Habit
 import com.mandrecode.tempo.features.routines.domain.model.HabitChain
 import com.mandrecode.tempo.features.routines.domain.model.HabitType
@@ -12,6 +14,7 @@ import com.mandrecode.tempo.features.routines.domain.repository.HabitRepository
 import com.mandrecode.tempo.features.routines.domain.scheduler.HabitReminderScheduler
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.test.runTest
@@ -35,6 +38,9 @@ class CreateOrUpdateHabitChainUseCaseTest {
         habitReminderScheduler = mockk(relaxed = true)
         coEvery { habitRepository.getHabitsByIds(any()) } returns emptyList()
         coEvery { habitChainRepository.insertHabitChain(any()) } returns 100L
+        coEvery { habitChainRepository.runInTransaction<Any>(any()) } coAnswers {
+            firstArg<suspend () -> Any>().invoke()
+        }
         coEvery { habitReminderScheduler.scheduleHabitChain(any()) } returns ScheduleResult.Skipped
 
         useCase = CreateOrUpdateHabitChainUseCase(habitRepository, habitChainRepository, habitReminderScheduler)
@@ -345,6 +351,134 @@ class CreateOrUpdateHabitChainUseCaseTest {
             assertThat(result).isInstanceOf(CreateOrUpdateHabitChainUseCase.Result.Success::class.java)
         }
 
+    // --- Draft habits & transaction boundary ---
+
+    @Test
+    fun `interleaved existing and draft members preserve order and normalize draft fields`() =
+        runTest {
+            val existing =
+                Habit(
+                    id = 10L,
+                    title = "Existing",
+                    description = "",
+                    createdDate = LocalDateTime(2020, 1, 1, 0, 0),
+                    reminderDate = LocalDateTime(2099, 1, 1, 8, 0),
+                    habitType = HabitType.BUILD,
+                )
+            val insertedDrafts = mutableListOf<Habit>()
+            var nextId = 200L
+            coEvery { habitRepository.getHabitsByIds(listOf(10L)) } returns listOf(existing)
+            coEvery { habitRepository.insertHabit(capture(insertedDrafts)) } answers { nextId++ }
+            val chainSlot = slot<HabitChain>()
+            coEvery { habitChainRepository.insertHabitChain(capture(chainSlot)) } returns 50L
+
+            val members =
+                listOf(
+                    CreateOrUpdateHabitChainUseCase.ChainMember.Draft(
+                        DraftHabit(title = "  Warm up  ", description = "  5 min  ", icon = "run"),
+                    ),
+                    CreateOrUpdateHabitChainUseCase.ChainMember.Existing(10L),
+                    CreateOrUpdateHabitChainUseCase.ChainMember.Draft(
+                        DraftHabit(title = "Cool down", description = "Stretch", icon = "stretch"),
+                    ),
+                )
+
+            val result =
+                useCase(
+                    params(
+                        colorKey = "blue",
+                        editingHabitChain = null,
+                        members = members,
+                    ),
+                )
+
+            assertThat(result).isInstanceOf(CreateOrUpdateHabitChainUseCase.Result.Success::class.java)
+            val success = result as CreateOrUpdateHabitChainUseCase.Result.Success
+            assertThat(success.chain?.id).isEqualTo(50L)
+            assertThat(chainSlot.captured.habitIds).containsExactly(200L, 10L, 201L).inOrder()
+            assertThat(insertedDrafts).hasSize(2)
+            assertThat(insertedDrafts[0].title).isEqualTo("Warm up")
+            assertThat(insertedDrafts[0].description).isEqualTo("5 min")
+            assertThat(insertedDrafts[0].colorKey).isEqualTo("blue")
+            assertThat(insertedDrafts[0].icon).isEqualTo("run")
+            assertThat(insertedDrafts[0].habitType).isEqualTo(HabitType.BUILD)
+            assertThat(insertedDrafts[0].reminderDate).isNull()
+            assertThat(insertedDrafts[0].repeatDays).isNull()
+            coVerify { habitRepository.clearRemindersForHabits(listOf(10L)) }
+            coVerify { habitRepository.updateHabitsColorKey(listOf(200L, 10L, 201L), "blue") }
+            coVerifyOrder {
+                habitChainRepository.runInTransaction<Any>(any())
+                habitReminderScheduler.cancelHabit(existing)
+            }
+        }
+
+    @Test
+    fun `invalid draft title aborts before transaction without side effects`() =
+        runTest {
+            val members =
+                listOf(
+                    CreateOrUpdateHabitChainUseCase.ChainMember.Existing(1L),
+                    CreateOrUpdateHabitChainUseCase.ChainMember.Draft(DraftHabit(title = "   ")),
+                )
+
+            val result = useCase(params(editingHabitChain = null, members = members))
+
+            assertThat((result as CreateOrUpdateHabitChainUseCase.Result.ValidationError).type)
+                .isEqualTo(CreateOrUpdateHabitChainUseCase.ValidationErrorType.TITLE_EMPTY)
+            coVerify(exactly = 0) { habitChainRepository.runInTransaction<Any>(any()) }
+            coVerify(exactly = 0) { habitRepository.insertHabit(any()) }
+            coVerify(exactly = 0) { habitRepository.clearRemindersForHabits(any()) }
+            coVerify(exactly = 0) { habitReminderScheduler.cancelHabit(any<Habit>()) }
+        }
+
+    @Test
+    fun `quit draft habit is rejected before transaction`() =
+        runTest {
+            val members =
+                listOf(
+                    CreateOrUpdateHabitChainUseCase.ChainMember.Draft(
+                        DraftHabit(title = "Quit sugar", habitType = HabitType.QUIT),
+                    ),
+                )
+
+            val result = useCase(params(editingHabitChain = null, members = members))
+
+            assertThat((result as CreateOrUpdateHabitChainUseCase.Result.ValidationError).type)
+                .isEqualTo(CreateOrUpdateHabitChainUseCase.ValidationErrorType.QUIT_HABITS_NOT_ALLOWED)
+            coVerify(exactly = 0) { habitChainRepository.runInTransaction<Any>(any()) }
+            coVerify(exactly = 0) { habitRepository.insertHabit(any()) }
+        }
+
+    @Test
+    fun `exceeding max chain size aborts before transaction`() =
+        runTest {
+            val members =
+                (1L..(ValidationUtils.MAX_HABIT_CHAIN_SIZE + 1L)).map {
+                    CreateOrUpdateHabitChainUseCase.ChainMember.Existing(it)
+                }
+
+            val result = useCase(params(editingHabitChain = null, members = members))
+
+            assertThat((result as CreateOrUpdateHabitChainUseCase.Result.ValidationError).type)
+                .isEqualTo(CreateOrUpdateHabitChainUseCase.ValidationErrorType.TOO_MANY_HABITS)
+            coVerify(exactly = 0) { habitChainRepository.runInTransaction<Any>(any()) }
+        }
+
+    @Test
+    fun `updating chain twice with identical members is idempotent`() =
+        runTest {
+            val existingChain = chain().copy(habitIds = listOf(1L, 2L), colorKey = "green")
+            val savedChains = mutableListOf<HabitChain>()
+            coEvery { habitChainRepository.updateHabitChain(capture(savedChains)) } returns Unit
+
+            useCase(params(habitIds = listOf(1L, 2L), colorKey = "green", editingHabitChain = existingChain))
+            useCase(params(habitIds = listOf(1L, 2L), colorKey = "green", editingHabitChain = savedChains.first()))
+
+            assertThat(savedChains).hasSize(2)
+            assertThat(savedChains[1]).isEqualTo(savedChains[0])
+            coVerify(exactly = 0) { habitRepository.insertHabit(any()) }
+        }
+
     // --- Helpers ---
 
     private fun params(
@@ -356,6 +490,8 @@ class CreateOrUpdateHabitChainUseCaseTest {
         reminderDate: LocalDateTime? = null,
         repeatDays: Set<DayOfWeek>? = null,
         editingHabitChain: HabitChain? = null,
+        members: List<CreateOrUpdateHabitChainUseCase.ChainMember> =
+            habitIds.map { CreateOrUpdateHabitChainUseCase.ChainMember.Existing(it) },
     ) = CreateOrUpdateHabitChainUseCase.Params(
         title = title,
         description = description,
@@ -365,6 +501,7 @@ class CreateOrUpdateHabitChainUseCaseTest {
         reminderDate = reminderDate,
         repeatDays = repeatDays,
         editingHabitChain = editingHabitChain,
+        members = members,
     )
 
     private fun chain() =

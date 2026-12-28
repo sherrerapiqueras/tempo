@@ -1,4 +1,4 @@
-package com.mandrecode.tempo.features.tasks.presentation.components
+package com.mandrecode.tempo.core.ui.editor
 
 import androidx.activity.ExperimentalActivityApi
 import androidx.activity.compose.PredictiveBackHandler
@@ -31,12 +31,15 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.mandrecode.tempo.R
@@ -46,7 +49,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private const val SUBTASK_SLIDE_DURATION_MS = 280
+private const val EDITOR_SLIDE_DURATION_MS = 280
 private val BackButtonSize = 40.dp
 private val BackIconSize = 20.dp
 private val BackColumnWidth = 48.dp
@@ -56,44 +59,44 @@ private val BackButtonBaseRadius = 20.dp
 private val BackButtonPressedRadius = 12.dp
 
 /**
- * Slides between the parent task pane (`0f`) and subtask pane (`1f`) side by side with no
+ * Slides between the parent editor pane (`0f`) and a nested detail pane (`1f`) side by side with no
  * crossfade bleed-through, smooth height interpolation, and live predictive-back peeking when
  * [predictiveBackEnabled] is true.
  */
 @OptIn(ExperimentalActivityApi::class)
 @Composable
-internal fun SubtaskSlideContainer(
-    isSubtaskVisible: Boolean,
+fun EditorSlideContainer(
+    isDetailVisible: Boolean,
     predictiveBackEnabled: Boolean,
     isDockedPane: Boolean,
     onReturnToParent: () -> Unit,
     parentContent: @Composable ColumnScope.() -> Unit,
     modifier: Modifier = Modifier,
-    subtaskContent: @Composable ColumnScope.() -> Unit,
+    detailContent: @Composable ColumnScope.() -> Unit,
 ) {
     val currentOnReturnToParent by rememberUpdatedState(onReturnToParent)
-    val slideProgress = remember { Animatable(if (isSubtaskVisible) 1f else 0f) }
+    val slideProgress = remember { Animatable(if (isDetailVisible) 1f else 0f) }
 
-    LaunchedEffect(isSubtaskVisible) {
-        val target = if (isSubtaskVisible) 1f else 0f
+    LaunchedEffect(isDetailVisible) {
+        val target = if (isDetailVisible) 1f else 0f
         if (slideProgress.value != target) {
             slideProgress.animateTo(
                 targetValue = target,
-                animationSpec = tween(SUBTASK_SLIDE_DURATION_MS, easing = FastOutSlowInEasing),
+                animationSpec = tween(EDITOR_SLIDE_DURATION_MS, easing = FastOutSlowInEasing),
             )
         }
     }
 
     if (predictiveBackEnabled) {
-        SubtaskSlidePredictiveBackHandler(
+        EditorSlidePredictiveBackHandler(
             slideProgress = slideProgress,
             onReturnToParent = currentOnReturnToParent,
         )
     }
 
     val p = slideProgress.value
-    val showParent = !isSubtaskVisible || p < 1f
-    val showSubtask = isSubtaskVisible || p > 0f
+    val showParent = !isDetailVisible || p < 1f
+    val showDetail = isDetailVisible || p > 0f
     val paneModifier =
         Modifier
             .fillMaxWidth()
@@ -105,8 +108,8 @@ internal fun SubtaskSlideContainer(
             if (showParent) {
                 Column(modifier = paneModifier, content = parentContent)
             }
-            if (showSubtask) {
-                Column(modifier = paneModifier, content = subtaskContent)
+            if (showDetail) {
+                Column(modifier = paneModifier, content = detailContent)
             }
         },
     ) { measurables, constraints ->
@@ -117,7 +120,7 @@ internal fun SubtaskSlideContainer(
 
 @OptIn(ExperimentalActivityApi::class)
 @Composable
-private fun SubtaskSlidePredictiveBackHandler(
+private fun EditorSlidePredictiveBackHandler(
     slideProgress: Animatable<Float, *>,
     onReturnToParent: () -> Unit,
 ) {
@@ -132,7 +135,7 @@ private fun SubtaskSlidePredictiveBackHandler(
             scope.launch {
                 slideProgress.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(SUBTASK_SLIDE_DURATION_MS, easing = FastOutSlowInEasing),
+                    animationSpec = tween(EDITOR_SLIDE_DURATION_MS, easing = FastOutSlowInEasing),
                 )
             }
             throw cancellation
@@ -140,11 +143,11 @@ private fun SubtaskSlidePredictiveBackHandler(
     }
 }
 
-private fun androidx.compose.ui.layout.MeasureScope.layoutSlidePanes(
-    placeables: List<androidx.compose.ui.layout.Placeable>,
-    constraints: androidx.compose.ui.unit.Constraints,
+private fun MeasureScope.layoutSlidePanes(
+    placeables: List<Placeable>,
+    constraints: Constraints,
     progress: Float,
-): androidx.compose.ui.layout.MeasureResult {
+): MeasureResult {
     if (placeables.size == 1) {
         val single = placeables[0]
         return layout(single.width, single.height) {
@@ -152,39 +155,39 @@ private fun androidx.compose.ui.layout.MeasureScope.layoutSlidePanes(
         }
     }
     val parentPlaceable = placeables[0]
-    val subtaskPlaceable = placeables[1]
+    val detailPlaceable = placeables[1]
     val width =
         if (constraints.hasBoundedWidth) {
             constraints.maxWidth
         } else {
-            maxOf(parentPlaceable.width, subtaskPlaceable.width)
+            maxOf(parentPlaceable.width, detailPlaceable.width)
         }
     val height =
-        lerp(parentPlaceable.height.toFloat(), subtaskPlaceable.height.toFloat(), progress)
+        lerp(parentPlaceable.height.toFloat(), detailPlaceable.height.toFloat(), progress)
             .roundToInt()
             .coerceIn(constraints.minHeight, constraints.maxHeight)
     return layout(width, height) {
         val parentX = (-progress * width).roundToInt()
-        val subtaskX = ((1f - progress) * width).roundToInt()
+        val detailX = ((1f - progress) * width).roundToInt()
         parentPlaceable.placeRelative(parentX, 0)
-        subtaskPlaceable.placeRelative(subtaskX, 0)
+        detailPlaceable.placeRelative(detailX, 0)
     }
 }
 
 /**
- * Option B subtask header: circular shape-reactive back button aligned with the 48dp property
+ * Option B nested editor header: circular shape-reactive back button aligned with the 48dp property
  * icon rail below, plus a shape-reactive parent context block with eyebrow label and no divider.
  */
 @Composable
-internal fun SubtaskBreadcrumbHeader(
+fun EditorSlideBackHeader(
     parentTitle: String,
     statusLabel: String,
+    backContentDescription: String,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    backButtonTestTag: String? = null,
 ) {
     val haptic = LocalHapticFeedback.current
-    val label = parentTitle.ifBlank { stringResource(R.string.subtasks_section_title) }
-    val backContentDescription = stringResource(R.string.back_to_parent_task, label)
     val triggerBack: () -> Unit = {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         onBackClick()
@@ -194,13 +197,14 @@ internal fun SubtaskBreadcrumbHeader(
         modifier = modifier.fillMaxWidth().padding(bottom = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SubtaskHeaderBackButton(
+        EditorHeaderBackButton(
             contentDescription = backContentDescription,
             onClick = triggerBack,
+            testTag = backButtonTestTag,
         )
-        SubtaskHeaderTitleBlock(
+        EditorHeaderTitleBlock(
             statusLabel = statusLabel,
-            parentTitle = label,
+            parentTitle = parentTitle,
             onClick = triggerBack,
             modifier = Modifier.weight(1f),
         )
@@ -208,15 +212,20 @@ internal fun SubtaskBreadcrumbHeader(
 }
 
 @Composable
-private fun SubtaskHeaderBackButton(
+private fun EditorHeaderBackButton(
     contentDescription: String,
     onClick: () -> Unit,
+    testTag: String?,
 ) {
     val (backInteraction, backRadius) =
         rememberPressableIconButtonAnimation(
             baseRadius = BackButtonBaseRadius,
             pressedRadius = BackButtonPressedRadius,
         )
+    val buttonModifier =
+        Modifier
+            .size(BackButtonSize)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
     Box(
         modifier = Modifier.width(BackColumnWidth),
         contentAlignment = Alignment.CenterStart,
@@ -227,10 +236,7 @@ private fun SubtaskHeaderBackButton(
             color = MaterialTheme.colorScheme.secondaryContainer,
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
             interactionSource = backInteraction,
-            modifier =
-                Modifier
-                    .size(BackButtonSize)
-                    .testTag(TASK_SHEET_PARENT_PILL_TEST_TAG),
+            modifier = buttonModifier,
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -244,7 +250,7 @@ private fun SubtaskHeaderBackButton(
 }
 
 @Composable
-private fun SubtaskHeaderTitleBlock(
+private fun EditorHeaderTitleBlock(
     statusLabel: String,
     parentTitle: String,
     onClick: () -> Unit,
