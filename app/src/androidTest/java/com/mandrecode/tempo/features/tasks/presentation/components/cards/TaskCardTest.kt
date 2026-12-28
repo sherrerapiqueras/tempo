@@ -222,7 +222,7 @@ class TaskCardTest {
     }
 
     @Test
-    fun showsAddSubtaskButton_whenNoSubtasks() {
+    fun doesNotShowAddSubtaskButton_whenNoSubtasks() {
         val task = Task(id = 1, title = "Simple Task", description = "")
 
         composeTestRule.setContent {
@@ -237,11 +237,11 @@ class TaskCardTest {
 
         composeTestRule
             .onNodeWithContentDescription(addSubtaskLabel, substring = true)
-            .assertIsDisplayed()
+            .assertDoesNotExist()
     }
 
     @Test
-    fun showsExpandAndAddSubtaskButtons_whenSubtasksExist() {
+    fun showsOnlyExpandButton_whenSubtasksExist() {
         val task = Task(id = 1, title = "Parent", description = "")
         val subtasks =
             listOf(
@@ -265,7 +265,7 @@ class TaskCardTest {
             .assertIsDisplayed()
         composeTestRule
             .onNodeWithContentDescription(addSubtaskLabel, substring = true)
-            .assertIsDisplayed()
+            .assertDoesNotExist()
     }
 
     @Test

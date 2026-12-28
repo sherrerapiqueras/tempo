@@ -188,20 +188,6 @@ class FocusViewModelTest : FocusViewModelHarness() {
         }
 
     @Test
-    fun `adding a subtask opens the editor on the parent rather than on a task`() =
-        runTest {
-            stubDay()
-            val viewModel = createViewModel()
-            advanceUntilIdle()
-
-            viewModel.onEvent(FocusContract.UiEvent.AddSubtask(7))
-            advanceUntilIdle()
-
-            assertThat(viewModel.uiState.value.taskEditor)
-                .isEqualTo(FocusContract.TaskEditorTarget.NewSubtask(7))
-        }
-
-    @Test
     fun `the undated footer opens the plan sheet without leaving Focus`() =
         runTest {
             stubDay()

@@ -45,6 +45,8 @@ fun TaskBottomSheet(
     sectionsByCategory: Map<Long, List<TaskSection>> = emptyMap(),
     onSelectSection: (Long?) -> Unit = {},
     onSetPeriodicityEndDate: (LocalDate?) -> Unit = {},
+    subtasks: List<Task> = emptyList(),
+    subtaskHostActions: TaskSheetSubtaskHostActions? = null,
 ) {
     TaskBottomSheetContent(
         categories = categories,
@@ -74,5 +76,7 @@ fun TaskBottomSheet(
         sectionsByCategory = sectionsByCategory,
         onSelectSection = onSelectSection,
         onSetPeriodicityEndDate = onSetPeriodicityEndDate,
+        subtasks = subtasks,
+        subtaskHostActions = subtaskHostActions,
     )
 }

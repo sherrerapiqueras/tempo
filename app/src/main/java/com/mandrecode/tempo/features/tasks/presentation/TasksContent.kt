@@ -477,12 +477,6 @@ internal fun TaskListItem(
         remember(task.id) {
             { _: Boolean -> onEvent(TasksContract.UiEvent.ToggleTaskExpanded(task.id)) }
         }
-    val onAddSubtask =
-        remember {
-            { parentId: Long ->
-                onEvent(TasksContract.UiEvent.ShowTaskDialog(parentTaskId = parentId))
-            }
-        }
 
     TaskItem(
         task = task,
@@ -490,7 +484,6 @@ internal fun TaskListItem(
         onToggleCompletion = { onEvent(TasksContract.UiEvent.ToggleTaskCompletion(it)) },
         onToggleSubtasksExpansion = onToggleSubtasksExpansion,
         onEdit = { onEvent(TasksContract.UiEvent.ShowTaskDialog(task = it)) },
-        onAddSubtask = onAddSubtask,
         onReorderSubtasks = { from, to, subs ->
             onEvent(TasksContract.UiEvent.ReorderSubtasks(from, to, subs))
         },

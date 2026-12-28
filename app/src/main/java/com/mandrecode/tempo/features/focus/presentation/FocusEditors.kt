@@ -69,10 +69,6 @@ internal fun FocusTaskEditor(
                 is FocusContract.TaskEditorTarget.Existing -> {
                     TasksContract.UiEvent.ShowTaskDialog(task = target.task)
                 }
-
-                is FocusContract.TaskEditorTarget.NewSubtask -> {
-                    TasksContract.UiEvent.ShowTaskDialog(parentTaskId = target.parentTaskId)
-                }
             },
         )
     }
@@ -113,7 +109,6 @@ internal fun FocusTaskEditor(
 private fun FocusContract.TaskEditorTarget.editorKey(): String =
     when (this) {
         is FocusContract.TaskEditorTarget.Existing -> "task:${task.id}"
-        is FocusContract.TaskEditorTarget.NewSubtask -> "subtask:$parentTaskId"
     }
 
 /** Reports [onClose] the first time [isOpen] goes true and back to false, never before. */

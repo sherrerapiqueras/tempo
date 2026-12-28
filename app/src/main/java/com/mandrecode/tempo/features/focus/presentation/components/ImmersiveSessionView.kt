@@ -33,6 +33,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.R
+import com.mandrecode.tempo.core.ui.components.CardGroupPosition
+import com.mandrecode.tempo.core.ui.components.ConnectedCardGap
 import com.mandrecode.tempo.core.ui.util.color
 import com.mandrecode.tempo.core.ui.util.titleResId
 import com.mandrecode.tempo.features.focus.domain.model.FocusSession
@@ -197,14 +199,16 @@ private fun SessionSubtasks(
                 .widthIn(max = SubtaskColumnMaxWidth)
                 .fillMaxWidth()
                 .padding(top = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(ConnectedCardGap),
     ) {
-        subtasks.forEach { subtask ->
+        subtasks.forEachIndexed { index, subtask ->
             SubtaskItem(
                 subtask = subtask,
                 onToggleCompletion = actions.onToggleSubtask,
                 onEdit = actions.onEditSubtask,
                 haptic = haptic,
+                groupPosition = CardGroupPosition.of(index, subtasks.size),
+                reorderable = false,
             )
         }
     }

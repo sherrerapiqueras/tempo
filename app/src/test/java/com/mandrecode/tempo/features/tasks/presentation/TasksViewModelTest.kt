@@ -23,6 +23,7 @@ import com.mandrecode.tempo.features.tasks.domain.repository.TaskRepository
 import com.mandrecode.tempo.features.tasks.domain.usecase.ClearAllTaskRemindersUseCase
 import com.mandrecode.tempo.features.tasks.domain.usecase.CreateCategoryUseCase
 import com.mandrecode.tempo.features.tasks.domain.usecase.CreateTaskUseCase
+import com.mandrecode.tempo.features.tasks.domain.usecase.CreateTaskWithSubtasksUseCase
 import com.mandrecode.tempo.features.tasks.domain.usecase.DeleteCategoryUseCase
 import com.mandrecode.tempo.features.tasks.domain.usecase.DeleteCompletedTasksUseCase
 import com.mandrecode.tempo.features.tasks.domain.usecase.DeleteTaskUseCase
@@ -75,6 +76,7 @@ class TasksViewModelTest {
     private lateinit var taskRepository: TaskRepository
     private lateinit var categoryRepository: CategoryRepository
     private lateinit var createTaskUseCase: CreateTaskUseCase
+    private lateinit var createTaskWithSubtasksUseCase: CreateTaskWithSubtasksUseCase
     private lateinit var updateTaskUseCase: UpdateTaskUseCase
     private lateinit var deleteTaskUseCase: DeleteTaskUseCase
     private lateinit var toggleTaskCompletionUseCase: ToggleTaskCompletionUseCase
@@ -103,6 +105,7 @@ class TasksViewModelTest {
         taskRepository = mockk(relaxed = true)
         categoryRepository = mockk(relaxed = true)
         createTaskUseCase = mockk(relaxed = true)
+        createTaskWithSubtasksUseCase = mockk(relaxed = true)
         updateTaskUseCase = mockk(relaxed = true)
         deleteTaskUseCase = mockk(relaxed = true)
         toggleTaskCompletionUseCase = mockk(relaxed = true)
@@ -154,6 +157,7 @@ class TasksViewModelTest {
             taskAttachmentRepository,
             sectionUseCases,
             clock,
+            createTaskWithSubtasksUseCase,
         )
 
     /** Moved by the tests that cross midnight; the real time otherwise. */

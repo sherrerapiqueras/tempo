@@ -13,10 +13,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -43,6 +43,7 @@ import com.mandrecode.tempo.features.tasks.domain.usecase.ToggleTaskCompletionUs
 import com.mandrecode.tempo.features.tasks.domain.usecase.UpdateCategoryUseCase
 import com.mandrecode.tempo.features.tasks.domain.usecase.UpdateTaskUseCase
 import com.mandrecode.tempo.features.tasks.presentation.components.TASK_BOTTOM_SHEET_DESCRIPTION_FIELD_TEST_TAG
+import com.mandrecode.tempo.features.tasks.presentation.components.TASK_SHEET_ADD_SUBTASK_BUTTON_TEST_TAG
 import com.mandrecode.tempo.infrastructure.permissions.PermissionChecker
 import io.mockk.coEvery
 import io.mockk.every
@@ -140,6 +141,7 @@ class TasksScreenTest {
                     every { repository.getAllSections() } returns flowOf(emptyList())
                 },
                 kotlin.time.Clock.System,
+                mockk(relaxed = true),
             )
     }
 
@@ -205,6 +207,7 @@ class TasksScreenTest {
                     every { repository.getAllSections() } returns flowOf(emptyList())
                 },
                 kotlin.time.Clock.System,
+                mockk(relaxed = true),
             )
 
         composeTestRule.setContent {
@@ -229,8 +232,15 @@ class TasksScreenTest {
 
         composeTestRule.waitForIdle()
 
-        // Click the add subtask button on the existing task
-        composeTestRule.onNodeWithContentDescription("Add Subtask").performClick()
+        // Open the existing task editor, then tap its in-sheet add-subtask button (#633).
+        composeTestRule.onNodeWithText("Test Task").performClick()
+
+        composeTestRule.waitForIdle()
+
+        composeTestRule
+            .onNodeWithTag(TASK_SHEET_ADD_SUBTASK_BUTTON_TEST_TAG)
+            .performScrollTo()
+            .performClick()
 
         composeTestRule.waitForIdle()
 

@@ -28,8 +28,15 @@ internal fun TasksViewModel.observeEditedTaskAttachments() {
         // notification, say) replaces the form with an empty list, and only a fresh subscription
         // fills it again — the rows themselves have not changed, so Room has nothing new to emit.
         uiState
-            .map { it.taskForm.editorSessionId to it.taskForm.editingTask?.id }
-            .distinctUntilChanged()
+            .map { state ->
+                val form = state.taskForm
+                val sub = form.subtaskEditor
+                if (sub != null) {
+                    sub.editorSessionId to sub.editingSubtask?.id
+                } else {
+                    form.editorSessionId to form.editingTask?.id
+                }
+            }.distinctUntilChanged()
             .flatMapLatest { (sessionId, taskId) ->
                 if (taskId == null) {
                     emptyFlow()
@@ -38,10 +45,25 @@ internal fun TasksViewModel.observeEditedTaskAttachments() {
                 }
             }.collect { (sessionId, taskId, attachments) ->
                 mutableUiState.update { state ->
-                    if (state.taskForm.editorSessionId != sessionId || state.taskForm.editingTask?.id != taskId) {
-                        state
-                    } else {
-                        state.copy(taskForm = state.taskForm.copy(attachments = attachments.toPersistentList()))
+                    val form = state.taskForm
+                    val sub = form.subtaskEditor
+                    when {
+                        sub != null && sub.editorSessionId == sessionId && sub.editingSubtask?.id == taskId -> {
+                            state.copy(
+                                taskForm =
+                                    form.copy(
+                                        subtaskEditor = sub.copy(attachments = attachments.toPersistentList()),
+                                    ),
+                            )
+                        }
+
+                        sub == null && form.editorSessionId == sessionId && form.editingTask?.id == taskId -> {
+                            state.copy(taskForm = form.copy(attachments = attachments.toPersistentList()))
+                        }
+
+                        else -> {
+                            state
+                        }
                     }
                 }
             }
@@ -54,7 +76,9 @@ internal fun TasksViewModel.observeEditedTaskAttachments() {
  */
 internal fun TasksViewModel.addAttachments(uris: List<String>) {
     if (uris.isEmpty()) return
-    val editorSessionId = uiState.value.taskForm.editorSessionId
+    val initialForm = uiState.value.taskForm
+    val targetSubtaskSessionId = initialForm.subtaskEditor?.editorSessionId
+    val activeSessionId = targetSubtaskSessionId ?: initialForm.editorSessionId
     clearAttachmentErrors()
     viewModelScope.launch {
         val imported = mutableListOf<TaskAttachment>()
@@ -69,25 +93,13 @@ internal fun TasksViewModel.addAttachments(uris: List<String>) {
         }
 
         val form = uiState.value.taskForm
-        val editingTask = form.editingTask
-        var attachFailed = false
-        when {
-            // The editor closed, or another one opened, while the files were copying.
-            !form.isVisible || form.editorSessionId != editorSessionId -> {
-                imported.forEach { discardQuietly(it) }
-            }
-
-            editingTask != null -> {
-                attachFailed = !attachPendingAttachments(imported, editingTask.id)
-            }
-
-            else -> {
-                mutableUiState.update {
-                    val attachments = (it.taskForm.attachments + imported).toPersistentList()
-                    it.copy(taskForm = it.taskForm.copy(attachments = attachments))
-                }
-            }
-        }
+        val attachFailed =
+            applyImportedAttachments(
+                form = form,
+                imported = imported,
+                targetSubtaskSessionId = targetSubtaskSessionId,
+                activeSessionId = activeSessionId,
+            )
 
         // Every kind of rejection is reported: a pick with an oversized file and an unreadable
         // one names both, rather than the second going unmentioned.
@@ -96,7 +108,67 @@ internal fun TasksViewModel.addAttachments(uris: List<String>) {
                 if (tooLarge > 0) add(R.string.msg_attachment_too_large)
                 if (unreadable > 0 || attachFailed) add(R.string.msg_attachment_failed)
             }
-        reportAttachmentProblems(editorSessionId, problems)
+        reportAttachmentProblems(activeSessionId, problems)
+    }
+}
+
+private suspend fun TasksViewModel.applyImportedAttachments(
+    form: TasksContract.TaskFormState,
+    imported: List<TaskAttachment>,
+    targetSubtaskSessionId: Long?,
+    activeSessionId: Long,
+): Boolean {
+    val sub = form.subtaskEditor
+    val currentActiveSessionId = sub?.editorSessionId ?: form.editorSessionId
+    val editingTaskId = if (targetSubtaskSessionId != null) sub?.editingSubtask?.id else form.editingTask?.id
+    return when {
+        // The editor (or subtask pane) closed, or another one opened, while the files were copying.
+        !form.isVisible || currentActiveSessionId != activeSessionId -> {
+            imported.forEach { discardQuietly(it) }
+            false
+        }
+
+        editingTaskId != null -> {
+            !attachPendingAttachments(imported, editingTaskId)
+        }
+
+        targetSubtaskSessionId != null && sub != null -> {
+            appendDraftSubtaskAttachments(targetSubtaskSessionId, imported)
+            false
+        }
+
+        else -> {
+            mutableUiState.update {
+                val attachments = (it.taskForm.attachments + imported).toPersistentList()
+                it.copy(taskForm = it.taskForm.copy(attachments = attachments))
+            }
+            false
+        }
+    }
+}
+
+private fun TasksViewModel.appendDraftSubtaskAttachments(
+    targetSubtaskSessionId: Long,
+    imported: List<TaskAttachment>,
+) {
+    mutableUiState.update { state ->
+        val currentForm = state.taskForm
+        val currentSub = currentForm.subtaskEditor ?: return@update state
+        if (currentSub.editorSessionId != targetSubtaskSessionId) return@update state
+        val attachments = (currentSub.attachments + imported).toPersistentList()
+        val updatedDrafts =
+            currentSub.editingDraftTempId?.let { tempId ->
+                currentForm.draftSubtasks
+                    .map { draft -> if (draft.tempId == tempId) draft.copy(attachments = attachments) else draft }
+                    .toPersistentList()
+            } ?: currentForm.draftSubtasks
+        state.copy(
+            taskForm =
+                currentForm.copy(
+                    draftSubtasks = updatedDrafts,
+                    subtaskEditor = currentSub.copy(attachments = attachments),
+                ),
+        )
     }
 }
 
@@ -105,26 +177,52 @@ internal fun TasksViewModel.addAttachments(uris: List<String>) {
  * files were copying — as snackbars, which by then are visible.
  */
 private suspend fun TasksViewModel.reportAttachmentProblems(
-    editorSessionId: Long,
+    activeSessionId: Long,
     @StringRes problems: List<Int>,
 ) {
     if (problems.isEmpty()) return
     val form = uiState.value.taskForm
-    if (form.isVisible && form.editorSessionId == editorSessionId) {
-        mutableUiState.update {
-            it.copy(taskForm = it.taskForm.copy(attachmentErrors = problems.toPersistentList()))
+    val sub = form.subtaskEditor
+    when {
+        form.isVisible && sub != null && sub.editorSessionId == activeSessionId -> {
+            mutableUiState.update {
+                it.copy(
+                    taskForm =
+                        it.taskForm.copy(
+                            subtaskEditor = sub.copy(attachmentErrors = problems.toPersistentList()),
+                        ),
+                )
+            }
         }
-    } else {
-        problems.forEach { showSnackbar(it) }
+
+        form.isVisible && sub == null && form.editorSessionId == activeSessionId -> {
+            mutableUiState.update {
+                it.copy(taskForm = it.taskForm.copy(attachmentErrors = problems.toPersistentList()))
+            }
+        }
+
+        else -> {
+            problems.forEach { showSnackbar(it) }
+        }
     }
 }
 
 private fun TasksViewModel.clearAttachmentErrors() {
-    mutableUiState.update {
-        if (it.taskForm.attachmentErrors.isEmpty()) {
-            it
-        } else {
-            it.copy(taskForm = it.taskForm.copy(attachmentErrors = persistentListOf()))
+    mutableUiState.update { state ->
+        val form = state.taskForm
+        val sub = form.subtaskEditor
+        when {
+            sub != null && sub.attachmentErrors.isNotEmpty() -> {
+                state.copy(taskForm = form.copy(subtaskEditor = sub.copy(attachmentErrors = persistentListOf())))
+            }
+
+            sub == null && form.attachmentErrors.isNotEmpty() -> {
+                state.copy(taskForm = form.copy(attachmentErrors = persistentListOf()))
+            }
+
+            else -> {
+                state
+            }
         }
     }
 }
@@ -139,7 +237,8 @@ private suspend fun TasksViewModel.importAttachment(uri: String): AttachmentImpo
     }
 
 internal fun TasksViewModel.removeAttachment(attachment: TaskAttachment) {
-    val editorSessionId = uiState.value.taskForm.editorSessionId
+    val form = uiState.value.taskForm
+    val activeSessionId = form.subtaskEditor?.editorSessionId ?: form.editorSessionId
     clearAttachmentErrors()
     viewModelScope.launch {
         if (attachment.isSaved) {
@@ -148,19 +247,39 @@ internal fun TasksViewModel.removeAttachment(attachment: TaskAttachment) {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                reportAttachmentProblems(editorSessionId, listOf(R.string.msg_attachment_remove_failed))
+                reportAttachmentProblems(activeSessionId, listOf(R.string.msg_attachment_remove_failed))
             }
         } else {
-            mutableUiState.update {
-                it.copy(
-                    taskForm =
-                        it.taskForm.copy(
-                            attachments =
-                                it.taskForm.attachments
-                                    .filterNot { a -> a == attachment }
-                                    .toPersistentList(),
-                        ),
-                )
+            mutableUiState.update { state ->
+                val currentForm = state.taskForm
+                val sub = currentForm.subtaskEditor
+                if (sub != null) {
+                    val remaining = sub.attachments.filterNot { a -> a == attachment }.toPersistentList()
+                    val updatedDrafts =
+                        sub.editingDraftTempId?.let { tempId ->
+                            currentForm.draftSubtasks
+                                .map { draft ->
+                                    if (draft.tempId == tempId) draft.copy(attachments = remaining) else draft
+                                }.toPersistentList()
+                        } ?: currentForm.draftSubtasks
+                    state.copy(
+                        taskForm =
+                            currentForm.copy(
+                                draftSubtasks = updatedDrafts,
+                                subtaskEditor = sub.copy(attachments = remaining),
+                            ),
+                    )
+                } else {
+                    state.copy(
+                        taskForm =
+                            currentForm.copy(
+                                attachments =
+                                    currentForm.attachments
+                                        .filterNot { a -> a == attachment }
+                                        .toPersistentList(),
+                            ),
+                    )
+                }
             }
             discardQuietly(attachment)
         }
@@ -168,7 +287,7 @@ internal fun TasksViewModel.removeAttachment(attachment: TaskAttachment) {
 }
 
 /** An unsaved copy that cannot be deleted now is an orphan, and the next start prunes it. */
-private suspend fun TasksViewModel.discardQuietly(attachment: TaskAttachment) {
+internal suspend fun TasksViewModel.discardQuietly(attachment: TaskAttachment) {
     try {
         taskAttachmentRepository.discard(attachment)
     } catch (e: CancellationException) {
@@ -199,7 +318,8 @@ internal suspend fun TasksViewModel.attachPendingAttachments(
 }
 
 internal fun TasksViewModel.onAttachmentOpenFailed() {
-    val editorSessionId = uiState.value.taskForm.editorSessionId
+    val form = uiState.value.taskForm
+    val activeSessionId = form.subtaskEditor?.editorSessionId ?: form.editorSessionId
     clearAttachmentErrors()
-    viewModelScope.launch { reportAttachmentProblems(editorSessionId, listOf(R.string.msg_attachment_no_app)) }
+    viewModelScope.launch { reportAttachmentProblems(activeSessionId, listOf(R.string.msg_attachment_no_app)) }
 }

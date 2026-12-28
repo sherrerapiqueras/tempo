@@ -70,10 +70,7 @@ class FocusPaneHostTest {
     }
 
     @Test
-    fun givenANewSubtaskOpen_whenAskingWhichTask_thenThereIsNone() {
-        val adding = FocusContract.UiState(taskEditor = FocusContract.TaskEditorTarget.NewSubtask(parentTaskId = 7))
-
-        assertThat(adding.editingTaskId()).isNull()
+    fun givenNoTaskOpen_whenAskingWhichTask_thenThereIsNone() {
         assertThat(FocusContract.UiState().editingTaskId()).isNull()
     }
 

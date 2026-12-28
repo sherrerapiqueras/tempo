@@ -99,6 +99,7 @@ class TasksViewModelSectionTest {
             attachments,
             sectionUseCases,
             kotlin.time.Clock.System,
+            mockk(relaxed = true),
         )
 
     private fun task(

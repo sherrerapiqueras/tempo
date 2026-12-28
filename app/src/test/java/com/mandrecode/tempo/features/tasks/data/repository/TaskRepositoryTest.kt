@@ -255,4 +255,37 @@ class TaskRepositoryTest {
 
             coVerify { taskDao.updateTask(match { it.sectionId == null }) }
         }
+
+    @Test
+    fun `updateTask cascades category change to direct subtasks inside a transaction`() =
+        runTest {
+            coEvery { taskDao.getTaskById(5L) } returns
+                TaskEntity(id = 5L, title = "Parent", description = "", categoryId = 1L)
+
+            repository.updateTask(
+                Task(id = 5L, title = "Parent", description = "", categoryId = 2L),
+            )
+
+            coVerifyOrder {
+                database.withTransaction(any<suspend () -> Any?>())
+                taskDao.getTaskById(5L)
+                taskDao.updateSubtasksCategory(5L, 2L)
+                taskDao.updateTask(match { it.id == 5L && it.categoryId == 2L })
+            }
+            coVerify(exactly = 0) { taskDao.updateTaskReminderDate(any(), any()) }
+        }
+
+    @Test
+    fun `updateTask does not cascade category when unchanged`() =
+        runTest {
+            coEvery { taskDao.getTaskById(5L) } returns
+                TaskEntity(id = 5L, title = "Parent", description = "", categoryId = 1L)
+
+            repository.updateTask(
+                Task(id = 5L, title = "Parent updated", description = "", categoryId = 1L),
+            )
+
+            coVerify(exactly = 0) { taskDao.updateSubtasksCategory(any(), any()) }
+            coVerify { taskDao.updateTask(match { it.id == 5L && it.title == "Parent updated" }) }
+        }
 }

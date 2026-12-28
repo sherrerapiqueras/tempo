@@ -327,16 +327,13 @@ object FocusContract {
     )
 
     /**
-     * Why the task editor is open: to change a task, or add a subtask beneath one. New top-level
-     * tasks are made in Tasks; what Focus's add button makes is a session (#517).
+     * Why the task editor is open: to change a task (including navigating between a parent task and
+     * its subtasks inside the same sheet, #633). New top-level tasks are made in Tasks; what
+     * Focus's add button makes is a session (#517).
      */
     sealed interface TaskEditorTarget {
         data class Existing(
             val task: Task,
-        ) : TaskEditorTarget
-
-        data class NewSubtask(
-            val parentTaskId: Long,
         ) : TaskEditorTarget
     }
 
@@ -374,10 +371,6 @@ object FocusContract {
          */
         data class StartNewSession(
             val session: SavedSession,
-        ) : UiEvent
-
-        data class AddSubtask(
-            val parentTaskId: Long,
         ) : UiEvent
 
         data object ConfirmPendingStart : UiEvent

@@ -12,6 +12,7 @@ import com.mandrecode.tempo.features.tasks.domain.repository.TaskRepository
 import com.mandrecode.tempo.features.tasks.domain.usecase.ClearAllTaskRemindersUseCase
 import com.mandrecode.tempo.features.tasks.domain.usecase.CreateCategoryUseCase
 import com.mandrecode.tempo.features.tasks.domain.usecase.CreateTaskUseCase
+import com.mandrecode.tempo.features.tasks.domain.usecase.CreateTaskWithSubtasksUseCase
 import com.mandrecode.tempo.features.tasks.domain.usecase.DeleteCategoryUseCase
 import com.mandrecode.tempo.features.tasks.domain.usecase.DeleteCompletedTasksUseCase
 import com.mandrecode.tempo.features.tasks.domain.usecase.DeleteTaskUseCase
@@ -68,6 +69,7 @@ class TasksViewModel
         internal val taskAttachmentRepository: TaskAttachmentRepository,
         internal val sectionUseCases: TaskSectionUseCases,
         private val clock: Clock,
+        internal val createTaskWithSubtasksUseCase: CreateTaskWithSubtasksUseCase,
     ) : ViewModel() {
         private val initialSelectedCategoryId = tasksScreenPreferencesRepository.getSelectedCategoryId()
 
@@ -98,6 +100,7 @@ class TasksViewModel
         internal val pendingDeletionSnapshots = mutableMapOf<Long, PendingTaskDeletion>()
         internal var nextDeletionToken = 0L
         internal var nextEditorSessionId = 0L
+        internal var nextDraftSubtaskTempId = 1L
 
         /** The day the tab was last shown on; a new one regroups the list (see [onTabShown]). */
         internal val currentDay = MutableStateFlow(systemToday())
@@ -413,6 +416,52 @@ class TasksViewModel
 
                 is TasksContract.UiEvent.DismissDeletionUndo -> {
                     dismissDeletionUndo(event.token)
+                }
+
+                is TasksContract.UiEvent.OpenSubtaskEditor -> {
+                    openSubtaskEditor(
+                        subtask = event.subtask,
+                        parentTitle = event.parentTitle,
+                        parentDescription = event.parentDescription,
+                        parentCategoryId = event.parentCategoryId,
+                    )
+                }
+
+                is TasksContract.UiEvent.OpenDraftSubtaskEditor -> {
+                    openDraftSubtaskEditor(
+                        draftTempId = event.draftTempId,
+                        parentTitle = event.parentTitle,
+                        parentDescription = event.parentDescription,
+                        parentCategoryId = event.parentCategoryId,
+                    )
+                }
+
+                is TasksContract.UiEvent.OpenNewSubtaskEditor -> {
+                    openNewSubtaskEditor(
+                        parentTitle = event.parentTitle,
+                        parentDescription = event.parentDescription,
+                        parentCategoryId = event.parentCategoryId,
+                    )
+                }
+
+                is TasksContract.UiEvent.ReturnToParentTask -> {
+                    returnToParentTask()
+                }
+
+                is TasksContract.UiEvent.SaveSubtask -> {
+                    saveSubtask(event.title, event.description, event.autoSave)
+                }
+
+                is TasksContract.UiEvent.ToggleDraftSubtaskCompletion -> {
+                    toggleDraftSubtaskCompletion(event.tempId)
+                }
+
+                is TasksContract.UiEvent.ReorderDraftSubtasks -> {
+                    reorderDraftSubtasks(event.fromIndex, event.toIndex)
+                }
+
+                is TasksContract.UiEvent.DeleteDraftSubtask -> {
+                    deleteDraftSubtask(event.tempId)
                 }
             }
         }

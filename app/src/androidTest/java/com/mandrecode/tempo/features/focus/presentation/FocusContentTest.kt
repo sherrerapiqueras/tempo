@@ -167,10 +167,11 @@ class FocusContentTest {
     }
 
     @Test
-    fun topLevelRow_stillOffersToAddASubtask() {
+    fun topLevelRow_doesNotOfferAddSubtaskOnCard() {
         setContent(stateWith(items = listOf(taskEntry(1, "Write the report")))) { }
 
-        composeTestRule.onNodeWithContentDescription("Add Subtask").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Write the report").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Add Subtask").assertDoesNotExist()
     }
 
     @Test

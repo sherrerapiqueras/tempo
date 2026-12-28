@@ -142,14 +142,6 @@ class FocusViewModel
                     }
                 }
 
-                is FocusContract.UiEvent.AddSubtask -> {
-                    mutableUiState.update {
-                        it.copy(
-                            taskEditor = FocusContract.TaskEditorTarget.NewSubtask(event.parentTaskId),
-                        )
-                    }
-                }
-
                 FocusContract.UiEvent.DismissEditor -> {
                     mutableUiState.update { it.copy(taskEditor = null) }
                 }

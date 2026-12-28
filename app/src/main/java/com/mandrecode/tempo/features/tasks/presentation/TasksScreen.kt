@@ -50,9 +50,11 @@ import com.mandrecode.tempo.core.ui.navigation.animatedRailClearance
 import com.mandrecode.tempo.core.ui.navigation.floatingNavigationSnackbarBottomPadding
 import com.mandrecode.tempo.core.ui.navigation.isFloatingNavigationRailLayout
 import com.mandrecode.tempo.core.ui.util.rememberFrozenWhileHidden
+import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.presentation.components.CategoryEditSheet
 import com.mandrecode.tempo.features.tasks.presentation.components.TaskAttachmentActions
 import com.mandrecode.tempo.features.tasks.presentation.components.TaskBottomSheet
+import com.mandrecode.tempo.features.tasks.presentation.components.TaskSheetSubtaskHostActions
 import com.mandrecode.tempo.features.tasks.presentation.components.dialogs.DeleteCategoryDialog
 import com.mandrecode.tempo.features.tasks.presentation.components.dialogs.DeleteCompletedConfirmationDialog
 import com.mandrecode.tempo.features.tasks.presentation.components.dialogs.DeleteTaskConfirmDialog
@@ -374,6 +376,8 @@ internal fun TaskEditor(
     placement: SheetPlacement,
     dismissRequestKey: Int,
 ) {
+    val parentSubtasks = rememberParentSubtasks(uiState.tasks, uiState.taskForm.editingTask?.id)
+    val subtaskHostActions = remember(onEvent) { taskSheetSubtaskHostActions(onEvent) }
     TaskBottomSheet(
         categories = uiState.categories,
         sectionsByCategory = uiState.enabledSectionsByCategory(),
@@ -401,7 +405,13 @@ internal fun TaskEditor(
             uiState.taskForm.editingTask?.let { editingTask ->
                 { onEvent(TasksContract.UiEvent.RequestDeleteTask(editingTask)) }
             },
-        onShare = taskEditorShareAction(uiState.taskForm.editingTask?.id, onEvent),
+        onShare =
+            taskEditorShareAction(
+                uiState.taskForm.subtaskEditor
+                    ?.editingSubtask
+                    ?.id ?: uiState.taskForm.editingTask?.id,
+                onEvent,
+            ),
         onToggleCompletion = { onEvent(TasksContract.UiEvent.ToggleTaskCompletion(it)) },
         placement = placement,
         dismissRequestKey = dismissRequestKey,
@@ -411,8 +421,52 @@ internal fun TaskEditor(
                 onRemoveAttachment = { onEvent(TasksContract.UiEvent.RemoveAttachment(it)) },
                 onAttachmentOpenFail = { onEvent(TasksContract.UiEvent.AttachmentOpenFailed) },
             ),
+        subtasks = parentSubtasks,
+        subtaskHostActions = subtaskHostActions,
     )
 }
+
+@Composable
+private fun rememberParentSubtasks(
+    tasks: List<Task>,
+    parentId: Long?,
+): List<Task> =
+    remember(tasks, parentId) {
+        if (parentId == null) {
+            emptyList()
+        } else {
+            tasks
+                .filter { it.parentTaskId == parentId }
+                .sortedWith(compareBy<Task> { it.sortOrder }.thenBy { it.id })
+        }
+    }
+
+private fun taskSheetSubtaskHostActions(onEvent: (TasksContract.UiEvent) -> Unit): TaskSheetSubtaskHostActions =
+    TaskSheetSubtaskHostActions(
+        onOpenSubtask = { subtask, pTitle, pDesc, pCatId ->
+            onEvent(TasksContract.UiEvent.OpenSubtaskEditor(subtask, pTitle, pDesc, pCatId))
+        },
+        onOpenDraftSubtask = { tempId, pTitle, pDesc, pCatId ->
+            onEvent(TasksContract.UiEvent.OpenDraftSubtaskEditor(tempId, pTitle, pDesc, pCatId))
+        },
+        onOpenNewSubtask = { pTitle, pDesc, pCatId ->
+            onEvent(TasksContract.UiEvent.OpenNewSubtaskEditor(pTitle, pDesc, pCatId))
+        },
+        onReturnToParent = { onEvent(TasksContract.UiEvent.ReturnToParentTask) },
+        onSaveSubtask = { title, description, autoSave ->
+            onEvent(TasksContract.UiEvent.SaveSubtask(title, description, autoSave))
+        },
+        onToggleSubtaskCompletion = { onEvent(TasksContract.UiEvent.ToggleTaskCompletion(it)) },
+        onReorderSubtasks = { from, to, subs ->
+            onEvent(TasksContract.UiEvent.ReorderSubtasks(from, to, subs))
+        },
+        onToggleDraftSubtaskCompletion = { onEvent(TasksContract.UiEvent.ToggleDraftSubtaskCompletion(it)) },
+        onReorderDraftSubtasks = { from, to ->
+            onEvent(TasksContract.UiEvent.ReorderDraftSubtasks(from, to))
+        },
+        onDeleteDraftSubtask = { onEvent(TasksContract.UiEvent.DeleteDraftSubtask(it)) },
+        onDeleteSubtask = { onEvent(TasksContract.UiEvent.RequestDeleteTask(it)) },
+    )
 
 private fun taskEditorSaveAction(
     parentTaskId: Long?,

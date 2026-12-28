@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.domain.model.Priority
+import com.mandrecode.tempo.core.ui.components.CardGroupPosition
 import com.mandrecode.tempo.core.ui.theme.LocalIsDarkTheme
 import com.mandrecode.tempo.core.ui.theme.TempoIcon
 import com.mandrecode.tempo.core.ui.theme.metadataLabel
@@ -73,12 +74,17 @@ internal fun SubtaskItem(
     onEdit: (Task) -> Unit,
     haptic: HapticFeedback,
     modifier: Modifier = Modifier,
+    groupPosition: CardGroupPosition = CardGroupPosition.SINGLE,
+    reorderable: Boolean = false,
+    extraBadgeLabel: String? = null,
 ) {
     val hasMetadata =
         subtask.priority != null ||
             subtask.reminderDate != null ||
             (subtask.isCompleted && subtask.completedAt != null) ||
-            subtask.description.isNotBlank()
+            subtask.description.isNotBlank() ||
+            subtask.hasAttachments ||
+            extraBadgeLabel != null
 
     val checkboxRadius by animateDpAsState(
         targetValue = if (subtask.isCompleted) 12.dp else 18.dp,
@@ -89,6 +95,8 @@ internal fun SubtaskItem(
             ),
         label = "subtask_checkbox_radius",
     )
+
+    val subtaskShape = groupPosition.animatedShape(20.dp)
 
     val subtaskColor by animateColorAsState(
         targetValue =
@@ -105,57 +113,31 @@ internal fun SubtaskItem(
         modifier =
             modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
+                .clip(subtaskShape)
                 .background(subtaskColor)
                 .clickable { onEdit(subtask) }
                 .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_drag_handle),
-            contentDescription = stringResource(R.string.reorder_subtask),
-            modifier = Modifier.size(20.dp),
-            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-        )
+        if (reorderable) {
+            Icon(
+                painter = painterResource(R.drawable.ic_drag_handle),
+                contentDescription = stringResource(R.string.reorder_subtask),
+                modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+            )
 
-        Spacer(modifier = Modifier.width(8.dp))
-
-        Box(
-            modifier =
-                Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(checkboxRadius))
-                    .clickable {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onToggleCompletion(subtask)
-                    }.background(
-                        if (subtask.isCompleted) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                        } else {
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
-                        },
-                    ).then(
-                        if (!subtask.isCompleted) {
-                            Modifier.border(
-                                width = 2.dp,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f),
-                                shape = RoundedCornerShape(checkboxRadius),
-                            )
-                        } else {
-                            Modifier
-                        },
-                    ),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (subtask.isCompleted) {
-                Icon(
-                    imageVector = Icons.Filled.Check,
-                    contentDescription = stringResource(R.string.completed),
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-            }
+            Spacer(modifier = Modifier.width(8.dp))
         }
+
+        SubtaskCheckbox(
+            isCompleted = subtask.isCompleted,
+            checkboxRadius = checkboxRadius,
+            onToggle = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onToggleCompletion(subtask)
+            },
+        )
 
         Spacer(modifier = Modifier.width(16.dp))
 
@@ -186,15 +168,15 @@ internal fun SubtaskItem(
                 enter = fadeIn(animationSpec = tween(METADATA_ROW_FADE_IN_MS)),
                 exit = fadeOut(animationSpec = tween(METADATA_ROW_FADE_OUT_MS)),
             ) {
-                SubtaskMetadataRow(subtask = subtask)
+                SubtaskMetadataRow(subtask = subtask, extraBadgeLabel = extraBadgeLabel)
             }
         }
 
         Spacer(modifier = Modifier.width(8.dp))
 
         Icon(
-            painter = painterResource(R.drawable.ic_edit),
-            contentDescription = stringResource(R.string.edit_subtask),
+            painter = painterResource(R.drawable.ic_chevron_right),
+            contentDescription = stringResource(R.string.open_subtask),
             modifier = Modifier.size(20.dp),
             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
         )
@@ -202,7 +184,54 @@ internal fun SubtaskItem(
 }
 
 @Composable
-private fun SubtaskMetadataRow(subtask: Task) {
+private fun SubtaskCheckbox(
+    isCompleted: Boolean,
+    checkboxRadius: Dp,
+    onToggle: () -> Unit,
+) {
+    val backgroundColor =
+        if (isCompleted) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+        } else {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
+        }
+    val borderModifier =
+        if (!isCompleted) {
+            Modifier.border(
+                width = 2.dp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f),
+                shape = RoundedCornerShape(checkboxRadius),
+            )
+        } else {
+            Modifier
+        }
+
+    Box(
+        modifier =
+            Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(checkboxRadius))
+                .clickable(onClick = onToggle)
+                .background(backgroundColor)
+                .then(borderModifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (isCompleted) {
+            Icon(
+                imageVector = Icons.Filled.Check,
+                contentDescription = stringResource(R.string.completed),
+                modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SubtaskMetadataRow(
+    subtask: Task,
+    extraBadgeLabel: String? = null,
+) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -219,6 +248,30 @@ private fun SubtaskMetadataRow(subtask: Task) {
 
         if (subtask.priority != null) {
             PriorityFlagIcon(priority = subtask.priority, badgeSize = 20.dp, iconSize = 12.dp)
+        }
+
+        if (subtask.hasAttachments) {
+            Icon(
+                painter = painterResource(R.drawable.ic_attach_file),
+                contentDescription = stringResource(R.string.attachments),
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(14.dp),
+            )
+        }
+
+        if (extraBadgeLabel != null) {
+            Badge(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            ) {
+                Text(
+                    text = extraBadgeLabel,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    style = MaterialTheme.typography.metadataLabel,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
         }
 
         Box(modifier = Modifier.heightIn(min = 20.dp), contentAlignment = Alignment.CenterStart) {
