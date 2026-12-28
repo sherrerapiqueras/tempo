@@ -81,6 +81,7 @@ class TasksViewModel
                         tasksScreenPreferencesRepository.getSortOption(initialSelectedCategoryId),
                     showCompletedTasks = tasksScreenPreferencesRepository.getShowCompletedTasks(),
                     collapsedSectionIds = tasksScreenPreferencesRepository.getCollapsedSectionIds().toPersistentSet(),
+                    isTaskSheetMetadataExpanded = tasksScreenPreferencesRepository.isTaskSheetMetadataExpanded(),
                 ),
             )
         internal val mutableUiState: MutableStateFlow<TasksContract.UiState>
@@ -332,6 +333,10 @@ class TasksViewModel
 
                 is TasksContract.UiEvent.ToggleCompletedTasksVisibility -> {
                     toggleCompletedTasksVisibility()
+                }
+
+                is TasksContract.UiEvent.SetTaskSheetMetadataExpanded -> {
+                    setTaskSheetMetadataExpanded(event.expanded)
                 }
 
                 is TasksContract.UiEvent.ToggleTaskExpanded -> {

@@ -276,6 +276,11 @@ internal fun TasksViewModel.toggleCompletedTasksVisibility() {
     mutableUiState.update { it.copy(showCompletedTasks = newValue) }
 }
 
+internal fun TasksViewModel.setTaskSheetMetadataExpanded(expanded: Boolean) {
+    tasksScreenPreferencesRepository.setTaskSheetMetadataExpanded(expanded)
+    mutableUiState.update { it.copy(isTaskSheetMetadataExpanded = expanded) }
+}
+
 internal fun TasksViewModel.requestDeleteCompletedTasks() {
     mutableUiState.update {
         it.copy(showDeleteCompletedConfirmationDialog = true)

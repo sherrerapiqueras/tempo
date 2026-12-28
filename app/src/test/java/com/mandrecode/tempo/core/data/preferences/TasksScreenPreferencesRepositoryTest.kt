@@ -183,4 +183,32 @@ class TasksScreenPreferencesRepositoryTest {
 
         verify(exactly = 0) { mockEditor.putStringSet(any(), any()) }
     }
+
+    @Test
+    fun `default isTaskSheetMetadataExpanded is true`() {
+        val freshPrefs =
+            mockk<SharedPreferences> {
+                every { edit() } returns mockEditor
+                every { getBoolean("task_sheet_metadata_expanded", true) } answers { secondArg() }
+            }
+        val freshContext =
+            mockk<Context> {
+                every { getSharedPreferences(any(), any()) } returns freshPrefs
+            }
+        val freshRepo = TasksScreenPreferencesRepositoryImpl(freshContext)
+        assertThat(freshRepo.isTaskSheetMetadataExpanded()).isTrue()
+    }
+
+    @Test
+    fun `setTaskSheetMetadataExpanded persists value`() {
+        repository.setTaskSheetMetadataExpanded(false)
+        verify { mockEditor.putBoolean("task_sheet_metadata_expanded", false) }
+        verify { mockEditor.apply() }
+    }
+
+    @Test
+    fun `isTaskSheetMetadataExpanded reads persisted value`() {
+        every { mockPrefs.getBoolean("task_sheet_metadata_expanded", true) } returns false
+        assertThat(repository.isTaskSheetMetadataExpanded()).isFalse()
+    }
 }

@@ -899,4 +899,22 @@
     <string name="draft_habit_badge">Borrador</string>
     <string name="back_to_parent_chain">Volver a %1$s</string>
     <string name="unlink_habit_from_chain">Quitar %1$s de la cadena</string>
+    <string name="task_organize_section_title">Organización</string>
+    <string name="expand_task_organize">Mostrar organización</string>
+    <string name="collapse_task_organize">Ocultar organización</string>
+    <string name="task_organize_state_expanded">Expandido</string>
+    <string name="task_organize_state_collapsed">Colapsado</string>
+    <string name="metadata_summary_category">Categoría: %1$s</string>
+    <string name="metadata_summary_category_section">Categoría: %1$s · Sección: %2$s</string>
+    <string name="metadata_summary_priority">Prioridad: %1$s</string>
+    <string name="metadata_summary_no_priority">Sin prioridad</string>
+    <string name="metadata_summary_reminder">Recordatorio: %1$s</string>
+    <string name="metadata_summary_reminder_repeating">Recordatorio: %1$s · Se repite</string>
+    <string name="metadata_summary_no_reminder">Sin recordatorio</string>
+    <string name="metadata_summary_no_attachments">Sin adjuntos</string>
+    <plurals name="metadata_summary_attachments_count">
+        <item quantity="one">%1$d adjunto</item>
+        <item quantity="many">%1$d adjuntos</item>
+        <item quantity="other">%1$d adjuntos</item>
+    </plurals>
 </resources>

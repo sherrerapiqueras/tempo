@@ -68,6 +68,7 @@ class TasksViewModelSectionTest {
         every { preferences.getSortOption(any()) } returns SortOption.MANUAL
         every { preferences.getShowCompletedTasks() } returns true
         every { preferences.getCollapsedSectionIds() } returns emptySet()
+        every { preferences.isTaskSheetMetadataExpanded() } returns true
     }
 
     @After

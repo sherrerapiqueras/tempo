@@ -423,6 +423,8 @@ internal fun TaskEditor(
             ),
         subtasks = parentSubtasks,
         subtaskHostActions = subtaskHostActions,
+        isMetadataExpanded = uiState.isTaskSheetMetadataExpanded,
+        onMetadataExpandedChange = { onEvent(TasksContract.UiEvent.SetTaskSheetMetadataExpanded(it)) },
     )
 }
 

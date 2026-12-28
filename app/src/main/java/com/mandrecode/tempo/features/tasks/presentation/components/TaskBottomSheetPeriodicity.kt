@@ -33,6 +33,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.domain.model.DayOfWeek
@@ -203,6 +204,7 @@ internal fun PeriodicityEndDateRow(
     enabled: Boolean,
     onEndDateChange: (LocalDate?) -> Unit,
     modifier: Modifier = Modifier,
+    leadingSpacerWidth: Dp = 48.dp,
 ) {
     var showPicker by remember { mutableStateOf(false) }
 
@@ -213,7 +215,7 @@ internal fun PeriodicityEndDateRow(
             modifier = Modifier.fillMaxWidth().testTag(TASK_PERIODICITY_END_DATE_ROW_TEST_TAG),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Spacer(modifier = Modifier.width(48.dp))
+            Spacer(modifier = Modifier.width(leadingSpacerWidth))
 
             if (endDate == null) {
                 EditorAddButton(

@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -84,9 +85,14 @@ class TaskBottomSheetSubtasksTest {
             }
         }
 
+        val subtasksTitle = context.getString(R.string.subtasks_section_title)
+        composeTestRule.onNodeWithText(subtasksTitle).scrollIntoViewIfScrollable().assertIsDisplayed()
+        composeTestRule
+            .onNodeWithTag(TASK_SHEET_SUBTASK_COUNT_BADGE_TEST_TAG, useUnmergedTree = true)
+            .assertDoesNotExist()
         composeTestRule
             .onNodeWithTag(TASK_SHEET_ADD_SUBTASK_BUTTON_TEST_TAG)
-            .performScrollTo()
+            .scrollIntoViewIfScrollable()
             .assertIsDisplayed()
             .performClick()
 
@@ -264,6 +270,15 @@ class TaskBottomSheetSubtasksTest {
         composeTestRule.onNodeWithContentDescription(categoryLabel).assertDoesNotExist()
         composeTestRule.onNodeWithTag(TASK_SHEET_PARENT_PILL_TEST_TAG).performClick()
         assertTrue(returned)
+    }
+
+    private fun SemanticsNodeInteraction.scrollIntoViewIfScrollable(): SemanticsNodeInteraction {
+        try {
+            performScrollTo()
+        } catch (_: AssertionError) {
+            // Content already fits in the viewport without a scrollable ancestor.
+        }
+        return this
     }
 
     private fun noOpHostActions(

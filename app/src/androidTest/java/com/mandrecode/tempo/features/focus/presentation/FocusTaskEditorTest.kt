@@ -108,6 +108,7 @@ class FocusTaskEditorTest {
         coEvery { categoryRepository.getAllCategories() } returns
             flowOf(listOf(Category(id = -1, name = "Inbox", isDefault = true)))
         every { preferences.getSelectedCategoryId() } returns -1L
+        every { preferences.isTaskSheetMetadataExpanded() } returns true
         return TasksViewModel(
             taskRepository,
             categoryRepository,

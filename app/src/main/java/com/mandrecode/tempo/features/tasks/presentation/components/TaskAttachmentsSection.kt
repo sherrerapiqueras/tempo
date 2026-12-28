@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.ui.editor.EDITOR_CONTROL_HEIGHT
@@ -59,6 +60,7 @@ internal fun TaskAttachmentsSection(
     onRemoveAttachment: (TaskAttachment) -> Unit,
     onAttachmentOpenFail: () -> Unit,
     modifier: Modifier = Modifier,
+    iconWidth: Dp = 48.dp,
 ) {
     val context = LocalContext.current
     val picker =
@@ -70,7 +72,7 @@ internal fun TaskAttachmentsSection(
         iconPainter = painterResource(R.drawable.ic_attach_file),
         iconContentDescription = stringResource(R.string.attachments),
         verticalAlignment = Alignment.Top,
-        iconBoxModifier = Modifier.width(48.dp).height(EDITOR_CONTROL_HEIGHT),
+        iconBoxModifier = Modifier.width(iconWidth).height(EDITOR_CONTROL_HEIGHT),
         modifier = modifier,
     ) {
         Column(
