@@ -3,6 +3,7 @@ package com.mandrecode.tempo
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.Choreographer
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -15,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.ViewModelProvider
@@ -56,9 +56,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import javax.inject.Inject
+import kotlin.coroutines.resume
 
 @AndroidEntryPoint
 class MainActivity :
@@ -351,7 +353,7 @@ class MainActivity :
         lifecycleScope.launch {
             databaseWarmupSignal.isReady.first { it }
             while (startupContentGate.isHolding) {
-                withFrameNanos { }
+                awaitNextFrame()
             }
             // "Ready" means the warm-up attempt is over, not that it worked: if the database could
             // not be opened, creating these fails the same way. The warm-up is only an
@@ -365,6 +367,22 @@ class MainActivity :
                 throw e
             } catch (_: Exception) {
                 // Intentionally ignored — see above.
+            }
+        }
+    }
+
+    private suspend fun awaitNextFrame() {
+        suspendCancellableCoroutine { continuation ->
+            val choreographer = Choreographer.getInstance()
+            val callback =
+                Choreographer.FrameCallback {
+                    if (continuation.isActive) {
+                        continuation.resume(Unit)
+                    }
+                }
+            choreographer.postFrameCallback(callback)
+            continuation.invokeOnCancellation {
+                choreographer.removeFrameCallback(callback)
             }
         }
     }
