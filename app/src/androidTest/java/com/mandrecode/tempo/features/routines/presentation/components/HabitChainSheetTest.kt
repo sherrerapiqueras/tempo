@@ -95,7 +95,10 @@ class HabitChainSheetTest {
         }
 
         composeTestRule.onNodeWithTag(CHAIN_ADD_HABIT_BUTTON_TEST_TAG).performScrollTo().performClick()
-        composeTestRule.onNodeWithTag(CHAIN_ADD_PICKER_PANE_TEST_TAG).performScrollTo().assertIsDisplayed()
+        composeTestRule
+            .onNodeWithTag(CHAIN_ADD_PICKER_PANE_TEST_TAG, useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsDisplayed()
         composeTestRule.onNodeWithText("Stretch").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Quit sugar").assertDoesNotExist()
         composeTestRule.onNodeWithTag(CHAIN_CREATE_NEW_HABIT_BUTTON_TEST_TAG).performScrollTo().assertIsDisplayed()
@@ -149,7 +152,10 @@ class HabitChainSheetTest {
 
         // Open picker slide and verify reminder hint + multi-select toggle staying in place.
         composeTestRule.onNodeWithTag(CHAIN_ADD_HABIT_BUTTON_TEST_TAG).performScrollTo().performClick()
-        composeTestRule.onNodeWithTag(CHAIN_ADD_PICKER_PANE_TEST_TAG).performScrollTo().assertIsDisplayed()
+        composeTestRule
+            .onNodeWithTag(CHAIN_ADD_PICKER_PANE_TEST_TAG, useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsDisplayed()
         composeTestRule.onNodeWithText("Meditate").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Stretch").performScrollTo().assertIsDisplayed()
         val hintSuffix = string(R.string.chain_habit_reminder_cleared_hint, "").trim()

@@ -737,7 +737,7 @@ class HabitBottomSheetTest {
             .performClick()
 
         composeTestRule
-            .onNodeWithTag(CHAIN_ADD_PICKER_PANE_TEST_TAG)
+            .onNodeWithTag(CHAIN_ADD_PICKER_PANE_TEST_TAG, useUnmergedTree = true)
             .performScrollTo()
             .assertIsDisplayed()
         composeTestRule
@@ -1036,7 +1036,7 @@ class HabitBottomSheetTest {
             .performScrollTo()
             .performClick()
         composeTestRule
-            .onNodeWithTag(CHAIN_ADD_PICKER_PANE_TEST_TAG)
+            .onNodeWithTag(CHAIN_ADD_PICKER_PANE_TEST_TAG, useUnmergedTree = true)
             .performScrollTo()
             .assertIsDisplayed()
         composeTestRule
@@ -1299,7 +1299,7 @@ class HabitBottomSheetTest {
             .performScrollTo()
             .performClick()
         composeTestRule
-            .onNodeWithTag(CHAIN_ADD_PICKER_PANE_TEST_TAG)
+            .onNodeWithTag(CHAIN_ADD_PICKER_PANE_TEST_TAG, useUnmergedTree = true)
             .performScrollTo()
             .assertIsDisplayed()
         composeTestRule
