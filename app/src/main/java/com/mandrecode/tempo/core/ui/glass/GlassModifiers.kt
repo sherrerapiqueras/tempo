@@ -112,7 +112,9 @@ private class GlassNode(
     private val clip = OutlineClip()
     private var frost: RenderEffect? = null
     private var frostRadius = Float.NaN
-    private val onBackdropLayerChanged: () -> Unit = { invalidateDraw() }
+    private val onBackdropLayerChanged: () -> Unit = {
+        if (isAttached) invalidateDraw()
+    }
 
     /**
      * Content changing behind the glass (a list scrolling, a tab switching) does not redraw the
@@ -204,21 +206,23 @@ private class GlassNode(
         val radius = glass.blurRadius.toPx()
         val padding = ceil(radius * 2).toInt()
         val sourceSize = source.size
-        val relX = (positionInWindow.x - sourcePosition.x).toInt()
-        val relY = (positionInWindow.y - sourcePosition.y).toInt()
+        val relX = positionInWindow.x - sourcePosition.x
+        val relY = positionInWindow.y - sourcePosition.y
+        val relXInt = relX.toInt()
+        val relYInt = relY.toInt()
         val widthPx = size.width.toInt()
         val heightPx = size.height.toInt()
-        val padLeft = if (sourceSize.width > 0) padding.coerceAtMost(relX.coerceAtLeast(0)) else padding
-        val padTop = if (sourceSize.height > 0) padding.coerceAtMost(relY.coerceAtLeast(0)) else padding
+        val padLeft = if (sourceSize.width > 0) padding.coerceAtMost(relXInt.coerceAtLeast(0)) else padding
+        val padTop = if (sourceSize.height > 0) padding.coerceAtMost(relYInt.coerceAtLeast(0)) else padding
         val padRight =
             if (sourceSize.width > 0) {
-                padding.coerceAtMost((sourceSize.width - (relX + widthPx)).coerceAtLeast(0))
+                padding.coerceAtMost((sourceSize.width - (relXInt + widthPx)).coerceAtLeast(0))
             } else {
                 padding
             }
         val padBottom =
             if (sourceSize.height > 0) {
-                padding.coerceAtMost((sourceSize.height - (relY + heightPx)).coerceAtLeast(0))
+                padding.coerceAtMost((sourceSize.height - (relYInt + heightPx)).coerceAtLeast(0))
             } else {
                 padding
             }
@@ -238,7 +242,7 @@ private class GlassNode(
                     height = (heightPx + padTop + padBottom).coerceAtLeast(1),
                 ),
         ) {
-            translate(-relX.toFloat() + padLeft, -relY.toFloat() + padTop) {
+            translate(-relX + padLeft, -relY + padTop) {
                 drawLayer(source)
             }
         }

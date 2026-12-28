@@ -55,19 +55,25 @@ class GlassBackdrop internal constructor() {
         if (layer === newLayer) return
         layer = newLayer
         generation++
-        for (i in layerListeners.indices) {
-            layerListeners[i]()
-        }
+        notifyListeners()
     }
 
     internal fun updatePosition(newPosition: Offset) {
         if (positionInWindow == newPosition) return
         positionInWindow = newPosition
         generation++
+        notifyListeners()
     }
 
     internal fun markDirty() {
         generation++
+        notifyListeners()
+    }
+
+    private fun notifyListeners() {
+        for (i in layerListeners.indices) {
+            layerListeners[i]()
+        }
     }
 }
 

@@ -390,10 +390,22 @@ private val TempoModalSheetState.statusBarPaddingModifier: Modifier
         } else {
             val statusBarInsets = WindowInsets.statusBars
             Modifier.layout { measurable, constraints ->
-                val placeable = measurable.measure(constraints)
+                val axisSizePx = dismissAxisSizePx.roundToInt()
+                val canExpandToStatusBar = constraints.hasBoundedHeight && constraints.maxHeight >= axisSizePx
+                val maxTopInset = if (canExpandToStatusBar) statusBarInsets.getTop(this) else 0
+                val measureConstraints =
+                    if (maxTopInset > 0) {
+                        constraints.copy(
+                            minHeight = (constraints.minHeight - maxTopInset).coerceAtLeast(0),
+                            maxHeight = (constraints.maxHeight - maxTopInset).coerceAtLeast(0),
+                        )
+                    } else {
+                        constraints
+                    }
+                val placeable = measurable.measure(measureConstraints)
                 val topInset =
-                    if (placeable.height >= dismissAxisSizePx.roundToInt()) {
-                        statusBarInsets.getTop(this)
+                    if (maxTopInset > 0 && placeable.height + maxTopInset >= axisSizePx) {
+                        maxTopInset
                     } else {
                         0
                     }
