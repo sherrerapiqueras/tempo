@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.27.0](https://github.com/sherrerapiqueras/tempo/compare/v1.26.0...v1.27.0) (2026-12-28)
+
+
+### Features
+
+* **#663:** collapsible organize metadata section above subtasks ([#669](https://github.com/sherrerapiqueras/tempo/issues/669)) ([0910330](https://github.com/sherrerapiqueras/tempo/commit/0910330dc7109e3d6eb65d83b2d33d79120ebbdf)), refs [#663](https://github.com/sherrerapiqueras/tempo/issues/663)
+
 ## [1.26.0](https://github.com/sherrerapiqueras/tempo/compare/v1.25.0...v1.26.0) (2026-12-28)
 
 
