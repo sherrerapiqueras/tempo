@@ -1051,6 +1051,12 @@ class HabitBottomSheetTest {
             .onNodeWithTag(CHAIN_PICKER_DONE_BUTTON_TEST_TAG)
             .assertIsDisplayed()
             .performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule
+                .onAllNodesWithTag(CHAIN_PICKER_DONE_BUTTON_TEST_TAG)
+                .fetchSemanticsNodes()
+                .isEmpty()
+        }
         composeTestRule
             .onNodeWithTag(SELECTED_HABIT_ROW_TEST_TAG)
             .performScrollTo()
@@ -1314,6 +1320,12 @@ class HabitBottomSheetTest {
             .onNodeWithTag(CHAIN_PICKER_DONE_BUTTON_TEST_TAG)
             .assertIsDisplayed()
             .performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule
+                .onAllNodesWithTag(CHAIN_PICKER_DONE_BUTTON_TEST_TAG)
+                .fetchSemanticsNodes()
+                .isEmpty()
+        }
         composeTestRule
             .onNodeWithTag(SELECTED_HABIT_ROW_TEST_TAG)
             .performScrollTo()

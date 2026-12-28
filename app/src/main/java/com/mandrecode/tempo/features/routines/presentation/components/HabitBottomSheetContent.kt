@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -651,6 +652,7 @@ internal fun HabitBottomSheetContent(
                 pickerCandidateIds.mapNotNull { id -> habitsById[id] }
             }
 
+        val parentScrollState = remember(editorKey) { ScrollState(0) }
         EditorSlideContainer(
             isDetailVisible = activeDetailPane != null,
             predictiveBackEnabled =
@@ -677,6 +679,7 @@ internal fun HabitBottomSheetContent(
                 EditorSheetLayout(
                     pinFooter = formState.editingHabit == null && formState.editingHabitChain == null,
                     placement = placement,
+                    scrollState = parentScrollState,
                     footer = {
                         HabitBottomSheetFooter(
                             selectedTab = formState.selectedTab,

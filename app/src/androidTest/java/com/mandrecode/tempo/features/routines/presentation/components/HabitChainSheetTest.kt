@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -169,11 +170,23 @@ class HabitChainSheetTest {
         // Re-add and return via Done.
         composeTestRule.onNodeWithText("Stretch").performScrollTo().performClick()
         composeTestRule.onNodeWithTag(CHAIN_PICKER_DONE_BUTTON_TEST_TAG).assertIsDisplayed().performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule
+                .onAllNodesWithTag(CHAIN_PICKER_DONE_BUTTON_TEST_TAG)
+                .fetchSemanticsNodes()
+                .isEmpty()
+        }
         composeTestRule.onNodeWithTag(SELECTED_HABIT_ROW_TEST_TAG).performScrollTo().assertIsDisplayed()
 
         // Re-open picker and return via header back button.
         composeTestRule.onNodeWithTag(CHAIN_ADD_HABIT_BUTTON_TEST_TAG).performScrollTo().performClick()
         composeTestRule.onNodeWithTag(HABIT_SHEET_PARENT_PILL_TEST_TAG).assertIsDisplayed().performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule
+                .onAllNodesWithTag(CHAIN_PICKER_DONE_BUTTON_TEST_TAG)
+                .fetchSemanticsNodes()
+                .isEmpty()
+        }
         composeTestRule.onNodeWithTag(SELECTED_HABIT_ROW_TEST_TAG).performScrollTo().assertIsDisplayed()
     }
 
