@@ -64,6 +64,9 @@ internal data class TaskBottomSheetBodyState(
     val priority: Priority? = null,
     val titleErrorRes: Int? = null,
     val descriptionErrorRes: Int? = null,
+    val isMetadataExpanded: Boolean = true,
+    val sessionKey: String = "",
+    val isDockedPane: Boolean = false,
 )
 
 internal data class TaskBottomSheetBodyActions(
@@ -85,6 +88,7 @@ internal data class TaskBottomSheetBodyActions(
     val onSelectSection: (Long?) -> Unit = {},
     val onSetPeriodicityEndDate: (LocalDate?) -> Unit = {},
     val subtaskSectionActions: TaskSubtaskSectionActions? = null,
+    val onMetadataExpandedChange: (Boolean) -> Unit = {},
 )
 
 /** Callbacks exposed by [TaskBottomSheetSubtasksSection] inside the parent task sheet (#633). */

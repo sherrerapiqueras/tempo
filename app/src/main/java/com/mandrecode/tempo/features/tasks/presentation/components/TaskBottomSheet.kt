@@ -47,6 +47,8 @@ fun TaskBottomSheet(
     onSetPeriodicityEndDate: (LocalDate?) -> Unit = {},
     subtasks: List<Task> = emptyList(),
     subtaskHostActions: TaskSheetSubtaskHostActions? = null,
+    isMetadataExpanded: Boolean = true,
+    onMetadataExpandedChange: (Boolean) -> Unit = {},
 ) {
     TaskBottomSheetContent(
         categories = categories,
@@ -78,5 +80,7 @@ fun TaskBottomSheet(
         onSetPeriodicityEndDate = onSetPeriodicityEndDate,
         subtasks = subtasks,
         subtaskHostActions = subtaskHostActions,
+        isMetadataExpanded = isMetadataExpanded,
+        onMetadataExpandedChange = onMetadataExpandedChange,
     )
 }

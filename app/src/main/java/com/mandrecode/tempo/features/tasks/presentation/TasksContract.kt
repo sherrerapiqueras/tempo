@@ -72,6 +72,7 @@ object TasksContract {
         val sectionsByCategory: ImmutableMap<Long, ImmutableList<TaskSection>> = persistentMapOf(),
         /** Sections the user collapsed; remembered on the device across navigation and restarts. */
         val collapsedSectionIds: PersistentSet<Long> = persistentSetOf(),
+        val isTaskSheetMetadataExpanded: Boolean = true,
         /**
          * Category whose items are currently held by [activeTasks], [completedTaskGroups], and
          * [sectionedList]. Updates atomically with those collections in `loadData()`, whereas
@@ -303,6 +304,10 @@ object TasksContract {
         data object HideSortMenu : UiEvent
 
         data object ToggleCompletedTasksVisibility : UiEvent
+
+        data class SetTaskSheetMetadataExpanded(
+            val expanded: Boolean,
+        ) : UiEvent
 
         data class ToggleTaskExpanded(
             val taskId: Long,

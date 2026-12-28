@@ -9,6 +9,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,6 +40,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.domain.model.MonthDayOption
@@ -69,6 +71,10 @@ import com.mandrecode.tempo.features.tasks.domain.model.TaskSection
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 
+private val DefaultPropertyIconWidth = 48.dp
+private val MetadataInnerIconWidth = 36.dp
+private val MetadataInnerRowGap = 16.dp
+
 @Composable
 internal fun TaskBottomSheetBody(
     state: TaskBottomSheetBodyState,
@@ -95,45 +101,27 @@ internal fun TaskBottomSheetBody(
 
         if (!isSubtask) {
             Spacer(modifier = Modifier.height(EDITOR_PROPERTY_ROW_GAP - EDITOR_TEXT_FIELD_BOTTOM_INSET))
-
-            TaskCategorySection(
-                state = state,
-                onSelectCategory = actions.onSelectCategory,
-            )
-
-            TaskSectionSection(state = state, onSelectSection = actions.onSelectSection)
-
-            Spacer(modifier = Modifier.height(EDITOR_PROPERTY_ROW_GAP))
-        } else {
-            Spacer(modifier = Modifier.height(EDITOR_PROPERTY_ROW_GAP - EDITOR_TEXT_FIELD_BOTTOM_INSET))
-        }
-
-        TaskPrioritySection(
-            state = state,
-            onSetPriority = actions.onSetPriority,
-            onClearPriority = actions.onClearPriority,
-        )
-
-        Spacer(modifier = Modifier.height(EDITOR_PROPERTY_ROW_GAP))
-
-        TaskReminderAndPeriodicitySection(
-            state = state,
-            actions = actions,
-            isSubtask = isSubtask,
-        )
-
-        actions.attachmentActions?.let { attachmentActions ->
-            Spacer(modifier = Modifier.height(EDITOR_PROPERTY_ROW_GAP))
-            TaskAttachmentsSection(
-                attachments = state.attachments,
-                errors = state.attachmentErrors,
-                onAddAttachments = attachmentActions.onAddAttachments,
-                onRemoveAttachment = attachmentActions.onRemoveAttachment,
-                onAttachmentOpenFail = attachmentActions.onAttachmentOpenFail,
-            )
-        }
-
-        if (!isSubtask) {
+            val summary =
+                rememberTaskMetadataSummary(
+                    state = state,
+                    showAttachments = actions.attachmentActions != null,
+                )
+            TaskMetadataCollapsibleSection(
+                summary = summary,
+                isExpanded = state.isMetadataExpanded,
+                attachmentErrors = state.attachmentErrors,
+                onExpandedChange = actions.onMetadataExpandedChange,
+                sessionKey = state.sessionKey,
+                isDockedPane = state.isDockedPane,
+            ) {
+                TaskMetadataRows(
+                    state = state,
+                    actions = actions,
+                    isSubtask = false,
+                    iconWidth = MetadataInnerIconWidth,
+                    rowGap = MetadataInnerRowGap,
+                )
+            }
             actions.subtaskSectionActions?.let { subtaskActions ->
                 Spacer(modifier = Modifier.height(EDITOR_PROPERTY_ROW_GAP))
                 TaskBottomSheetSubtasksSection(
@@ -141,9 +129,72 @@ internal fun TaskBottomSheetBody(
                     draftSubtasks = state.draftSubtasks,
                     isParentCompleted = state.task?.isCompleted == true,
                     actions = subtaskActions,
+                    sessionKey = state.sessionKey,
                 )
             }
+        } else {
+            Spacer(modifier = Modifier.height(EDITOR_PROPERTY_ROW_GAP - EDITOR_TEXT_FIELD_BOTTOM_INSET))
+            TaskMetadataRows(
+                state = state,
+                actions = actions,
+                isSubtask = true,
+                iconWidth = DefaultPropertyIconWidth,
+                rowGap = EDITOR_PROPERTY_ROW_GAP,
+            )
         }
+    }
+}
+
+@Composable
+private fun ColumnScope.TaskMetadataRows(
+    state: TaskBottomSheetBodyState,
+    actions: TaskBottomSheetBodyActions,
+    isSubtask: Boolean,
+    iconWidth: Dp,
+    rowGap: Dp,
+) {
+    if (!isSubtask) {
+        TaskCategorySection(
+            state = state,
+            onSelectCategory = actions.onSelectCategory,
+            iconWidth = iconWidth,
+        )
+        TaskSectionSection(
+            state = state,
+            onSelectSection = actions.onSelectSection,
+            iconWidth = iconWidth,
+            rowGap = rowGap,
+        )
+        Spacer(modifier = Modifier.height(rowGap))
+    }
+
+    TaskPrioritySection(
+        state = state,
+        onSetPriority = actions.onSetPriority,
+        onClearPriority = actions.onClearPriority,
+        iconWidth = iconWidth,
+    )
+
+    Spacer(modifier = Modifier.height(rowGap))
+
+    TaskReminderAndPeriodicitySection(
+        state = state,
+        actions = actions,
+        isSubtask = isSubtask,
+        iconWidth = iconWidth,
+        rowGap = rowGap,
+    )
+
+    actions.attachmentActions?.let { attachmentActions ->
+        Spacer(modifier = Modifier.height(rowGap))
+        TaskAttachmentsSection(
+            attachments = state.attachments,
+            errors = state.attachmentErrors,
+            onAddAttachments = attachmentActions.onAddAttachments,
+            onRemoveAttachment = attachmentActions.onRemoveAttachment,
+            onAttachmentOpenFail = attachmentActions.onAttachmentOpenFail,
+            iconWidth = iconWidth,
+        )
     }
 }
 
@@ -239,10 +290,12 @@ private fun TaskDescriptionSection(
 private fun TaskCategorySection(
     state: TaskBottomSheetBodyState,
     onSelectCategory: (Long) -> Unit,
+    iconWidth: Dp = DefaultPropertyIconWidth,
 ) {
     EditorPropertyRow(
         iconPainter = painterResource(R.drawable.ic_category),
         iconContentDescription = stringResource(R.string.category_label),
+        iconBoxModifier = Modifier.width(iconWidth),
     ) {
         val categoryListState =
             rememberAutoScrollToSelectedCategory(
@@ -291,6 +344,8 @@ private fun TaskCategorySection(
 private fun TaskSectionSection(
     state: TaskBottomSheetBodyState,
     onSelectSection: (Long?) -> Unit,
+    iconWidth: Dp = DefaultPropertyIconWidth,
+    rowGap: Dp = EDITOR_PROPERTY_ROW_GAP,
 ) {
     val isSubtask = state.isSubtaskPane || state.task?.parentTaskId != null
     // Moving the task to a category with sections (or out of one) opens and closes the row rather
@@ -303,8 +358,13 @@ private fun TaskSectionSection(
         exit = shrinkVertically() + fadeOut(),
     ) {
         Column {
-            Spacer(modifier = Modifier.height(EDITOR_PROPERTY_ROW_GAP))
-            TaskSectionRow(sections = shownSections, selectedSectionId = state.formState.sectionId, onSelectSection)
+            Spacer(modifier = Modifier.height(rowGap))
+            TaskSectionRow(
+                sections = shownSections,
+                selectedSectionId = state.formState.sectionId,
+                onSelectSection = onSelectSection,
+                iconWidth = iconWidth,
+            )
         }
     }
 }
@@ -314,6 +374,7 @@ private fun TaskSectionRow(
     sections: List<TaskSection>,
     selectedSectionId: Long?,
     onSelectSection: (Long?) -> Unit,
+    iconWidth: Dp = DefaultPropertyIconWidth,
 ) {
     val options = listOf<TaskSection?>(null) + sections
     val selectedIndex = options.indexOfFirst { it?.id == selectedSectionId }.coerceAtLeast(0)
@@ -323,6 +384,7 @@ private fun TaskSectionRow(
     EditorPropertyRow(
         iconPainter = painterResource(R.drawable.ic_view_agenda),
         iconContentDescription = stringResource(R.string.section_label),
+        iconBoxModifier = Modifier.width(iconWidth),
     ) {
         LazyRow(
             state = listState,
@@ -382,10 +444,12 @@ private fun TaskPrioritySection(
     state: TaskBottomSheetBodyState,
     onSetPriority: (Priority) -> Unit,
     onClearPriority: () -> Unit,
+    iconWidth: Dp = DefaultPropertyIconWidth,
 ) {
     EditorPropertyRow(
         iconPainter = painterResource(R.drawable.ic_flag),
         iconContentDescription = stringResource(R.string.sort_option_priority),
+        iconBoxModifier = Modifier.width(iconWidth),
     ) {
         SelectorButtonGroup(
             options = Priority.priorities,
@@ -415,12 +479,15 @@ private fun TaskReminderAndPeriodicitySection(
     state: TaskBottomSheetBodyState,
     actions: TaskBottomSheetBodyActions,
     isSubtask: Boolean,
+    iconWidth: Dp = DefaultPropertyIconWidth,
+    rowGap: Dp = EDITOR_PROPERTY_ROW_GAP,
 ) {
     Column {
         if (state.formattedReminder != null) {
             EditorPropertyRow(
                 iconPainter = painterResource(R.drawable.ic_reminder),
                 iconContentDescription = stringResource(R.string.reminder_label),
+                iconBoxModifier = Modifier.width(iconWidth),
             ) {
                 EditorValueChip(
                     label = state.formattedReminder,
@@ -431,16 +498,18 @@ private fun TaskReminderAndPeriodicitySection(
             }
 
             if (!isSubtask) {
-                Spacer(modifier = Modifier.height(EDITOR_PROPERTY_ROW_GAP))
+                Spacer(modifier = Modifier.height(rowGap))
                 TaskPeriodicitySection(
                     state = state,
                     actions = actions,
+                    iconWidth = iconWidth,
                 )
             }
         } else {
             EditorPropertyRow(
                 iconPainter = painterResource(R.drawable.ic_reminder),
                 iconContentDescription = stringResource(R.string.reminder_label),
+                iconBoxModifier = Modifier.width(iconWidth),
             ) {
                 EditorAddButton(
                     label = stringResource(R.string.add_reminder),
@@ -457,6 +526,7 @@ private fun TaskReminderAndPeriodicitySection(
 private fun TaskPeriodicitySection(
     state: TaskBottomSheetBodyState,
     actions: TaskBottomSheetBodyActions,
+    iconWidth: Dp = DefaultPropertyIconWidth,
 ) {
     val isPeriodicityReadOnly = state.task?.isCompleted == true
     EditorPropertyRow(
@@ -464,7 +534,7 @@ private fun TaskPeriodicitySection(
         iconContentDescription = stringResource(R.string.repeat),
         iconBoxModifier =
             Modifier
-                .width(48.dp)
+                .width(iconWidth)
                 .then(
                     if (isPeriodicityReadOnly) {
                         Modifier.alpha(0.5f)
@@ -557,7 +627,7 @@ private fun TaskPeriodicitySection(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Spacer(modifier = Modifier.width(48.dp))
+                Spacer(modifier = Modifier.width(iconWidth))
 
                 PeriodicityIntervalSelector(
                     interval = state.formState.periodicityInterval,
@@ -593,7 +663,7 @@ private fun TaskPeriodicitySection(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Spacer(modifier = Modifier.width(48.dp))
+                        Spacer(modifier = Modifier.width(iconWidth))
 
                         DayOfWeekSelector(
                             selectedDays = state.formState.repeatDays,
@@ -614,7 +684,7 @@ private fun TaskPeriodicitySection(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Spacer(modifier = Modifier.width(48.dp))
+                        Spacer(modifier = Modifier.width(iconWidth))
 
                         SelectorButtonGroup(
                             options = MonthDayOption.options,
@@ -659,6 +729,7 @@ private fun TaskPeriodicitySection(
             reminderDate = state.formState.reminderDate?.date,
             enabled = !isPeriodicityReadOnly,
             onEndDateChange = actions.onSetPeriodicityEndDate,
+            leadingSpacerWidth = iconWidth,
         )
     }
 }

@@ -128,6 +128,7 @@ class TasksViewModelTest {
         coEvery { categoryRepository.getAllCategories() } returns flowOf(emptyList())
         every { tasksScreenPreferencesRepository.getSortOption(any()) } returns SortOption.MANUAL
         every { tasksScreenPreferencesRepository.getShowCompletedTasks() } returns true
+        every { tasksScreenPreferencesRepository.isTaskSheetMetadataExpanded() } returns true
 
         viewModel =
             createViewModel()
@@ -2690,6 +2691,40 @@ class TasksViewModelTest {
             advanceUntilIdle()
 
             assertThat(effects).isEmpty()
+        }
+
+    @Test
+    fun `initial isTaskSheetMetadataExpanded reflects repository`() =
+        runTest {
+            assertThat(viewModel.uiState.value.isTaskSheetMetadataExpanded).isTrue()
+
+            every { tasksScreenPreferencesRepository.isTaskSheetMetadataExpanded() } returns false
+            val collapsedViewModel = createViewModel()
+            assertThat(collapsedViewModel.uiState.value.isTaskSheetMetadataExpanded).isFalse()
+        }
+
+    @Test
+    fun `SetTaskSheetMetadataExpanded persists preference and updates state`() =
+        runTest {
+            viewModel.onEvent(TasksContract.UiEvent.SetTaskSheetMetadataExpanded(false))
+            assertThat(viewModel.uiState.value.isTaskSheetMetadataExpanded).isFalse()
+            verify { tasksScreenPreferencesRepository.setTaskSheetMetadataExpanded(false) }
+
+            viewModel.onEvent(TasksContract.UiEvent.SetTaskSheetMetadataExpanded(true))
+            assertThat(viewModel.uiState.value.isTaskSheetMetadataExpanded).isTrue()
+            verify { tasksScreenPreferencesRepository.setTaskSheetMetadataExpanded(true) }
+        }
+
+    @Test
+    fun `showTaskDialog refreshes isTaskSheetMetadataExpanded from repository`() =
+        runTest {
+            val task = Task(id = 42L, title = "Sync check", description = "", categoryId = TEST_INBOX_CATEGORY.id)
+            every { tasksScreenPreferencesRepository.isTaskSheetMetadataExpanded() } returns false
+
+            viewModel.onEvent(TasksContract.UiEvent.ShowTaskDialog(task = task))
+            advanceUntilIdle()
+
+            assertThat(viewModel.uiState.value.isTaskSheetMetadataExpanded).isFalse()
         }
 
     private fun List<TasksContract.UiEffect>.snackbarMessages(): List<Int> =

@@ -874,4 +874,21 @@
     <string name="draft_habit_badge">Draft</string>
     <string name="back_to_parent_chain">Back to %1$s</string>
     <string name="unlink_habit_from_chain">Remove %1$s from chain</string>
+    <string name="task_organize_section_title">Organize</string>
+    <string name="expand_task_organize">Show organize options</string>
+    <string name="collapse_task_organize">Hide organize options</string>
+    <string name="task_organize_state_expanded">Expanded</string>
+    <string name="task_organize_state_collapsed">Collapsed</string>
+    <string name="metadata_summary_category">Category: %1$s</string>
+    <string name="metadata_summary_category_section">Category: %1$s · Section: %2$s</string>
+    <string name="metadata_summary_priority">Priority: %1$s</string>
+    <string name="metadata_summary_no_priority">No priority</string>
+    <string name="metadata_summary_reminder">Reminder: %1$s</string>
+    <string name="metadata_summary_reminder_repeating">Reminder: %1$s · Repeats</string>
+    <string name="metadata_summary_no_reminder">No reminder</string>
+    <string name="metadata_summary_no_attachments">No attachments</string>
+    <plurals name="metadata_summary_attachments_count">
+        <item quantity="one">%1$d attachment</item>
+        <item quantity="other">%1$d attachments</item>
+    </plurals>
 </resources>

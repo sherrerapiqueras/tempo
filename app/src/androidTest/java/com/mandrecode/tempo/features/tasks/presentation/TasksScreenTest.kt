@@ -113,6 +113,7 @@ class TasksScreenTest {
         coEvery { categoryRepository.getAllCategories() } returns
             flowOf(listOf(inboxCategory, testCategory))
         every { tasksScreenPreferencesRepository.getSelectedCategoryId() } returns testCategory.id
+        every { tasksScreenPreferencesRepository.isTaskSheetMetadataExpanded() } returns true
 
         val testDispatcher = Dispatchers.Unconfined
         viewModel =

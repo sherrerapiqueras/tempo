@@ -1,9 +1,12 @@
 package com.mandrecode.tempo.features.tasks.presentation.components
 
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,9 +50,6 @@ import androidx.compose.ui.zIndex
 import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.ui.components.CardGroupPosition
 import com.mandrecode.tempo.core.ui.components.ConnectedCardGap
-import com.mandrecode.tempo.core.ui.editor.EDITOR_CONTROL_HEIGHT
-import com.mandrecode.tempo.core.ui.editor.EditorAddButton
-import com.mandrecode.tempo.core.ui.editor.EditorPropertyRow
 import com.mandrecode.tempo.core.ui.theme.metadataLabel
 import com.mandrecode.tempo.core.ui.util.rememberPressableButtonAnimation
 import com.mandrecode.tempo.features.tasks.domain.model.Task
@@ -73,11 +74,11 @@ private data class SubtaskListEntry(
 )
 
 /**
- * Displays a top-level task's subtasks inside [TaskBottomSheet] (#633).
+ * Displays a top-level task's subtasks inside [TaskBottomSheet] (#633, #663).
  *
- * - With zero subtasks: a compact [EditorPropertyRow] matching empty Reminder and Attachments rows.
- * - With one or more subtasks: a full-width header (icon, title, `completed/total` badge, "+ Add"
- *   button) over connected-group [SubtaskItem] rows with long-press drag-to-reorder when 2+ items.
+ * Uses a single flush-left text-only "Subtasks" header across both empty and populated states
+ * (sibling to the collapsible "Organize" section above it), showing the `completed/total` badge
+ * only when at least one subtask exists and the tonal "+ Add" button on the right.
  */
 @Composable
 internal fun TaskBottomSheetSubtasksSection(
@@ -86,70 +87,34 @@ internal fun TaskBottomSheetSubtasksSection(
     isParentCompleted: Boolean,
     actions: TaskSubtaskSectionActions,
     modifier: Modifier = Modifier,
+    sessionKey: Any = Unit,
 ) {
     val isDraftMode = draftSubtasks.isNotEmpty()
     val totalCount = if (isDraftMode) draftSubtasks.size else subtasks.size
     val completedCount =
         if (isDraftMode) draftSubtasks.count { it.isCompleted } else subtasks.count { it.isCompleted }
     val draftLabel = stringResource(R.string.draft_subtask_badge)
-
-    AnimatedContent(
-        targetState = totalCount > 0,
-        transitionSpec = { fadeIn() togetherWith fadeOut() },
-        modifier = modifier.testTag(TASK_SHEET_SUBTASKS_SECTION_TEST_TAG),
-        label = "subtasks_section_state",
-    ) { populated ->
-        if (!populated) {
-            EmptySubtasksRow(
-                addEnabled = !isParentCompleted,
-                onAddSubtask = actions.onAddSubtask,
-            )
-        } else {
-            PopulatedSubtasksContent(
-                subtasks = subtasks,
-                draftSubtasks = draftSubtasks,
-                completedCount = completedCount,
-                totalCount = totalCount,
-                draftLabel = draftLabel,
-                isParentCompleted = isParentCompleted,
-                actions = actions,
-            )
-        }
-    }
-}
-
-@Composable
-private fun PopulatedSubtasksContent(
-    subtasks: List<Task>,
-    draftSubtasks: List<TasksContract.SubtaskDraft>,
-    completedCount: Int,
-    totalCount: Int,
-    draftLabel: String,
-    isParentCompleted: Boolean,
-    actions: TaskSubtaskSectionActions,
-) {
-    val isDraftMode = draftSubtasks.isNotEmpty()
     val entries =
-        if (isDraftMode) {
-            draftSubtasks.map { draft ->
-                SubtaskListEntry(
-                    task = draft.toPreviewTask(),
-                    extraBadgeLabel = draftLabel,
-                    onToggle = { actions.onToggleDraftSubtask(draft.tempId) },
-                    onOpen = { actions.onOpenDraftSubtask(draft.tempId) },
-                )
-            }
-        } else {
-            subtasks.map { subtask ->
-                SubtaskListEntry(
-                    task = subtask,
-                    onToggle = { actions.onToggleSubtask(subtask) },
-                    onOpen = { actions.onOpenSubtask(subtask) },
-                )
-            }
-        }
+        buildSubtaskEntries(
+            subtasks = subtasks,
+            draftSubtasks = draftSubtasks,
+            draftLabel = draftLabel,
+            actions = actions,
+        )
+
+    val currentItemsKey: Any = if (isDraftMode) draftSubtasks else subtasks
+    var shownEntries by remember(sessionKey) { mutableStateOf(entries) }
+    var shownItemsKey by remember(sessionKey) { mutableStateOf(currentItemsKey) }
+    if (entries.isNotEmpty()) {
+        shownEntries = entries
+        shownItemsKey = currentItemsKey
+    }
+
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .testTag(TASK_SHEET_SUBTASKS_SECTION_TEST_TAG),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         SubtasksSectionHeader(
@@ -157,40 +122,29 @@ private fun PopulatedSubtasksContent(
             totalCount = totalCount,
             addEnabled = !isParentCompleted,
             onAddSubtask = actions.onAddSubtask,
+            sessionKey = sessionKey,
         )
-        ReorderableSubtasksList(
-            entries = entries,
-            itemsKey = if (isDraftMode) draftSubtasks else subtasks,
-            onReorder = { from, to ->
-                if (isDraftMode) {
-                    actions.onReorderDraftSubtasks(from, to)
-                } else {
-                    actions.onReorderSubtasks(from, to, subtasks)
-                }
-            },
-        )
-    }
-}
-
-@Composable
-private fun EmptySubtasksRow(
-    addEnabled: Boolean,
-    onAddSubtask: () -> Unit,
-) {
-    EditorPropertyRow(
-        iconPainter = painterResource(R.drawable.ic_subtasks),
-        iconContentDescription = stringResource(R.string.subtasks_section_title),
-        iconBoxModifier = Modifier.width(48.dp).height(EDITOR_CONTROL_HEIGHT),
-    ) {
-        EditorAddButton(
-            label = stringResource(R.string.add_subtask),
-            onClick = onAddSubtask,
-            enabled = addEnabled,
-            modifier =
-                Modifier
-                    .padding(start = 4.dp)
-                    .testTag(TASK_SHEET_ADD_SUBTASK_BUTTON_TEST_TAG),
-        )
+        AnimatedVisibility(
+            visible = totalCount > 0,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
+        ) {
+            if (shownEntries.isNotEmpty()) {
+                ReorderableSubtasksList(
+                    entries = shownEntries,
+                    itemsKey = shownItemsKey,
+                    onReorder = { from, to ->
+                        if (totalCount > 0) {
+                            if (isDraftMode) {
+                                actions.onReorderDraftSubtasks(from, to)
+                            } else {
+                                actions.onReorderSubtasks(from, to, subtasks)
+                            }
+                        }
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -200,14 +154,22 @@ private fun SubtasksSectionHeader(
     totalCount: Int,
     addEnabled: Boolean,
     onAddSubtask: () -> Unit,
+    sessionKey: Any = Unit,
 ) {
-    EditorPropertyRow(
-        iconPainter = painterResource(R.drawable.ic_subtasks),
-        iconContentDescription = stringResource(R.string.subtasks_section_title),
-        iconBoxModifier = Modifier.width(48.dp).height(EDITOR_CONTROL_HEIGHT),
+    var shownCounts by remember(sessionKey) { mutableStateOf(completedCount to totalCount) }
+    if (totalCount > 0) {
+        shownCounts = completedCount to totalCount
+    }
+
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            modifier = Modifier.weight(1f).padding(start = 4.dp),
+            modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -215,22 +177,28 @@ private fun SubtasksSectionHeader(
                 text = stringResource(R.string.subtasks_section_title),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            Badge(
-                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                modifier = Modifier.testTag(TASK_SHEET_SUBTASK_COUNT_BADGE_TEST_TAG),
+            AnimatedVisibility(
+                visible = totalCount > 0,
+                enter = fadeIn() + expandHorizontally(),
+                exit = fadeOut() + shrinkHorizontally(),
             ) {
-                Text(
-                    text = "$completedCount/$totalCount",
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    style = MaterialTheme.typography.metadataLabel,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                )
+                Badge(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.testTag(TASK_SHEET_SUBTASK_COUNT_BADGE_TEST_TAG),
+                ) {
+                    Text(
+                        text = "${shownCounts.first}/${shownCounts.second}",
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        style = MaterialTheme.typography.metadataLabel,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
             }
         }
         Spacer(modifier = Modifier.width(8.dp))
@@ -373,6 +341,31 @@ private fun ReorderableSubtasksList(
         }
     }
 }
+
+private fun buildSubtaskEntries(
+    subtasks: List<Task>,
+    draftSubtasks: List<TasksContract.SubtaskDraft>,
+    draftLabel: String,
+    actions: TaskSubtaskSectionActions,
+): List<SubtaskListEntry> =
+    if (draftSubtasks.isNotEmpty()) {
+        draftSubtasks.map { draft ->
+            SubtaskListEntry(
+                task = draft.toPreviewTask(),
+                extraBadgeLabel = draftLabel,
+                onToggle = { actions.onToggleDraftSubtask(draft.tempId) },
+                onOpen = { actions.onOpenDraftSubtask(draft.tempId) },
+            )
+        }
+    } else {
+        subtasks.map { subtask ->
+            SubtaskListEntry(
+                task = subtask,
+                onToggle = { actions.onToggleSubtask(subtask) },
+                onOpen = { actions.onOpenSubtask(subtask) },
+            )
+        }
+    }
 
 private fun TasksContract.SubtaskDraft.toPreviewTask(): Task =
     Task(

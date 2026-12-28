@@ -97,6 +97,8 @@ internal fun TaskBottomSheetContent(
     onSetPeriodicityEndDate: (LocalDate?) -> Unit = {},
     subtasks: List<Task> = emptyList(),
     subtaskHostActions: TaskSheetSubtaskHostActions? = null,
+    isMetadataExpanded: Boolean = true,
+    onMetadataExpandedChange: (Boolean) -> Unit = {},
 ) {
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
@@ -620,6 +622,9 @@ internal fun TaskBottomSheetContent(
                                 priority = formState.priority,
                                 titleErrorRes = formState.titleError,
                                 descriptionErrorRes = formState.descriptionError,
+                                isMetadataExpanded = isMetadataExpanded,
+                                sessionKey = editorKey.toString(),
+                                isDockedPane = isDockedPane,
                             ),
                         actions =
                             TaskBottomSheetBodyActions(
@@ -662,6 +667,7 @@ internal fun TaskBottomSheetContent(
                                 onSelectSection = onSelectSection,
                                 onSetPeriodicityEndDate = onSetPeriodicityEndDate,
                                 subtaskSectionActions = subtaskSectionActions,
+                                onMetadataExpandedChange = onMetadataExpandedChange,
                             ),
                         focusConfig =
                             TaskBottomSheetFocusConfig(

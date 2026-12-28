@@ -74,6 +74,7 @@ class TasksViewModelSubtasksSheetTest {
         every { prefs.getSortOption(any()) } returns SortOption.MANUAL
         every { prefs.getShowCompletedTasks() } returns true
         every { prefs.getCollapsedSectionIds() } returns emptySet()
+        every { prefs.isTaskSheetMetadataExpanded() } returns true
 
         val sectionUseCases =
             mockk<TaskSectionUseCases>(relaxed = true) {

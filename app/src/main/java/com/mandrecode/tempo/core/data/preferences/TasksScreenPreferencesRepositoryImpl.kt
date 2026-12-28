@@ -72,12 +72,19 @@ class TasksScreenPreferencesRepositoryImpl
             }
         }
 
+        override fun isTaskSheetMetadataExpanded(): Boolean = prefs.getBoolean(KEY_TASK_SHEET_METADATA_EXPANDED, true)
+
+        override fun setTaskSheetMetadataExpanded(expanded: Boolean) {
+            prefs.edit { putBoolean(KEY_TASK_SHEET_METADATA_EXPANDED, expanded) }
+        }
+
         companion object {
             private const val PREFS_NAME = "tasks_screen_prefs"
             private const val KEY_SHOW_COMPLETED_TASKS = "show_completed_tasks"
             private const val KEY_SORT_OPTION_PREFIX = "sort_option_"
             private const val KEY_SELECTED_CATEGORY_ID = "selected_category_id"
             private const val KEY_COLLAPSED_SECTION_IDS = "collapsed_section_ids"
+            private const val KEY_TASK_SHEET_METADATA_EXPANDED = "task_sheet_metadata_expanded"
 
             private fun sortOptionKey(categoryId: Long): String = "$KEY_SORT_OPTION_PREFIX$categoryId"
         }

@@ -539,6 +539,7 @@ internal fun TasksViewModel.showTaskDialog(
 
         mutableUiState.update {
             it.copy(
+                isTaskSheetMetadataExpanded = tasksScreenPreferencesRepository.isTaskSheetMetadataExpanded(),
                 taskForm =
                     buildInitialTaskFormState(
                         task = task,

@@ -43,4 +43,10 @@ interface TasksScreenPreferencesRepository {
 
     /** Forgets collapsed ids that are not in [existingIds]: sections gone with a category or an import. */
     fun pruneCollapsedSections(existingIds: Set<Long>)
+
+    /** Returns whether the top-level task editor metadata block opens expanded (default true). */
+    fun isTaskSheetMetadataExpanded(): Boolean
+
+    /** Persists the user's expanded/collapsed preference for the task editor metadata block. */
+    fun setTaskSheetMetadataExpanded(expanded: Boolean)
 }
