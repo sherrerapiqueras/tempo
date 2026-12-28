@@ -736,8 +736,14 @@ class HabitBottomSheetTest {
             .performScrollTo()
             .performClick()
 
-        composeTestRule.onNodeWithTag(CHAIN_ADD_PICKER_CARD_TEST_TAG).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Push-ups").assertIsDisplayed()
+        composeTestRule
+            .onNodeWithTag(CHAIN_ADD_PICKER_CARD_TEST_TAG)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule
+            .onNodeWithText("Push-ups")
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 
     @Test

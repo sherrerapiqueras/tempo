@@ -90,12 +90,12 @@ class HabitChainSheetTest {
         }
 
         composeTestRule.onNodeWithTag(CHAIN_ADD_HABIT_BUTTON_TEST_TAG).performScrollTo().performClick()
-        composeTestRule.onNodeWithTag(CHAIN_ADD_PICKER_CARD_TEST_TAG).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Stretch").assertIsDisplayed()
+        composeTestRule.onNodeWithTag(CHAIN_ADD_PICKER_CARD_TEST_TAG).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Stretch").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Quit sugar").assertDoesNotExist()
-        composeTestRule.onNodeWithTag(CHAIN_CREATE_NEW_HABIT_BUTTON_TEST_TAG).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(CHAIN_CREATE_NEW_HABIT_BUTTON_TEST_TAG).performScrollTo().assertIsDisplayed()
 
-        composeTestRule.onNodeWithText("Stretch").performClick()
+        composeTestRule.onNodeWithText("Stretch").performScrollTo().performClick()
         composeTestRule.runOnIdle { assertThat(addedId).isEqualTo(1L) }
     }
 
