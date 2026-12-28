@@ -134,10 +134,6 @@ internal fun PlanTaskRow(
             subtasks = row.subtasks,
             isSubtasksExpanded = isSubtasksExpanded,
             onToggleSubtasksExpansion = { isSubtasksExpanded = it },
-            // The sheet asks one question of every row — which day? — and an "add a step" button
-            // beside the answer is a different job offered in the middle of this one. The full
-            // editor is still a tap on the card away for anyone who wants it.
-            showAddSubtaskAction = false,
             footer = chipBand,
             trailingContent = if (roomToSit) chipColumn else null,
             // Beside, the card is two columns of similar height and the three parts read as one

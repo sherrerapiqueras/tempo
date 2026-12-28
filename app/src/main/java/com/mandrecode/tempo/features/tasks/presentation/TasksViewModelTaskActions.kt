@@ -69,14 +69,14 @@ internal fun TasksViewModel.createOrUpdateTask(
     val sanitized = sanitizePeriodicityFields()
 
     if (taskToEdit != null) {
-        val shouldUnlink =
-            taskToEdit.parentTaskId != null && categoryId != taskToEdit.categoryId
+        val isSubtask = taskToEdit.parentTaskId != null
+        val effectiveCategoryId = if (isSubtask) taskToEdit.categoryId else categoryId
         val editFields = taskToEdit.editFieldsFrom(sanitized)
         val updatedTask =
             taskToEdit.copy(
                 title = title,
                 description = description,
-                categoryId = categoryId,
+                categoryId = effectiveCategoryId,
                 priority = editFields.priority,
                 reminderDate = editFields.reminderDate,
                 periodicity = editFields.periodicity,
@@ -84,36 +84,61 @@ internal fun TasksViewModel.createOrUpdateTask(
                 repeatDays = editFields.repeatDays,
                 monthDayOption = editFields.monthDayOption,
                 periodicityEndDate = editFields.periodicityEndDate,
-                parentTaskId = if (shouldUnlink) null else taskToEdit.parentTaskId,
+                parentTaskId = taskToEdit.parentTaskId,
             )
         val withSection =
-            updatedTask.copy(sectionId = resolvedFormSectionId(categoryId, updatedTask.parentTaskId))
+            updatedTask.copy(sectionId = resolvedFormSectionId(effectiveCategoryId, updatedTask.parentTaskId))
         updateTask(withSection, comesFromDialog = !autoSave)
     } else {
-        val newTask =
-            Task(
-                title = title,
-                description = description,
-                categoryId = categoryId,
-                priority = sanitized.priority,
-                reminderDate = sanitized.reminderDate,
-                periodicity = sanitized.periodicity,
-                periodicityInterval = sanitized.periodicityInterval,
-                repeatDays = sanitized.repeatDays,
-                monthDayOption = sanitized.monthDayOption,
-                periodicityEndDate = sanitized.periodicityEndDate,
-                parentTaskId = parentTaskId,
-                sectionId = resolvedFormSectionId(categoryId, parentTaskId),
-            )
-        addTask(newTask, pendingAttachments = mutableUiState.value.taskForm.attachments)
-
-        if (parentTaskId != null) {
-            expandTask(parentTaskId)
-        }
+        persistNewTask(
+            title = title,
+            description = description,
+            categoryId = categoryId,
+            parentTaskId = parentTaskId,
+            sanitized = sanitized,
+        )
     }
 
     if (!autoSave) {
-        hideTaskDialog()
+        hideTaskDialog(discardPendingAttachments = false)
+    }
+}
+
+private fun TasksViewModel.persistNewTask(
+    title: String,
+    description: String,
+    categoryId: Long,
+    parentTaskId: Long?,
+    sanitized: TaskFormState,
+) {
+    val newTask =
+        Task(
+            title = title,
+            description = description,
+            categoryId = categoryId,
+            priority = sanitized.priority,
+            reminderDate = sanitized.reminderDate,
+            periodicity = sanitized.periodicity,
+            periodicityInterval = sanitized.periodicityInterval,
+            repeatDays = sanitized.repeatDays,
+            monthDayOption = sanitized.monthDayOption,
+            periodicityEndDate = sanitized.periodicityEndDate,
+            parentTaskId = parentTaskId,
+            sectionId = resolvedFormSectionId(categoryId, parentTaskId),
+        )
+    val draftSubtasks = mutableUiState.value.taskForm.draftSubtasks
+    if (draftSubtasks.isNotEmpty() && parentTaskId == null) {
+        addTaskWithDraftSubtasks(
+            parentTask = newTask,
+            parentPendingAttachments = mutableUiState.value.taskForm.attachments,
+            draftSubtasks = draftSubtasks,
+        )
+    } else {
+        addTask(newTask, pendingAttachments = mutableUiState.value.taskForm.attachments)
+    }
+
+    if (parentTaskId != null) {
+        expandTask(parentTaskId)
     }
 }
 
@@ -273,10 +298,18 @@ internal fun TasksViewModel.updateTask(
                         }
 
                     mutableUiState.update { currentState ->
-                        if (comesFromDialog) {
-                            currentState.copy(taskForm = TaskFormState())
-                        } else {
-                            currentState
+                        when {
+                            comesFromDialog -> {
+                                currentState.copy(taskForm = TaskFormState())
+                            }
+
+                            currentState.taskForm.editingTask?.id == task.id -> {
+                                currentState.copy(taskForm = currentState.taskForm.copy(editingTask = task))
+                            }
+
+                            else -> {
+                                currentState
+                            }
                         }
                     }
 
@@ -325,12 +358,19 @@ internal fun TasksViewModel.cancelDeleteTask() {
 
 internal fun TasksViewModel.confirmDeleteTask(task: Task) {
     deleteTask(task)
-    mutableUiState.update {
-        it.copy(
+    mutableUiState.update { state ->
+        val sub = state.taskForm.subtaskEditor
+        val returnToParent = sub?.editingSubtask?.id == task.id && sub.enteredFromParent
+        state.copy(
             showDeleteTaskConfirmationDialog = false,
             taskToDelete = null,
             taskToDeleteSubtasksCount = 0,
-            taskForm = TaskFormState(),
+            taskForm =
+                if (returnToParent) {
+                    state.taskForm.copy(subtaskEditor = null)
+                } else {
+                    TaskFormState()
+                },
         )
     }
 }
@@ -421,10 +461,10 @@ private suspend fun TasksViewModel.handleToggleResult(
 }
 
 internal suspend fun TasksViewModel.refreshEditingTaskIfNeeded(toggledTaskId: Long) {
-    val editingId =
-        mutableUiState.value.taskForm.editingTask
-            ?.id
-    if (editingId != toggledTaskId) return
+    val form = mutableUiState.value.taskForm
+    val matchesParent = form.editingTask?.id == toggledTaskId
+    val matchesSubtask = form.subtaskEditor?.editingSubtask?.id == toggledTaskId
+    if (!matchesParent && !matchesSubtask) return
     val refreshed =
         try {
             taskRepository.getTaskById(toggledTaskId)
@@ -434,11 +474,21 @@ internal suspend fun TasksViewModel.refreshEditingTaskIfNeeded(toggledTaskId: Lo
             null
         }
     if (refreshed != null) {
-        mutableUiState.update {
-            it.copy(
+        mutableUiState.update { state ->
+            val currentForm = state.taskForm
+            state.copy(
                 taskForm =
-                    it.taskForm.copy(
-                        editingTask = refreshed,
+                    currentForm.copy(
+                        editingTask =
+                            if (currentForm.editingTask?.id == toggledTaskId) refreshed else currentForm.editingTask,
+                        subtaskEditor =
+                            currentForm.subtaskEditor?.let { sub ->
+                                if (sub.editingSubtask?.id == toggledTaskId) {
+                                    sub.copy(editingSubtask = refreshed, isCompleted = refreshed.isCompleted)
+                                } else {
+                                    sub
+                                }
+                            },
                     ),
             )
         }
@@ -469,10 +519,11 @@ internal fun TasksViewModel.showTaskDialog(
     }
     pendingOriginalReminderDate = null
     viewModelScope.launch {
+        val resolvedParentId = task?.parentTaskId ?: parentTaskId
         val parentTask =
-            if (parentTaskId != null) {
+            if (resolvedParentId != null) {
                 try {
-                    taskRepository.getTaskById(parentTaskId)
+                    taskRepository.getTaskById(resolvedParentId)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -486,31 +537,77 @@ internal fun TasksViewModel.showTaskDialog(
                 null
             }
 
-        val editorSessionId = ++nextEditorSessionId
         mutableUiState.update {
             it.copy(
                 taskForm =
-                    TaskFormState(
-                        isVisible = true,
-                        editorSessionId = editorSessionId,
-                        editingTask = task,
-                        priority = task?.priority,
-                        reminderDate = task?.reminderDate,
-                        periodicity = task?.periodicity,
-                        periodicityInterval = task?.periodicityInterval ?: 1,
-                        repeatDays = task?.repeatDays?.toPersistentSet(),
-                        monthDayOption = task?.monthDayOption,
-                        periodicityEndDate = task?.periodicityEndDate,
+                    buildInitialTaskFormState(
+                        task = task,
                         parentTaskId = parentTaskId,
                         parentTask = parentTask,
-                        sectionId = task?.sectionId ?: sectionId,
+                        sectionId = sectionId,
                     ),
             )
         }
     }
 }
 
-internal fun TasksViewModel.hideTaskDialog() {
+private fun TasksViewModel.buildInitialTaskFormState(
+    task: Task?,
+    parentTaskId: Long?,
+    parentTask: Task?,
+    sectionId: Long? = null,
+): TaskFormState {
+    val editorSessionId = ++nextEditorSessionId
+    if (task != null && task.parentTaskId != null) {
+        val subtaskSessionId = ++nextEditorSessionId
+        return TaskFormState(
+            isVisible = true,
+            editorSessionId = editorSessionId,
+            editingTask = parentTask,
+            priority = parentTask?.priority,
+            reminderDate = parentTask?.reminderDate,
+            periodicity = parentTask?.periodicity,
+            periodicityInterval = parentTask?.periodicityInterval ?: 1,
+            repeatDays = parentTask?.repeatDays?.toPersistentSet(),
+            monthDayOption = parentTask?.monthDayOption,
+            periodicityEndDate = parentTask?.periodicityEndDate,
+            parentTaskId = parentTask?.parentTaskId,
+            parentTask = parentTask,
+            sectionId = parentTask?.sectionId,
+            subtaskEditor =
+                TasksContract.SubtaskEditorState(
+                    editorSessionId = subtaskSessionId,
+                    enteredFromParent = false,
+                    editingSubtask = task,
+                    title = task.title,
+                    description = task.description,
+                    priority = task.priority,
+                    reminderDate = task.reminderDate,
+                    isCompleted = task.isCompleted,
+                ),
+        )
+    }
+    return TaskFormState(
+        isVisible = true,
+        editorSessionId = editorSessionId,
+        editingTask = task,
+        priority = task?.priority,
+        reminderDate = task?.reminderDate,
+        periodicity = task?.periodicity,
+        periodicityInterval = task?.periodicityInterval ?: 1,
+        repeatDays = task?.repeatDays?.toPersistentSet(),
+        monthDayOption = task?.monthDayOption,
+        periodicityEndDate = task?.periodicityEndDate,
+        parentTaskId = parentTaskId,
+        parentTask = parentTask,
+        sectionId = task?.sectionId ?: sectionId,
+    )
+}
+
+internal fun TasksViewModel.hideTaskDialog(discardPendingAttachments: Boolean = true) {
+    if (discardPendingAttachments) {
+        discardUnsavedAttachmentsForClosedForm(mutableUiState.value.taskForm)
+    }
     pendingOriginalReminderDate = null
     mutableUiState.update {
         it.copy(taskForm = TaskFormState())
@@ -518,11 +615,33 @@ internal fun TasksViewModel.hideTaskDialog() {
 }
 
 internal fun TasksViewModel.onSetPriority(priority: Priority) {
-    mutableUiState.update { it.copy(taskForm = it.taskForm.copy(priority = priority)) }
+    mutableUiState.update { state ->
+        val form = state.taskForm
+        val sub = form.subtaskEditor
+        state.copy(
+            taskForm =
+                if (sub != null) {
+                    form.copy(subtaskEditor = sub.copy(priority = priority))
+                } else {
+                    form.copy(priority = priority)
+                },
+        )
+    }
 }
 
 internal fun TasksViewModel.onClearPriority() {
-    mutableUiState.update { it.copy(taskForm = it.taskForm.copy(priority = null)) }
+    mutableUiState.update { state ->
+        val form = state.taskForm
+        val sub = form.subtaskEditor
+        state.copy(
+            taskForm =
+                if (sub != null) {
+                    form.copy(subtaskEditor = sub.copy(priority = null))
+                } else {
+                    form.copy(priority = null)
+                },
+        )
+    }
 }
 
 internal fun TasksViewModel.onSetPeriodicity(periodicity: Periodicity) {
@@ -608,23 +727,16 @@ internal fun TasksViewModel.openTaskFromNotificationInternal(
             pendingOriginalReminderDate =
                 originalReminderDate?.let { taskId to it }
             val sortOption = tasksScreenPreferencesRepository.getSortOption(task.categoryId)
-            val editorSessionId = ++nextEditorSessionId
+            val parentTask = task.parentTaskId?.let { taskRepository.getTaskById(it) }
             mutableUiState.update {
                 it.copy(
                     selectedCategoryId = task.categoryId,
                     sortOption = sortOption,
                     taskForm =
-                        TaskFormState(
-                            isVisible = true,
-                            editorSessionId = editorSessionId,
-                            editingTask = task,
-                            priority = task.priority,
-                            reminderDate = task.reminderDate,
-                            periodicity = task.periodicity,
-                            periodicityInterval = task.periodicityInterval,
-                            repeatDays = task.repeatDays?.toPersistentSet(),
-                            monthDayOption = task.monthDayOption,
-                            periodicityEndDate = task.periodicityEndDate,
+                        buildInitialTaskFormState(
+                            task = task,
+                            parentTaskId = task.parentTaskId,
+                            parentTask = parentTask,
                         ),
                 )
             }
@@ -642,29 +754,40 @@ internal fun TasksViewModel.setReminder(
     val newReminderDate = LocalDateTime(year, month, day, hour, minute)
     mutableUiState.update {
         val form = it.taskForm
+        val sub = form.subtaskEditor
         it.copy(
             taskForm =
-                form.copy(
-                    reminderDate = newReminderDate,
-                    // An end date before the first occurrence means nothing, so it doesn't stay.
-                    periodicityEndDate = form.periodicityEndDate?.takeIf { end -> end >= newReminderDate.date },
-                ),
+                if (sub != null) {
+                    form.copy(subtaskEditor = sub.copy(reminderDate = newReminderDate))
+                } else {
+                    form.copy(
+                        reminderDate = newReminderDate,
+                        // An end date before the first occurrence means nothing, so it doesn't stay.
+                        periodicityEndDate = form.periodicityEndDate?.takeIf { end -> end >= newReminderDate.date },
+                    )
+                },
         )
     }
 }
 
 internal fun TasksViewModel.clearReminder() {
     mutableUiState.update {
+        val form = it.taskForm
+        val sub = form.subtaskEditor
         it.copy(
             taskForm =
-                it.taskForm.copy(
-                    reminderDate = null,
-                    periodicity = null,
-                    periodicityInterval = 1,
-                    repeatDays = null,
-                    monthDayOption = null,
-                    periodicityEndDate = null,
-                ),
+                if (sub != null) {
+                    form.copy(subtaskEditor = sub.copy(reminderDate = null))
+                } else {
+                    form.copy(
+                        reminderDate = null,
+                        periodicity = null,
+                        periodicityInterval = 1,
+                        repeatDays = null,
+                        monthDayOption = null,
+                        periodicityEndDate = null,
+                    )
+                },
         )
     }
 }
@@ -695,12 +818,24 @@ internal fun TasksViewModel.collapseTask(taskId: Long) {
 
 internal fun TasksViewModel.clearTaskErrors() {
     mutableUiState.update { state ->
-        if (state.taskForm.titleError == null && state.taskForm.descriptionError == null) {
-            state
-        } else {
-            state.copy(
-                taskForm = state.taskForm.copy(titleError = null, descriptionError = null),
-            )
+        val form = state.taskForm
+        val sub = form.subtaskEditor
+        when {
+            sub != null && (sub.titleError != null || sub.descriptionError != null) -> {
+                state.copy(
+                    taskForm = form.copy(subtaskEditor = sub.copy(titleError = null, descriptionError = null)),
+                )
+            }
+
+            sub == null && (form.titleError != null || form.descriptionError != null) -> {
+                state.copy(
+                    taskForm = form.copy(titleError = null, descriptionError = null),
+                )
+            }
+
+            else -> {
+                state
+            }
         }
     }
 }

@@ -366,7 +366,6 @@ private fun AgendaRow(
                 onToggleSubtasksExpansion = {
                     onEvent(FocusContract.UiEvent.ToggleSubtasksExpanded(entry.task.id))
                 },
-                onAddSubtask = { onEvent(FocusContract.UiEvent.AddSubtask(it)) },
             )
         }
     }

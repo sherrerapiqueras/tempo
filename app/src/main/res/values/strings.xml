@@ -847,4 +847,13 @@
         <item quantity="one">You are %1$d step away from unlocking feature flags.</item>
         <item quantity="other">You are %1$d steps away from unlocking feature flags.</item>
     </plurals>
+    <string name="subtasks_section_title">Subtasks</string>
+    <string name="add_subtask_short">Add</string>
+    <string name="open_subtask">Open subtask</string>
+    <string name="back_to_parent_task">Back to %1$s</string>
+    <string name="subtask_label">Subtask of</string>
+    <string name="new_subtask_label">New subtask in</string>
+    <string name="draft_subtask_in_label">Draft in</string>
+    <string name="draft_subtask_badge">Draft</string>
+    <string name="delete_subtask">Delete subtask</string>
 </resources>

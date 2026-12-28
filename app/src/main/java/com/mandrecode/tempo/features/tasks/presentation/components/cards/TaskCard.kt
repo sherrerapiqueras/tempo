@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.ui.components.CardGroupPosition
+import com.mandrecode.tempo.core.ui.components.ConnectedCardGap
 import com.mandrecode.tempo.core.ui.components.cardFrostColor
 import com.mandrecode.tempo.core.ui.components.glassCardElevation
 import com.mandrecode.tempo.core.ui.components.selectedContainerColor
@@ -137,8 +138,7 @@ fun TaskItem(
     onEdit: (Task) -> Unit,
     modifier: Modifier = Modifier,
     onToggleSubtasksExpansion: (Boolean) -> Unit = {},
-    onAddSubtask: (Long) -> Unit = {},
-    onReorderSubtasks: (fromIndex: Int, toIndex: Int, subtasks: List<Task>) -> Unit = { _, _, _ -> },
+    onReorderSubtasks: ((fromIndex: Int, toIndex: Int, subtasks: List<Task>) -> Unit)? = null,
     subtasks: List<Task> = emptyList(),
     isSubtasksExpanded: Boolean = true,
     initialDescriptionExpanded: Boolean = false,
@@ -180,12 +180,6 @@ fun TaskItem(
      * — and there the three parts want centring on each other instead of hanging from the top edge.
      */
     verticalAlignment: Alignment.Vertical = Alignment.Top,
-    /**
-     * On by default, because in a list of work "break this down" is always a reasonable next move.
-     * Off where the card is on screen to be answered rather than worked on — a surface asking one
-     * question of every row has no business offering a second.
-     */
-    showAddSubtaskAction: Boolean = true,
     /** Where this card sits in a connected run of cards; its corners follow. */
     groupPosition: CardGroupPosition = CardGroupPosition.SINGLE,
 ) {
@@ -475,28 +469,6 @@ fun TaskItem(
                                 )
                             }
                         }
-
-                        // Not on a card that is itself a step of something. Tasks nests exactly one
-                        // level — only top-level tasks become cards, and a subtask row draws no
-                        // children of its own — so a task added under a subtask would exist with
-                        // nowhere in Tasks to show it. Focus is where this bites: it gives a dated
-                        // subtask its own card when the parent is off the day, and that card carried
-                        // the same button as any other.
-                        //
-                        // And not where the surrounding surface has asked its own question of the row.
-                        if (task.parentTaskId == null && showAddSubtaskAction) {
-                            IconButton(
-                                onClick = { onAddSubtask(task.id) },
-                                modifier = Modifier.size(48.dp),
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_add_row_below),
-                                    contentDescription = stringResource(R.string.add_subtask),
-                                    modifier = Modifier.size(24.dp),
-                                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                                )
-                            }
-                        }
                     }
                 }
 
@@ -513,29 +485,25 @@ fun TaskItem(
                 exit = shrinkVertically(spring(stiffness = Spring.StiffnessMedium)) + fadeOut(),
             ) {
                 val density = LocalDensity.current
+                val canReorderSubtasks = onReorderSubtasks != null && subtasks.size > 1
                 var draggedIndex by remember { mutableIntStateOf(-1) }
                 var dragOffset by remember { mutableFloatStateOf(0f) }
                 var targetIndex by remember { mutableIntStateOf(-1) }
                 var measuredItemHeight by remember { mutableFloatStateOf(0f) }
-                val spacingPx = remember(density) { with(density) { 8.dp.toPx() } }
+                val spacingPx = remember(density) { with(density) { ConnectedCardGap.toPx() } }
 
                 Column(
                     modifier =
                         Modifier
                             .fillMaxWidth()
                             .padding(start = 16.dp, end = 16.dp, bottom = 16.dp, top = 0.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(ConnectedCardGap),
                 ) {
                     subtasks.forEachIndexed { index, subtask ->
                         val isDragging = draggedIndex == index
                         val isTarget = targetIndex == index
-
-                        SubtaskItem(
-                            subtask = subtask,
-                            onToggleCompletion = onToggleCompletion,
-                            onEdit = onEdit,
-                            haptic = haptic,
-                            modifier =
+                        val dragModifier =
+                            if (canReorderSubtasks) {
                                 Modifier
                                     .onSizeChanged { size ->
                                         if (measuredItemHeight == 0f) {
@@ -593,7 +561,19 @@ fun TaskItem(
                                                 targetIndex = -1
                                             },
                                         )
-                                    },
+                                    }
+                            } else {
+                                Modifier
+                            }
+
+                        SubtaskItem(
+                            subtask = subtask,
+                            onToggleCompletion = onToggleCompletion,
+                            onEdit = onEdit,
+                            haptic = haptic,
+                            groupPosition = CardGroupPosition.of(index, subtasks.size),
+                            reorderable = canReorderSubtasks,
+                            modifier = dragModifier,
                         )
                     }
                 }

@@ -140,6 +140,7 @@ class TasksScreenTest {
                     every { repository.getAllSections() } returns flowOf(emptyList())
                 },
                 kotlin.time.Clock.System,
+                mockk(relaxed = true),
             )
     }
 
@@ -205,6 +206,7 @@ class TasksScreenTest {
                     every { repository.getAllSections() } returns flowOf(emptyList())
                 },
                 kotlin.time.Clock.System,
+                mockk(relaxed = true),
             )
 
         composeTestRule.setContent {

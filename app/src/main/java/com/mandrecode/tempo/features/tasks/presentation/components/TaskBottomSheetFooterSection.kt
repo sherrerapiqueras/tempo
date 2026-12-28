@@ -13,18 +13,20 @@ internal fun TaskBottomSheetFooter(
     onDelete: (() -> Unit)?,
     onRequestDismiss: () -> Unit,
     onConfirmClick: () -> Unit,
+    isSubtask: Boolean = false,
 ) {
     EditorBottomSheetFooter(
         hasDeleteAction = isEditingTask && onDelete != null,
-        deleteLabel = stringResource(R.string.delete_task),
+        deleteLabel =
+            stringResource(if (isSubtask) R.string.delete_subtask else R.string.delete_task),
         onDelete = onDelete,
         autoSaveEnabled = autoSaveEnabled,
         confirmEnabled = taskTitle.isNotBlank(),
         confirmLabel =
-            if (isEditingTask) {
-                stringResource(R.string.update)
-            } else {
-                stringResource(R.string.add_task)
+            when {
+                isEditingTask -> stringResource(R.string.update)
+                isSubtask -> stringResource(R.string.add_subtask)
+                else -> stringResource(R.string.add_task)
             },
         onRequestDismiss = onRequestDismiss,
         onConfirmClick = onConfirmClick,

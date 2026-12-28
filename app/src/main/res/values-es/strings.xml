@@ -872,4 +872,13 @@
         <item quantity="many">Estás a %1$d pasos de desbloquear los Feature Flags.</item>
         <item quantity="other">Estás a %1$d pasos de desbloquear los Feature Flags.</item>
     </plurals>
+    <string name="subtasks_section_title">Subtareas</string>
+    <string name="add_subtask_short">Añadir</string>
+    <string name="open_subtask">Abrir subtarea</string>
+    <string name="back_to_parent_task">Volver a %1$s</string>
+    <string name="subtask_label">Subtarea de</string>
+    <string name="new_subtask_label">Nueva subtarea en</string>
+    <string name="draft_subtask_in_label">Borrador en</string>
+    <string name="draft_subtask_badge">Borrador</string>
+    <string name="delete_subtask">Eliminar subtarea</string>
 </resources>

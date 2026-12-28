@@ -52,6 +52,18 @@ internal data class TaskBottomSheetBodyState(
     val isPriorityReadOnly: Boolean,
     /** The selected category's sections (#61); the Section row is hidden when there are none. */
     val sections: List<TaskSection> = emptyList(),
+    /** True when the active pane is creating or editing a subtask (hides Category/Section/Periodicity/Subtasks). */
+    val isSubtaskPane: Boolean = false,
+    /** Direct subtasks for a persisted top-level task (#633). */
+    val subtasks: List<Task> = emptyList(),
+    /** In-memory draft subtasks while creating a new unsaved parent task (#633). */
+    val draftSubtasks: List<TasksContract.SubtaskDraft> = emptyList(),
+    /** Attachments belonging to the currently displayed pane (parent or subtask). */
+    val attachments: List<TaskAttachment> = emptyList(),
+    val attachmentErrors: List<Int> = emptyList(),
+    val priority: Priority? = null,
+    val titleErrorRes: Int? = null,
+    val descriptionErrorRes: Int? = null,
 )
 
 internal data class TaskBottomSheetBodyActions(
@@ -72,6 +84,38 @@ internal data class TaskBottomSheetBodyActions(
     val attachmentActions: TaskAttachmentActions? = null,
     val onSelectSection: (Long?) -> Unit = {},
     val onSetPeriodicityEndDate: (LocalDate?) -> Unit = {},
+    val subtaskSectionActions: TaskSubtaskSectionActions? = null,
+)
+
+/** Callbacks exposed by [TaskBottomSheetSubtasksSection] inside the parent task sheet (#633). */
+internal data class TaskSubtaskSectionActions(
+    val onAddSubtask: () -> Unit,
+    val onOpenSubtask: (Task) -> Unit,
+    val onToggleSubtask: (Task) -> Unit,
+    val onReorderSubtasks: (fromIndex: Int, toIndex: Int, subtasks: List<Task>) -> Unit,
+    val onOpenDraftSubtask: (Long) -> Unit,
+    val onToggleDraftSubtask: (Long) -> Unit,
+    val onReorderDraftSubtasks: (fromIndex: Int, toIndex: Int) -> Unit,
+)
+
+/** Optional host callbacks wiring in-sheet subtask navigation & drafts (#633). */
+data class TaskSheetSubtaskHostActions(
+    val onOpenSubtask: (subtask: Task, parentTitle: String, parentDescription: String, parentCategoryId: Long) -> Unit,
+    val onOpenDraftSubtask: (
+        draftTempId: Long,
+        parentTitle: String,
+        parentDescription: String,
+        parentCategoryId: Long,
+    ) -> Unit,
+    val onOpenNewSubtask: (parentTitle: String, parentDescription: String, parentCategoryId: Long) -> Unit,
+    val onReturnToParent: () -> Unit,
+    val onSaveSubtask: (title: String, description: String, autoSave: Boolean) -> Unit,
+    val onToggleSubtaskCompletion: (Task) -> Unit,
+    val onReorderSubtasks: (fromIndex: Int, toIndex: Int, subtasks: List<Task>) -> Unit,
+    val onToggleDraftSubtaskCompletion: (Long) -> Unit,
+    val onReorderDraftSubtasks: (fromIndex: Int, toIndex: Int) -> Unit,
+    val onDeleteDraftSubtask: (Long) -> Unit,
+    val onDeleteSubtask: (Task) -> Unit,
 )
 
 /** What the attachments section can ask for; the section is only shown when the host provides it. */

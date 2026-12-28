@@ -48,10 +48,13 @@ class FocusTaskEditorTest {
     fun askingForTheSameTaskAgainDuringThePanesExit_reopensTheForm() {
         val viewModel = tasksViewModel()
         var isRequested by mutableStateOf(true)
+        val sampleTask =
+            com.mandrecode.tempo.features.tasks.domain.model
+                .Task(id = 1L, title = "Sample", description = "")
         composeTestRule.setContent {
             TempoTheme {
                 FocusTaskEditor(
-                    target = FocusContract.TaskEditorTarget.NewSubtask(parentTaskId = 1),
+                    target = FocusContract.TaskEditorTarget.Existing(task = sampleTask),
                     onDismiss = {},
                     placement = SheetPlacement.DockedPane,
                     dismissRequestKey = 0,
@@ -76,10 +79,13 @@ class FocusTaskEditorTest {
     private fun recreatingTheScreenKeepsTheDraft(placement: SheetPlacement) {
         val viewModel = tasksViewModel()
         val restorationTester = StateRestorationTester(composeTestRule)
+        val sampleTask =
+            com.mandrecode.tempo.features.tasks.domain.model
+                .Task(id = 1L, title = "", description = "")
         restorationTester.setContent {
             TempoTheme {
                 FocusTaskEditor(
-                    target = FocusContract.TaskEditorTarget.NewSubtask(parentTaskId = 1),
+                    target = FocusContract.TaskEditorTarget.Existing(task = sampleTask),
                     onDismiss = {},
                     placement = placement,
                     dismissRequestKey = 0,
@@ -127,6 +133,7 @@ class FocusTaskEditorTest {
                 every { repository.getAllSections() } returns flowOf(emptyList())
             },
             kotlin.time.Clock.System,
+            mockk(relaxed = true),
         )
     }
 }

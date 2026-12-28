@@ -95,6 +95,14 @@ object TasksContract {
         val parentTask: Task? = null,
         /** The section the task will be saved into (#61), or null for unsectioned. */
         val sectionId: Long? = null,
+        /** Stashed parent draft fields so unsaved edits survive sliding into a subtask (#633). */
+        val draftTitle: String = "",
+        val draftDescription: String = "",
+        val draftCategoryId: Long? = null,
+        /** In-memory subtasks captured while creating a new unsaved parent task (#633). */
+        val draftSubtasks: ImmutableList<SubtaskDraft> = persistentListOf(),
+        /** Active subtask pane inside the same sheet; null when viewing the parent task (#633). */
+        val subtaskEditor: SubtaskEditorState? = null,
         @StringRes val titleError: Int? = null,
         @StringRes val descriptionError: Int? = null,
         /**
@@ -108,6 +116,32 @@ object TasksContract {
          * multi-file pick is listed. Cleared by the next attachment action.
          */
         val attachmentErrors: ImmutableList<Int> = persistentListOf(),
+    )
+
+    data class SubtaskDraft(
+        val tempId: Long,
+        val title: String,
+        val description: String = "",
+        val priority: Priority? = null,
+        val reminderDate: LocalDateTime? = null,
+        val isCompleted: Boolean = false,
+        val attachments: ImmutableList<TaskAttachment> = persistentListOf(),
+    )
+
+    data class SubtaskEditorState(
+        val editorSessionId: Long = 0L,
+        val enteredFromParent: Boolean = true,
+        val editingSubtask: Task? = null,
+        val editingDraftTempId: Long? = null,
+        val title: String = "",
+        val description: String = "",
+        val priority: Priority? = null,
+        val reminderDate: LocalDateTime? = null,
+        val isCompleted: Boolean = false,
+        val attachments: ImmutableList<TaskAttachment> = persistentListOf(),
+        val attachmentErrors: ImmutableList<Int> = persistentListOf(),
+        @StringRes val titleError: Int? = null,
+        @StringRes val descriptionError: Int? = null,
     )
 
     data class CategoryFormState(
@@ -347,6 +381,48 @@ object TasksContract {
 
         data class DismissDeletionUndo(
             val token: Long,
+        ) : UiEvent
+
+        // In-sheet subtask navigation & draft events (#633)
+        data class OpenSubtaskEditor(
+            val subtask: Task,
+            val parentTitle: String,
+            val parentDescription: String,
+            val parentCategoryId: Long,
+        ) : UiEvent
+
+        data class OpenDraftSubtaskEditor(
+            val draftTempId: Long,
+            val parentTitle: String,
+            val parentDescription: String,
+            val parentCategoryId: Long,
+        ) : UiEvent
+
+        data class OpenNewSubtaskEditor(
+            val parentTitle: String,
+            val parentDescription: String,
+            val parentCategoryId: Long,
+        ) : UiEvent
+
+        data object ReturnToParentTask : UiEvent
+
+        data class SaveSubtask(
+            val title: String,
+            val description: String,
+            val autoSave: Boolean = false,
+        ) : UiEvent
+
+        data class ToggleDraftSubtaskCompletion(
+            val tempId: Long,
+        ) : UiEvent
+
+        data class ReorderDraftSubtasks(
+            val fromIndex: Int,
+            val toIndex: Int,
+        ) : UiEvent
+
+        data class DeleteDraftSubtask(
+            val tempId: Long,
         ) : UiEvent
     }
 

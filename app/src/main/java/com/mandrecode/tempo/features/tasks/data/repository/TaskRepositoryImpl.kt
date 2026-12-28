@@ -51,14 +51,15 @@ class TaskRepositoryImpl
 
         override suspend fun insertTasks(tasks: List<Task>): List<Long> = taskDao.insertTasks(tasks.toEntity())
 
-        override suspend fun updateTask(task: Task) {
-            val oldTask = taskDao.getTaskById(task.id)
-            val entity = task.toEntity().withValidSection(oldTask)
-            if (oldTask != null && oldTask.categoryId != entity.categoryId) {
-                taskDao.updateSubtasksCategory(entity.id, entity.categoryId)
+        override suspend fun updateTask(task: Task) =
+            database.withTransaction {
+                val oldTask = taskDao.getTaskById(task.id)
+                val entity = task.toEntity().withValidSection(oldTask)
+                if (oldTask != null && oldTask.categoryId != entity.categoryId) {
+                    taskDao.updateSubtasksCategory(entity.id, entity.categoryId)
+                }
+                taskDao.updateTask(entity)
             }
-            taskDao.updateTask(entity)
-        }
 
         override suspend fun updateTasks(tasks: List<Task>) =
             database.withTransaction {

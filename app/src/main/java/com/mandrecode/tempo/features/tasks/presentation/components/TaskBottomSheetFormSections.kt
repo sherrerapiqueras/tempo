@@ -77,6 +77,7 @@ internal fun TaskBottomSheetBody(
     actions: TaskBottomSheetBodyActions,
     focusConfig: TaskBottomSheetFocusConfig,
 ) {
+    val isSubtask = state.isSubtaskPane || state.task?.parentTaskId != null
     Column {
         TaskTitleSection(
             state = state,
@@ -87,21 +88,25 @@ internal fun TaskBottomSheetBody(
         TaskDescriptionSection(
             descriptionState = descriptionState,
             linkVisualTransformation = descriptionLinkVisualTransformation,
-            descriptionError = state.formState.descriptionError,
+            descriptionError = state.descriptionErrorRes,
             onDescriptionChange = actions.onTaskDescriptionChanged,
             focusConfig = focusConfig,
         )
 
-        Spacer(modifier = Modifier.height(EDITOR_PROPERTY_ROW_GAP - EDITOR_TEXT_FIELD_BOTTOM_INSET))
+        if (!isSubtask) {
+            Spacer(modifier = Modifier.height(EDITOR_PROPERTY_ROW_GAP - EDITOR_TEXT_FIELD_BOTTOM_INSET))
 
-        TaskCategorySection(
-            state = state,
-            onSelectCategory = actions.onSelectCategory,
-        )
+            TaskCategorySection(
+                state = state,
+                onSelectCategory = actions.onSelectCategory,
+            )
 
-        TaskSectionSection(state = state, onSelectSection = actions.onSelectSection)
+            TaskSectionSection(state = state, onSelectSection = actions.onSelectSection)
 
-        Spacer(modifier = Modifier.height(EDITOR_PROPERTY_ROW_GAP))
+            Spacer(modifier = Modifier.height(EDITOR_PROPERTY_ROW_GAP))
+        } else {
+            Spacer(modifier = Modifier.height(EDITOR_PROPERTY_ROW_GAP - EDITOR_TEXT_FIELD_BOTTOM_INSET))
+        }
 
         TaskPrioritySection(
             state = state,
@@ -114,17 +119,30 @@ internal fun TaskBottomSheetBody(
         TaskReminderAndPeriodicitySection(
             state = state,
             actions = actions,
+            isSubtask = isSubtask,
         )
 
         actions.attachmentActions?.let { attachmentActions ->
             Spacer(modifier = Modifier.height(EDITOR_PROPERTY_ROW_GAP))
             TaskAttachmentsSection(
-                attachments = state.formState.attachments,
-                errors = state.formState.attachmentErrors,
+                attachments = state.attachments,
+                errors = state.attachmentErrors,
                 onAddAttachments = attachmentActions.onAddAttachments,
                 onRemoveAttachment = attachmentActions.onRemoveAttachment,
                 onAttachmentOpenFail = attachmentActions.onAttachmentOpenFail,
             )
+        }
+
+        if (!isSubtask) {
+            actions.subtaskSectionActions?.let { subtaskActions ->
+                Spacer(modifier = Modifier.height(EDITOR_PROPERTY_ROW_GAP))
+                TaskBottomSheetSubtasksSection(
+                    subtasks = state.subtasks,
+                    draftSubtasks = state.draftSubtasks,
+                    isParentCompleted = state.task?.isCompleted == true,
+                    actions = subtaskActions,
+                )
+            }
         }
     }
 }
@@ -156,7 +174,7 @@ private fun TaskTitleSection(
             placeholder = stringResource(R.string.task_title_placeholder),
             error =
                 when {
-                    state.formState.titleError != null -> stringResource(state.formState.titleError)
+                    state.titleErrorRes != null -> stringResource(state.titleErrorRes)
                     state.isTitleError -> stringResource(R.string.task_title_required)
                     else -> null
                 },
@@ -222,9 +240,6 @@ private fun TaskCategorySection(
     state: TaskBottomSheetBodyState,
     onSelectCategory: (Long) -> Unit,
 ) {
-    val isAddingNewSubtask = state.task == null && state.formState.parentTaskId != null
-    val categoryEnabled = !isAddingNewSubtask
-
     EditorPropertyRow(
         iconPainter = painterResource(R.drawable.ic_category),
         iconContentDescription = stringResource(R.string.category_label),
@@ -250,12 +265,7 @@ private fun TaskCategorySection(
                     checked = isSelected,
                     index = index,
                     count = state.categories.size,
-                    onClick = {
-                        if (categoryEnabled) {
-                            onSelectCategory(category.id)
-                        }
-                    },
-                    enabled = categoryEnabled,
+                    onClick = { onSelectCategory(category.id) },
                     icon = {
                         val iconRes =
                             category.icon?.let { iconName ->
@@ -282,7 +292,7 @@ private fun TaskSectionSection(
     state: TaskBottomSheetBodyState,
     onSelectSection: (Long?) -> Unit,
 ) {
-    val isSubtask = state.formState.parentTaskId != null || state.task?.parentTaskId != null
+    val isSubtask = state.isSubtaskPane || state.task?.parentTaskId != null
     // Moving the task to a category with sections (or out of one) opens and closes the row rather
     // than snapping it in; while it closes it keeps the sections it was showing.
     var shownSections by remember { mutableStateOf(state.sections) }
@@ -379,10 +389,10 @@ private fun TaskPrioritySection(
     ) {
         SelectorButtonGroup(
             options = Priority.priorities,
-            isChecked = { it == state.formState.priority },
+            isChecked = { it == state.priority },
             onClick = { priority ->
                 if (!state.isPriorityReadOnly) {
-                    if (state.formState.priority == priority) onClearPriority() else onSetPriority(priority)
+                    if (state.priority == priority) onClearPriority() else onSetPriority(priority)
                 }
             },
             label = { stringResource(it.titleResId) },
@@ -404,6 +414,7 @@ private fun TaskPrioritySection(
 private fun TaskReminderAndPeriodicitySection(
     state: TaskBottomSheetBodyState,
     actions: TaskBottomSheetBodyActions,
+    isSubtask: Boolean,
 ) {
     Column {
         if (state.formattedReminder != null) {
@@ -419,9 +430,8 @@ private fun TaskReminderAndPeriodicitySection(
                 )
             }
 
-            Spacer(modifier = Modifier.height(EDITOR_PROPERTY_ROW_GAP))
-
-            if ((state.task == null || state.task.parentTaskId == null) && state.formState.parentTaskId == null) {
+            if (!isSubtask) {
+                Spacer(modifier = Modifier.height(EDITOR_PROPERTY_ROW_GAP))
                 TaskPeriodicitySection(
                     state = state,
                     actions = actions,
