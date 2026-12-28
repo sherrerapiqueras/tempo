@@ -20,7 +20,7 @@ Capture to-dos in seconds, then organize them with categories, sections, priorit
 Built on Material You, with expressive motion. Start with Tempo's signature palette or match your wallpaper on supported devices, in light or dark.
 
 🛡️ <b>Private and offline</b>
-Tempo works completely offline and encrypts your data on your device — including anything you export as a backup. Your data never leaves your device. No accounts, no cloud sync, no ads, no tracking.
+Tempo works completely offline and keeps your data on your device, protected by Android's built-in encryption — with optional end-to-end encrypted Android Auto Backup and manual JSON export/import. No accounts, no ads, no tracking.
 
 <b>⭐ WHY TEMPO?</b>
 🎯 <b>Today first</b> — only what's due now, nothing else
@@ -28,6 +28,6 @@ Tempo works completely offline and encrypts your data on your device — includi
 🗓️ <b>Flexible</b> — routines for specific days of the week
 🔥 <b>Streaks</b> — watch your consistency build, day by day
 🔔 <b>Gentle reminders</b> — notifications that help, not nag
-🔐 <b>Encrypted and private</b> — a habit tracker and productivity app that truly works offline
+🔐 <b>Private by design</b> — a habit tracker and productivity app that truly works offline
 
 Start small, build chains and find your rhythm with Tempo — your focus timer, habit tracker, routine builder and to-do list, all in one.
