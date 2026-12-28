@@ -23,15 +23,18 @@ class BackupIdentityImportTest : BackupRepositoryTestBase() {
         runTest {
             val envelope = BackupEncryptionService().encrypt(readFixture("/backup/v2-backup.json"), testPassphrase)
             val envelopeJson = testJsonFormat.encodeToString(envelope.toDto())
-            val categories = mutableListOf<CategoryEntity>()
-            val tasks = mutableListOf<TaskEntity>()
-            val habits = mutableListOf<HabitEntity>()
-            coEvery { categoryDao.insertCategory(capture(categories)) } returns 0
-            coEvery { taskDao.insertTask(capture(tasks)) } returns 0
-            coEvery { habitDao.insertHabit(capture(habits)) } returns 0
+            val categoryBatches = mutableListOf<List<CategoryEntity>>()
+            val taskBatches = mutableListOf<List<TaskEntity>>()
+            val habitBatches = mutableListOf<List<HabitEntity>>()
+            coEvery { categoryDao.insertCategories(capture(categoryBatches)) } returns emptyList()
+            coEvery { taskDao.insertTasks(capture(taskBatches)) } returns emptyList()
+            coEvery { habitDao.insertHabits(capture(habitBatches)) } returns emptyList()
 
             val outcome = repository.importFromJson(envelopeJson, ImportMode.REPLACE, testPassphrase)
 
+            val categories = categoryBatches.single()
+            val tasks = taskBatches.single()
+            val habits = habitBatches.single()
             assertThat(outcome).isInstanceOf(ImportOutcome.Success::class.java)
             val work = categories.single { it.name == "Work" }
             assertThat(work.uid).isEqualTo("0195a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b")
@@ -59,12 +62,12 @@ class BackupIdentityImportTest : BackupRepositoryTestBase() {
                 }
             coEvery { categoryDao.getAllCategoriesSync() } returns identified
             val json = repository.exportJson()
-            val inserted = mutableListOf<CategoryEntity>()
-            coEvery { categoryDao.insertCategory(capture(inserted)) } returns 0
+            val insertedBatches = mutableListOf<List<CategoryEntity>>()
+            coEvery { categoryDao.insertCategories(capture(insertedBatches)) } returns emptyList()
 
             repository.importFromJson(json, ImportMode.REPLACE)
 
-            assertThat(inserted).containsExactlyElementsIn(identified)
+            assertThat(insertedBatches.single()).containsExactlyElementsIn(identified)
         }
 
     @Test
@@ -81,13 +84,15 @@ class BackupIdentityImportTest : BackupRepositoryTestBase() {
                 listOf(TaskEntity(id = 3, title = "T", description = "", categoryId = 7))
             coEvery { sectionDao.getAllSectionsSync() } returns emptyList()
             val json = repository.exportJson()
-            val categories = mutableListOf<CategoryEntity>()
-            val tasks = mutableListOf<TaskEntity>()
-            coEvery { categoryDao.insertCategory(capture(categories)) } returns 0
-            coEvery { taskDao.insertTask(capture(tasks)) } returns 0
+            val categoryBatches = mutableListOf<List<CategoryEntity>>()
+            val taskBatches = mutableListOf<List<TaskEntity>>()
+            coEvery { categoryDao.insertCategories(capture(categoryBatches)) } returns emptyList()
+            coEvery { taskDao.insertTasks(capture(taskBatches)) } returns emptyList()
 
             repository.importFromJson(json, ImportMode.REPLACE)
 
+            val categories = categoryBatches.single()
+            val tasks = taskBatches.single()
             val inbox = categories.single { it.isDefault }
             assertThat(inbox.uid).isEqualTo(DEFAULT_INBOX_UID)
             assertThat(tasks.single().categoryId).isEqualTo(inbox.id)
@@ -100,11 +105,12 @@ class BackupIdentityImportTest : BackupRepositoryTestBase() {
             val chain = localChains().single().copy(uid = CHAIN_UID, createdAt = 1_000L, updatedAt = 2_000L)
             coEvery { habitChainDao.getAllHabitChainsSync() } returns listOf(chain)
             val json = repository.exportJson()
-            val inserted = mutableListOf<HabitChainEntity>()
-            coEvery { habitChainDao.insertHabitChain(capture(inserted)) } returns 0
+            val insertedBatches = mutableListOf<List<HabitChainEntity>>()
+            coEvery { habitChainDao.insertHabitChains(capture(insertedBatches)) } returns emptyList()
 
             repository.importFromJson(json, ImportMode.REPLACE)
 
+            val inserted = insertedBatches.single()
             assertThat(inserted.single().uid).isEqualTo(CHAIN_UID)
             assertThat(inserted.single().updatedAt).isEqualTo(2_000L)
         }
@@ -134,8 +140,8 @@ class BackupIdentityImportTest : BackupRepositoryTestBase() {
     @Test
     fun `a v2 category with the legacy Inbox id and an unusable uid does not take the Inbox uid`() =
         runTest {
-            val inserted = mutableListOf<CategoryEntity>()
-            coEvery { categoryDao.insertCategory(capture(inserted)) } returns 0
+            val insertedBatches = mutableListOf<List<CategoryEntity>>()
+            coEvery { categoryDao.insertCategories(capture(insertedBatches)) } returns emptyList()
             val json =
                 """
                 {"schemaVersion":2,"categories":[
@@ -146,6 +152,7 @@ class BackupIdentityImportTest : BackupRepositoryTestBase() {
 
             val outcome = repository.importFromJson(encryptedJsonOf(json), ImportMode.REPLACE, testPassphrase)
 
+            val inserted = insertedBatches.single()
             assertThat(outcome).isInstanceOf(ImportOutcome.Success::class.java)
             assertThat(inserted.single { it.name == "Edited" }.uid).isEmpty()
             assertThat(inserted.single { it.name == "Inbox" }.uid).isEqualTo(DEFAULT_INBOX_UID)
@@ -159,7 +166,6 @@ class BackupIdentityImportTest : BackupRepositoryTestBase() {
             coEvery { categoryDao.getAllCategoriesSync() } returns
                 listOf(CategoryEntity(id = 1, name = "Work", uid = WORK_UID), CategoryEntity(id = 2, name = "Home"))
             coEvery { taskDao.getAllTasksSync() } returns listOf(movedParent)
-            coEvery { taskDao.getTaskById(50) } returns movedParent
             val inserted = mutableListOf<TaskEntity>()
             coEvery { taskDao.insertTask(capture(inserted)) } returns 77
             val json =
@@ -177,6 +183,7 @@ class BackupIdentityImportTest : BackupRepositoryTestBase() {
             val step = inserted.single()
             assertThat(step.parentTaskId).isEqualTo(50L)
             assertThat(step.categoryId).isEqualTo(2L)
+            coVerify(exactly = 0) { taskDao.getTaskById(50) }
         }
 }
 

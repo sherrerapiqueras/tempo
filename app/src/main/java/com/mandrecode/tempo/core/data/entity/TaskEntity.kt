@@ -15,7 +15,16 @@ import kotlinx.datetime.LocalDateTime
 
 @Entity(
     tableName = "tasks",
-    indices = [Index("categoryId"), Index("parentTaskId"), Index("sectionId"), Index(value = ["uid"], unique = true)],
+    indices = [
+        Index("categoryId"),
+        Index("parentTaskId"),
+        Index("sectionId"),
+        Index(value = ["uid"], unique = true),
+        Index(value = ["categoryId", "parentTaskId", "isCompleted", "sortOrder"]),
+        Index(value = ["parentTaskId", "sortOrder"]),
+        Index("reminderDate"),
+        Index(value = ["isCompleted", "parentTaskId", "completedAt"]),
+    ],
 )
 data class TaskEntity(
     @PrimaryKey(autoGenerate = true)

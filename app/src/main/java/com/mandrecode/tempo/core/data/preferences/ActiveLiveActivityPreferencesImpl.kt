@@ -20,13 +20,25 @@ class ActiveLiveActivityPreferencesImpl
                 Context.MODE_PRIVATE,
             )
 
+        private val cacheLock = Any()
+
+        @Volatile
+        private var cachedChains: Map<Long, LocalDate>? = null
+
         /**
          * Writes always go through a map, so one entry per chain is the norm. Should duplicates
          * ever appear anyway, keep the latest date: `getStringSet` guarantees no iteration order,
          * so picking arbitrarily would let a stale date decide whether recovery rebuilds or
          * dismisses a live activity.
          */
-        override fun getActiveChains(): Map<Long, LocalDate> =
+        override fun getActiveChains(): Map<Long, LocalDate> {
+            cachedChains?.let { return it }
+            return synchronized(cacheLock) {
+                cachedChains ?: readActiveChainsFromPrefs().also { cachedChains = it }
+            }
+        }
+
+        private fun readActiveChainsFromPrefs(): Map<Long, LocalDate> =
             prefs
                 .getStringSet(KEY_ACTIVE_CHAIN_IDS, emptySet())
                 .orEmpty()
@@ -40,14 +52,21 @@ class ActiveLiveActivityPreferencesImpl
             chainId: Long,
             date: LocalDate,
         ) {
-            persist(getActiveChains() + (chainId to date))
+            synchronized(cacheLock) {
+                val updated = getActiveChains() + (chainId to date)
+                persist(updated)
+            }
         }
 
         override fun removeActiveChainId(chainId: Long) {
-            persist(getActiveChains() - chainId)
+            synchronized(cacheLock) {
+                val updated = getActiveChains() - chainId
+                persist(updated)
+            }
         }
 
         private fun persist(records: Map<Long, LocalDate>) {
+            cachedChains = records
             prefs.edit {
                 putStringSet(
                     KEY_ACTIVE_CHAIN_IDS,

@@ -5,12 +5,16 @@ import com.mandrecode.tempo.core.data.entity.TaskSectionEntity
 import com.mandrecode.tempo.core.data.local.TempoDatabase
 import com.mandrecode.tempo.core.data.local.dao.TaskDao
 import com.mandrecode.tempo.core.data.local.dao.TaskSectionDao
+import com.mandrecode.tempo.core.di.IoDispatcher
 import com.mandrecode.tempo.features.tasks.data.mapper.toDomain
 import com.mandrecode.tempo.features.tasks.data.mapper.toEntity
 import com.mandrecode.tempo.features.tasks.domain.model.SectionDeletionSnapshot
 import com.mandrecode.tempo.features.tasks.domain.model.TaskSection
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskSectionRepository
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 
@@ -20,9 +24,15 @@ class TaskSectionRepositoryImpl
         private val sectionDao: TaskSectionDao,
         private val taskDao: TaskDao,
         private val database: TempoDatabase,
+        @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     ) : TaskSectionRepository {
         override fun getAllSections(): Flow<List<TaskSection>> =
-            sectionDao.getAllSections().map { sections -> sections.map(TaskSectionEntity::toDomain) }
+            sectionDao
+                .getAllSections()
+                .distinctUntilChanged()
+                .map { sections -> sections.map(TaskSectionEntity::toDomain) }
+                .distinctUntilChanged()
+                .flowOn(ioDispatcher)
 
         override suspend fun getSectionsByCategory(categoryId: Long): List<TaskSection> =
             sectionDao.getSectionsByCategorySync(categoryId).map(TaskSectionEntity::toDomain)
@@ -41,12 +51,18 @@ class TaskSectionRepositoryImpl
                         TaskSectionEntity(categoryId = categoryId, name = name, sortOrder = nextSortOrder),
                     )
                 if (afterSectionId != null) {
-                    val ordered = sectionDao.getSectionsByCategorySync(categoryId).map { it.id }.toMutableList()
-                    val anchor = ordered.indexOf(afterSectionId)
-                    if (anchor >= 0) {
-                        ordered.remove(id)
-                        ordered.add(anchor + 1, id)
-                        ordered.forEachIndexed { index, sectionId -> sectionDao.updateSortOrder(sectionId, index) }
+                    val ordered = sectionDao.getSectionsByCategorySync(categoryId).toMutableList()
+                    val anchorIndex = ordered.indexOfFirst { it.id == afterSectionId }
+                    val insertedIndex = ordered.indexOfFirst { it.id == id }
+                    if (anchorIndex >= 0 && insertedIndex >= 0) {
+                        val inserted = ordered.removeAt(insertedIndex)
+                        val targetIndex = ordered.indexOfFirst { it.id == afterSectionId } + 1
+                        ordered.add(targetIndex, inserted)
+                        ordered.forEachIndexed { index, section ->
+                            if (section.sortOrder != index) {
+                                sectionDao.updateSortOrder(section.id, index)
+                            }
+                        }
                     }
                 }
                 id

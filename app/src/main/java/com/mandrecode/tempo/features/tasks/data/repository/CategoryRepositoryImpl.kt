@@ -1,16 +1,23 @@
 package com.mandrecode.tempo.features.tasks.data.repository
 
 import androidx.room.withTransaction
+import com.mandrecode.tempo.core.data.RestoreConflictException
+import com.mandrecode.tempo.core.data.entity.TaskEntity
+import com.mandrecode.tempo.core.data.entity.TaskSectionEntity
 import com.mandrecode.tempo.core.data.insertOrVerifyRestoredEntity
 import com.mandrecode.tempo.core.data.local.TempoDatabase
 import com.mandrecode.tempo.core.data.local.dao.CategoryDao
 import com.mandrecode.tempo.core.data.local.dao.TaskDao
 import com.mandrecode.tempo.core.data.local.dao.TaskSectionDao
+import com.mandrecode.tempo.core.di.IoDispatcher
 import com.mandrecode.tempo.features.tasks.data.mapper.toDomain
 import com.mandrecode.tempo.features.tasks.data.mapper.toEntity
 import com.mandrecode.tempo.features.tasks.domain.model.Category
 import com.mandrecode.tempo.features.tasks.domain.model.CategoryDeletionSnapshot
 import com.mandrecode.tempo.features.tasks.domain.repository.CategoryRepository
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 
@@ -21,8 +28,15 @@ class CategoryRepositoryImpl
         private val taskDao: TaskDao,
         private val sectionDao: TaskSectionDao,
         private val database: TempoDatabase,
+        @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     ) : CategoryRepository {
-        override fun getAllCategories() = categoryDao.getAllCategories().map { list -> list.map { it.toDomain() } }
+        override fun getAllCategories() =
+            categoryDao
+                .getAllCategories()
+                .distinctUntilChanged()
+                .map { list -> list.map { it.toDomain() } }
+                .distinctUntilChanged()
+                .flowOn(ioDispatcher)
 
         override suspend fun getCategoryById(id: Long) = categoryDao.getCategoryById(id)?.toDomain()
 
@@ -64,28 +78,39 @@ class CategoryRepositoryImpl
                 ) {
                     categoryDao.insertCategory(categoryEntity)
                 }
-                snapshot.sections.forEach { section ->
-                    val entity = section.toEntity()
-                    insertOrVerifyRestoredEntity(
-                        existing = sectionDao.getSectionById(section.id),
-                        snapshot = entity,
-                        recordDescription = "section ${section.id}",
-                    ) {
-                        sectionDao.insertSection(entity)
-                    }
-                }
-                snapshot.tasks
-                    .sortedParentFirst()
-                    .forEach { task ->
-                        val entity = task.toEntity()
-                        insertOrVerifyRestoredEntity(
-                            existing = taskDao.getTaskById(task.id),
-                            snapshot = entity,
-                            recordDescription = "task ${task.id}",
-                        ) {
-                            taskDao.insertTask(entity)
+                if (snapshot.sections.isNotEmpty()) {
+                    val sectionEntities = snapshot.sections.map { it.toEntity() }
+                    val existingSections =
+                        sectionDao
+                            .getSectionsByIds(sectionEntities.map { it.id })
+                            .associateBy { it.id }
+                    val sectionsToInsert = mutableListOf<TaskSectionEntity>()
+                    sectionEntities.forEach { entity ->
+                        val existing = existingSections[entity.id]
+                        when {
+                            existing == null -> sectionsToInsert += entity
+                            existing != entity -> throw RestoreConflictException("section ${entity.id}")
                         }
                     }
+                    if (sectionsToInsert.isNotEmpty()) {
+                        sectionDao.insertSections(sectionsToInsert)
+                    }
+                }
+                if (snapshot.tasks.isNotEmpty()) {
+                    val taskEntities = snapshot.tasks.sortedParentFirst().map { it.toEntity() }
+                    val existingTasks = taskDao.getTasksByIds(taskEntities.map { it.id }).associateBy { it.id }
+                    val tasksToInsert = mutableListOf<TaskEntity>()
+                    taskEntities.forEach { entity ->
+                        val existing = existingTasks[entity.id]
+                        when {
+                            existing == null -> tasksToInsert += entity
+                            existing != entity -> throw RestoreConflictException("task ${entity.id}")
+                        }
+                    }
+                    if (tasksToInsert.isNotEmpty()) {
+                        taskDao.insertTasks(tasksToInsert)
+                    }
+                }
             }
         }
 

@@ -670,4 +670,78 @@ class MigrationTest {
             }
         }
     }
+
+    @Test
+    fun migrate17To18_addsPerformanceIndicesAndPreservesRows() {
+        helper.createDatabase(DB_NAME, 17).use { db ->
+            db.execSQL(
+                "INSERT INTO categories (id, name, isDefault, sortOrder, uid, createdAt, updatedAt) " +
+                    "VALUES (1, 'Work', 1, 0, '$DEFAULT_INBOX_UID', 1, 1)",
+            )
+            db.execSQL(
+                """
+                INSERT INTO tasks (
+                    id, title, description, isCompleted, categoryId, reminderDate,
+                    parentTaskId, sortOrder, completedAt, periodicityInterval, uid, createdAt, updatedAt
+                )
+                VALUES (1, 'Parent', 'desc', 0, 1, '2026-12-28T09:00', NULL, 2, NULL, 1, 'uid-task-1', 1, 1)
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                INSERT INTO habits (
+                    id, title, description, reminderDate, isCompleted, habitType,
+                    createdDate, completionHistory, uid, createdAt, updatedAt
+                )
+                VALUES (1, 'Read', '', '2026-12-28T08:00', 0, 'BUILD', '2026-01-01T08:00', '', 'uid-habit-1', 1, 1)
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                INSERT INTO habit_chains (
+                    id, title, description, periodicReminder, createdDate,
+                    completionHistory, uid, createdAt, updatedAt
+                )
+                VALUES (1, 'Morning', '', '2026-12-28T07:00', '2026-01-01T08:00', '', 'uid-chain-1', 1, 1)
+                """.trimIndent(),
+            )
+        }
+
+        helper.runMigrationsAndValidate(DB_NAME, 18, true, TempoDatabase.MIGRATION_17_18).use { db ->
+            fun indexNamesOf(table: String): Set<String> =
+                buildSet {
+                    db.query("PRAGMA index_list('$table')").use { cursor ->
+                        val nameCol = cursor.getColumnIndexOrThrow("name")
+                        while (cursor.moveToNext()) {
+                            add(cursor.getString(nameCol))
+                        }
+                    }
+                }
+
+            assertThat(indexNamesOf("tasks")).containsAtLeast(
+                "index_tasks_categoryId_parentTaskId_isCompleted_sortOrder",
+                "index_tasks_parentTaskId_sortOrder",
+                "index_tasks_reminderDate",
+                "index_tasks_isCompleted_parentTaskId_completedAt",
+            )
+            assertThat(indexNamesOf("habits")).contains("index_habits_reminderDate")
+            assertThat(indexNamesOf("habit_chains")).contains("index_habit_chains_periodicReminder")
+
+            db.query("SELECT title, reminderDate FROM tasks WHERE id = 1").use { cursor ->
+                assertThat(cursor.moveToFirst()).isTrue()
+                assertThat(cursor.getString(0)).isEqualTo("Parent")
+                assertThat(cursor.getString(1)).isEqualTo("2026-12-28T09:00")
+            }
+            db.query("SELECT title, reminderDate FROM habits WHERE id = 1").use { cursor ->
+                assertThat(cursor.moveToFirst()).isTrue()
+                assertThat(cursor.getString(0)).isEqualTo("Read")
+                assertThat(cursor.getString(1)).isEqualTo("2026-12-28T08:00")
+            }
+            db.query("SELECT title, periodicReminder FROM habit_chains WHERE id = 1").use { cursor ->
+                assertThat(cursor.moveToFirst()).isTrue()
+                assertThat(cursor.getString(0)).isEqualTo("Morning")
+                assertThat(cursor.getString(1)).isEqualTo("2026-12-28T07:00")
+            }
+        }
+    }
 }

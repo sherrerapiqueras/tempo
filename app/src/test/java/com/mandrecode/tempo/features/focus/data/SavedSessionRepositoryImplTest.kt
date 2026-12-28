@@ -11,13 +11,14 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
 class SavedSessionRepositoryImplTest {
     private val dao = mockk<SavedSessionDao>(relaxed = true)
-    private val repository = SavedSessionRepositoryImpl(dao)
+    private val repository = SavedSessionRepositoryImpl(dao, Dispatchers.Unconfined)
 
     private val entity =
         SavedSessionEntity(

@@ -15,6 +15,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -39,7 +40,7 @@ class TaskRepositoryTest {
         coEvery { database.withTransaction(any<suspend () -> Any?>()) } coAnswers {
             (args[1] as (suspend () -> Any?)).invoke()
         }
-        repository = TaskRepositoryImpl(taskDao, database)
+        repository = TaskRepositoryImpl(taskDao, database, Dispatchers.Unconfined)
     }
 
     @After
@@ -109,25 +110,27 @@ class TaskRepositoryTest {
             val root = Task(id = 30L, title = "Root", description = "")
             val child = Task(id = 31L, title = "Child", description = "", parentTaskId = 30L)
             val grandchild = Task(id = 32L, title = "Grandchild", description = "", parentTaskId = 31L)
-            coEvery { taskDao.getTaskById(30L) } returns null
-            coEvery { taskDao.getTaskById(31L) } returns
-                TaskEntity(id = 31L, title = "Child", description = "", categoryId = 0L, parentTaskId = 30L)
-            coEvery { taskDao.getTaskById(32L) } returns null
+            coEvery { taskDao.getTasksByIds(listOf(30L, 31L, 32L)) } returns
+                listOf(
+                    TaskEntity(id = 31L, title = "Child", description = "", categoryId = 0L, parentTaskId = 30L),
+                )
 
             repository.restoreDeletedTasks(
                 TaskDeletionSnapshot.TaskTree(rootTaskId = 30L, tasks = listOf(grandchild, child, root)),
             )
 
-            coVerifyOrder {
-                taskDao.insertTask(TaskEntity(id = 30L, title = "Root", description = "", categoryId = 0L))
-                taskDao.getTaskById(31L)
-                taskDao.insertTask(
-                    TaskEntity(
-                        id = 32L,
-                        title = "Grandchild",
-                        description = "",
-                        categoryId = 0L,
-                        parentTaskId = 31L,
+            coVerify(exactly = 1) { taskDao.getTasksByIds(listOf(30L, 31L, 32L)) }
+            coVerify {
+                taskDao.insertTasks(
+                    listOf(
+                        TaskEntity(id = 30L, title = "Root", description = "", categoryId = 0L),
+                        TaskEntity(
+                            id = 32L,
+                            title = "Grandchild",
+                            description = "",
+                            categoryId = 0L,
+                            parentTaskId = 31L,
+                        ),
                     ),
                 )
             }
@@ -142,13 +145,24 @@ class TaskRepositoryTest {
                     rootTaskId = 30L,
                     tasks = listOf(Task(id = 30L, title = "Deleted", description = "")),
                 )
-            coEvery { taskDao.getTaskById(30L) } returns
-                TaskEntity(id = 30L, title = "Unrelated", description = "", categoryId = 0)
+            coEvery { taskDao.getTasksByIds(listOf(30L)) } returns
+                listOf(TaskEntity(id = 30L, title = "Unrelated", description = "", categoryId = 0))
 
             val result = runCatching { repository.restoreDeletedTasks(snapshot) }
 
             assertThat(result.exceptionOrNull()).isInstanceOf(IllegalStateException::class.java)
             coVerify(exactly = 0) { taskDao.updateTask(any()) }
+        }
+
+    @Test
+    fun `restoreDeletedTasks returns early for empty snapshot`() =
+        runTest {
+            repository.restoreDeletedTasks(
+                TaskDeletionSnapshot.TaskTree(rootTaskId = 1L, tasks = emptyList()),
+            )
+
+            coVerify(exactly = 0) { taskDao.getTasksByIds(any()) }
+            coVerify(exactly = 0) { taskDao.insertTasks(any()) }
         }
 
     @Test

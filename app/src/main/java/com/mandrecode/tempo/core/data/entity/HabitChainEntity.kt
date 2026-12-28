@@ -14,7 +14,10 @@ import kotlin.time.Clock
 
 @Entity(
     tableName = "habit_chains",
-    indices = [Index(value = ["uid"], unique = true)],
+    indices = [
+        Index(value = ["uid"], unique = true),
+        Index("periodicReminder"),
+    ],
 )
 data class HabitChainEntity(
     @PrimaryKey(autoGenerate = true)

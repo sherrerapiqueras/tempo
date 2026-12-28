@@ -11,6 +11,7 @@ import com.mandrecode.tempo.core.data.entity.HabitChainWithMembers
 import kotlinx.coroutines.flow.Flow
 
 @Dao
+@Suppress("TooManyFunctions")
 interface HabitChainDao {
     @Transaction
     @Query("SELECT * FROM habit_chains ORDER BY id DESC")
@@ -23,6 +24,9 @@ interface HabitChainDao {
     @Query("SELECT * FROM habit_chains WHERE id = :id")
     suspend fun getHabitChainById(id: Long): HabitChainEntity?
 
+    @Query("SELECT * FROM habit_chains WHERE id IN (:ids)")
+    suspend fun getHabitChainsByIds(ids: List<Long>): List<HabitChainEntity>
+
     @Transaction
     @Query("SELECT * FROM habit_chains WHERE id IN (:ids)")
     suspend fun getHabitChainsWithMembersByIds(ids: List<Long>): List<HabitChainWithMembers>
@@ -33,6 +37,9 @@ interface HabitChainDao {
 
     @Insert
     suspend fun insertHabitChain(habitChain: HabitChainEntity): Long
+
+    @Insert
+    suspend fun insertHabitChains(habitChains: List<HabitChainEntity>): List<Long>
 
     @Update
     suspend fun updateHabitChain(habitChain: HabitChainEntity)

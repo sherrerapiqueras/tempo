@@ -44,7 +44,7 @@ class OnboardingPreferencesRepositoryTest {
 
         assertThat(repository.isCompleted.value).isTrue()
         verify(exactly = 1) { editor.putBoolean("completed", true) }
-        verify(exactly = 1) { editor.commit() }
+        verify(exactly = 1) { editor.apply() }
     }
 
     @Test

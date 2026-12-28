@@ -23,6 +23,9 @@ interface CategoryDao {
     @Insert
     suspend fun insertCategory(category: CategoryEntity): Long
 
+    @Insert
+    suspend fun insertCategories(categories: List<CategoryEntity>): List<Long>
+
     @Update
     suspend fun updateCategory(category: CategoryEntity)
 

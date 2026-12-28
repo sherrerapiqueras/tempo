@@ -6,6 +6,7 @@ import com.mandrecode.tempo.core.data.entity.HabitEntity
 import com.mandrecode.tempo.core.data.local.InMemoryTempoDatabaseRule
 import com.mandrecode.tempo.features.routines.domain.model.HabitChain
 import com.mandrecode.tempo.features.routines.domain.model.HabitChainDeletionSnapshot
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
@@ -31,6 +32,7 @@ class HabitChainRepositoryRoomIntegrationTest {
                 databaseRule.database.habitChainMemberDao(),
                 databaseRule.database.habitDao(),
                 databaseRule.database,
+                Dispatchers.IO,
             )
     }
 

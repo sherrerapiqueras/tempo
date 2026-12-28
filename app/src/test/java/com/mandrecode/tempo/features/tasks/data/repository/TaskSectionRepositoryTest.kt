@@ -15,6 +15,7 @@ import io.mockk.coVerifyOrder
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
@@ -36,7 +37,7 @@ class TaskSectionRepositoryTest {
         coEvery { database.withTransaction(any<suspend () -> Any?>()) } coAnswers {
             (args[1] as (suspend () -> Any?)).invoke()
         }
-        repository = TaskSectionRepositoryImpl(sectionDao, taskDao, database)
+        repository = TaskSectionRepositoryImpl(sectionDao, taskDao, database, Dispatchers.Unconfined)
     }
 
     @After
@@ -68,8 +69,8 @@ class TaskSectionRepositoryTest {
 
             repository.createSection(3L, "Garden", afterSectionId = 1L)
 
+            coVerify(exactly = 0) { sectionDao.updateSortOrder(1L, any()) }
             coVerifyOrder {
-                sectionDao.updateSortOrder(1L, 0)
                 sectionDao.updateSortOrder(12L, 1)
                 sectionDao.updateSortOrder(2L, 2)
                 sectionDao.updateSortOrder(3L, 3)

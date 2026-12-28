@@ -20,6 +20,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
@@ -81,7 +82,14 @@ class HabitChainRepositoryTest {
             (args[1] as (suspend () -> Any?)).invoke()
         }
 
-        repository = HabitChainRepositoryImpl(habitChainDao, habitChainMemberDao, habitDao, database)
+        repository =
+            HabitChainRepositoryImpl(
+                habitChainDao,
+                habitChainMemberDao,
+                habitDao,
+                database,
+                Dispatchers.Unconfined,
+            )
     }
 
     @After
@@ -108,12 +116,13 @@ class HabitChainRepositoryTest {
         }
 
     @Test
-    fun `insertHabitChain delegates to dao and returns id`() =
+    fun `insertHabitChain delegates to dao inside a transaction and returns id`() =
         runTest {
             coEvery { habitChainDao.insertHabitChain(any()) } returns 1L
 
             val result = repository.insertHabitChain(testChain)
             assertThat(result).isEqualTo(1L)
+            coVerify { database.withTransaction(any<suspend () -> Any?>()) }
             coVerify { habitChainMemberDao.insertMembers(any()) }
         }
 
@@ -231,8 +240,8 @@ class HabitChainRepositoryTest {
     @Test
     fun `restoreDeletedHabitChain rejects a reused chain id`() =
         runTest {
-            coEvery { habitChainDao.getHabitChainById(testChain.id) } returns
-                HabitChainEntity(id = testChain.id, title = "Unrelated", createdDate = fixedDate)
+            coEvery { habitChainDao.getHabitChainsByIds(listOf(testChain.id)) } returns
+                listOf(HabitChainEntity(id = testChain.id, title = "Unrelated", createdDate = fixedDate))
             val snapshot =
                 HabitChainDeletionSnapshot(
                     chain = testChain,
@@ -252,8 +261,8 @@ class HabitChainRepositoryTest {
     fun `restoreDeletedHabitChain rejects a reused deleted habit id`() =
         runTest {
             val habit = Habit(id = 1L, title = "Deleted", description = "", createdDate = fixedDate)
-            coEvery { habitDao.getHabitById(habit.id) } returns
-                HabitEntity(id = habit.id, title = "Unrelated", description = "", createdDate = fixedDate)
+            coEvery { habitDao.getHabitsByIds(listOf(habit.id)) } returns
+                listOf(HabitEntity(id = habit.id, title = "Unrelated", description = "", createdDate = fixedDate))
             val snapshot =
                 HabitChainDeletionSnapshot(
                     chain = testChain,
@@ -281,13 +290,15 @@ class HabitChainRepositoryTest {
                     reminderDate = originalReminder,
                     createdDate = fixedDate,
                 )
-            coEvery { habitDao.getHabitById(habit.id) } returns
-                HabitEntity(
-                    id = habit.id,
-                    title = "Edited during undo window",
-                    description = "",
-                    reminderDate = testChain.periodicReminder,
-                    createdDate = fixedDate,
+            coEvery { habitDao.getHabitsByIds(listOf(habit.id)) } returns
+                listOf(
+                    HabitEntity(
+                        id = habit.id,
+                        title = "Edited during undo window",
+                        description = "",
+                        reminderDate = testChain.periodicReminder,
+                        createdDate = fixedDate,
+                    ),
                 )
             val snapshot =
                 HabitChainDeletionSnapshot(
@@ -301,5 +312,28 @@ class HabitChainRepositoryTest {
 
             coVerify { habitDao.updateHabitReminder(habit.id, originalReminder) }
             coVerify(exactly = 0) { habitDao.updateHabit(any()) }
+        }
+
+    @Test
+    fun `restoreDeletedHabitChain inserts missing preserved habits and matching chains`() =
+        runTest {
+            val habit = Habit(id = 1L, title = "Missing", description = "", createdDate = fixedDate)
+            val chain = testChain.copy(habitIds = emptyList())
+            coEvery { habitDao.getHabitsByIds(listOf(1L)) } returns emptyList()
+            coEvery { habitChainDao.getHabitChainsByIds(listOf(chain.id)) } returns
+                listOf(testChainEntity)
+            val snapshot =
+                HabitChainDeletionSnapshot(
+                    chain = chain,
+                    habitsBeforeDeletion = listOf(habit),
+                    affectedChains = listOf(chain),
+                    deletedHabits = false,
+                )
+
+            repository.restoreDeletedHabitChain(snapshot)
+
+            coVerify { habitDao.insertHabits(match { it.single().id == 1L }) }
+            coVerify(exactly = 0) { habitChainDao.insertHabitChains(any()) }
+            coVerify(exactly = 0) { habitChainMemberDao.insertMembers(any()) }
         }
 }

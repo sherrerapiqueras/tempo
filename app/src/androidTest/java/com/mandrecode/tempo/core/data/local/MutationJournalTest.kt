@@ -8,6 +8,7 @@ import com.mandrecode.tempo.features.tasks.data.repository.CategoryRepositoryImp
 import com.mandrecode.tempo.features.tasks.data.repository.TaskRepositoryImpl
 import com.mandrecode.tempo.features.tasks.domain.model.Category
 import com.mandrecode.tempo.features.tasks.domain.model.Task
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.Before
 import org.junit.Rule
@@ -27,9 +28,15 @@ class MutationJournalTest {
 
     @Before
     fun setUp() {
-        tasks = TaskRepositoryImpl(database.taskDao(), database)
+        tasks = TaskRepositoryImpl(database.taskDao(), database, Dispatchers.IO)
         categories =
-            CategoryRepositoryImpl(database.categoryDao(), database.taskDao(), database.taskSectionDao(), database)
+            CategoryRepositoryImpl(
+                database.categoryDao(),
+                database.taskDao(),
+                database.taskSectionDao(),
+                database,
+                Dispatchers.IO,
+            )
     }
 
     private suspend fun pendingFor(uid: String) = journal.getAll().filter { it.uid == uid }

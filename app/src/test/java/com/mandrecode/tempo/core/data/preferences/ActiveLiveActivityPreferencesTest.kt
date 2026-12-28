@@ -128,4 +128,13 @@ class ActiveLiveActivityPreferencesTest {
 
         assertThat(repository.getActiveChains()).isEmpty()
     }
+
+    @Test
+    fun `getActiveChains caches parsed records across repeated reads`() {
+        every { mockPrefs.getStringSet(any(), any()) } returns setOf("1|2025-06-15")
+
+        assertThat(repository.getActiveChains()).containsExactly(1L, date)
+        assertThat(repository.getActiveChains()).containsExactly(1L, date)
+        verify(exactly = 1) { mockPrefs.getStringSet("active_chain_ids", any()) }
+    }
 }

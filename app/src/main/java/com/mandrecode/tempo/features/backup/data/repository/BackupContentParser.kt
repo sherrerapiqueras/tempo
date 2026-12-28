@@ -7,7 +7,16 @@ import com.mandrecode.tempo.features.backup.data.mapper.toDomain
 import com.mandrecode.tempo.features.backup.data.mapper.toEnvelope
 import com.mandrecode.tempo.features.backup.data.model.BackupEncryptedEnvelopeDto
 import com.mandrecode.tempo.features.backup.data.model.BackupFileDto
+import com.mandrecode.tempo.features.backup.data.model.CategoryBackupDto
+import com.mandrecode.tempo.features.backup.data.model.ChainMemberBackupDto
+import com.mandrecode.tempo.features.backup.data.model.DailyFocusActivityBackupDto
 import com.mandrecode.tempo.features.backup.data.model.ENCRYPTION_ENVELOPE_VERSION
+import com.mandrecode.tempo.features.backup.data.model.FocusSessionBackupDto
+import com.mandrecode.tempo.features.backup.data.model.HabitBackupDto
+import com.mandrecode.tempo.features.backup.data.model.HabitChainBackupDto
+import com.mandrecode.tempo.features.backup.data.model.SettingsBackupDto
+import com.mandrecode.tempo.features.backup.data.model.TaskBackupDto
+import com.mandrecode.tempo.features.backup.data.model.TaskSectionBackupDto
 import com.mandrecode.tempo.features.backup.domain.model.BackupData
 import com.mandrecode.tempo.features.backup.domain.model.ImportOutcome
 import com.mandrecode.tempo.features.backup.domain.model.ValidationIssue
@@ -15,10 +24,11 @@ import com.mandrecode.tempo.features.backup.domain.util.BackupPayloadValidator
 import com.mandrecode.tempo.infrastructure.security.BackupEncryptionService
 import com.mandrecode.tempo.infrastructure.security.DecryptResult
 import com.mandrecode.tempo.infrastructure.security.EncryptedEnvelope
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 
@@ -49,21 +59,58 @@ internal sealed interface PlaintextValidation {
     data object CorruptFile : PlaintextValidation
 }
 
-private val BACKUP_PAYLOAD_KEYS =
-    setOf(
-        "categories",
-        "tasks",
-        "habits",
-        "habitChains",
-        "habitChainMembers",
-        "settings",
-        "dailyFocusActivity",
-        "taskSections",
-        "focusSessions",
-    )
+private const val ENCRYPTION_VERSION_MARKER = "\"encryptionVersion\""
+private val UNSET_EXPORT_VERSION: JsonElement = JsonPrimitive("__unset_export_version__")
 
-private const val CLOUD_EXPORT_VERSION_KEY = "exportVersion"
-private const val SCHEMA_VERSION_KEY = "schemaVersion"
+@Serializable
+private data class BackupHeaderProbeDto(
+    val schemaVersion: JsonElement,
+    val exportVersion: JsonElement = UNSET_EXPORT_VERSION,
+)
+
+@Serializable
+private data class BackupImportDto(
+    val schemaVersion: JsonElement,
+    val appVersion: String = "",
+    val exportedAt: String = "",
+    val categories: List<CategoryBackupDto>? = null,
+    val tasks: List<TaskBackupDto>? = null,
+    val habits: List<HabitBackupDto>? = null,
+    val habitChains: List<HabitChainBackupDto>? = null,
+    val habitChainMembers: List<ChainMemberBackupDto>? = null,
+    val settings: SettingsBackupDto? = null,
+    val dailyFocusActivity: List<DailyFocusActivityBackupDto>? = null,
+    val taskSections: List<TaskSectionBackupDto>? = null,
+    val focusSessions: List<FocusSessionBackupDto>? = null,
+    val exportVersion: JsonElement = UNSET_EXPORT_VERSION,
+) {
+    fun hasPayload(): Boolean =
+        categories != null ||
+            tasks != null ||
+            habits != null ||
+            habitChains != null ||
+            habitChainMembers != null ||
+            settings != null ||
+            dailyFocusActivity != null ||
+            taskSections != null ||
+            focusSessions != null
+
+    fun toFileDto(fileVersion: Int): BackupFileDto =
+        BackupFileDto(
+            schemaVersion = fileVersion,
+            appVersion = appVersion,
+            exportedAt = exportedAt,
+            categories = categories.orEmpty(),
+            tasks = tasks.orEmpty(),
+            habits = habits.orEmpty(),
+            habitChains = habitChains.orEmpty(),
+            habitChainMembers = habitChainMembers.orEmpty(),
+            settings = settings,
+            dailyFocusActivity = dailyFocusActivity.orEmpty(),
+            taskSections = taskSections.orEmpty(),
+            focusSessions = focusSessions.orEmpty(),
+        )
+}
 
 /**
  * Resolves a picked file down to plaintext backup JSON: decrypts legacy encrypted `.tempo`
@@ -98,17 +145,31 @@ internal fun resolvePlaintext(
 internal fun decodeValidEncryptedEnvelope(
     content: String,
     jsonFormat: Json,
-): EncryptedEnvelope? = decodeEnvelopeOrNull(content, jsonFormat)?.let { toEncryptedEnvelopeOrNull(it) }
+): EncryptedEnvelope? {
+    if (!content.contains(ENCRYPTION_VERSION_MARKER)) return null
+    return decodeEnvelopeOrNull(content, jsonFormat)?.let { toEncryptedEnvelopeOrNull(it) }
+}
 
 internal fun validatePlaintextBackup(
     json: String,
     jsonFormat: Json,
     validator: BackupPayloadValidator,
+): PlaintextValidation =
+    try {
+        classifyImportDto(jsonFormat.decodeFromString<BackupImportDto>(json), validator)
+    } catch (_: SerializationException) {
+        probeUnsupportedVersionOrCorrupt(json, jsonFormat)
+    } catch (_: IllegalArgumentException) {
+        PlaintextValidation.CorruptFile
+    }
+
+private fun classifyImportDto(
+    importDto: BackupImportDto,
+    validator: BackupPayloadValidator,
 ): PlaintextValidation {
-    val root = parseJsonObjectOrNull(json, jsonFormat)
-    val fileVersion = root?.let(::extractStrictSchemaVersion)
+    val fileVersion = extractStrictSchemaVersion(importDto.schemaVersion)
     return when {
-        root == null || CLOUD_EXPORT_VERSION_KEY in root || fileVersion == null || fileVersion < 1 -> {
+        importDto.exportVersion !== UNSET_EXPORT_VERSION || fileVersion == null || fileVersion < 1 -> {
             PlaintextValidation.CorruptFile
         }
 
@@ -116,51 +177,60 @@ internal fun validatePlaintextBackup(
             PlaintextValidation.UnsupportedVersion(fileVersion, BACKUP_SCHEMA_VERSION)
         }
 
-        BACKUP_PAYLOAD_KEYS.none { it in root } -> {
+        !importDto.hasPayload() -> {
             PlaintextValidation.CorruptFile
         }
 
         else -> {
-            decodeAndValidateData(json, fileVersion, jsonFormat, validator)
+            validateDecodedData(importDto, fileVersion, validator)
         }
     }
 }
 
-private fun decodeAndValidateData(
+private fun probeUnsupportedVersionOrCorrupt(
     json: String,
-    fileVersion: Int,
     jsonFormat: Json,
-    validator: BackupPayloadValidator,
 ): PlaintextValidation {
-    val decoded = decodeData(json, jsonFormat)
-    return if (decoded == null) {
-        PlaintextValidation.CorruptFile
-    } else {
-        val data = if (fileVersion == 1) decoded.withLegacyInboxIdentity() else decoded
-        when (val result = validator.validate(data)) {
-            is BackupPayloadValidator.Result.Invalid -> PlaintextValidation.ValidationFailed(result.issues)
-            is BackupPayloadValidator.Result.Valid -> PlaintextValidation.Valid(result.sanitized)
+    val probe =
+        try {
+            jsonFormat.decodeFromString<BackupHeaderProbeDto>(json)
+        } catch (_: SerializationException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
         }
+    val probeVersion =
+        probe
+            ?.takeIf { it.exportVersion === UNSET_EXPORT_VERSION }
+            ?.let { extractStrictSchemaVersion(it.schemaVersion) }
+    return if (probeVersion != null && probeVersion > BACKUP_SCHEMA_VERSION) {
+        PlaintextValidation.UnsupportedVersion(probeVersion, BACKUP_SCHEMA_VERSION)
+    } else {
+        PlaintextValidation.CorruptFile
     }
 }
 
-private fun parseJsonObjectOrNull(
-    json: String,
-    jsonFormat: Json,
-): JsonObject? =
-    try {
-        jsonFormat.parseToJsonElement(json) as? JsonObject
-    } catch (_: SerializationException) {
-        null
-    } catch (_: IllegalArgumentException) {
-        null
-    }
-
-private fun extractStrictSchemaVersion(root: JsonObject): Int? {
-    val primitive = root[SCHEMA_VERSION_KEY] as? JsonPrimitive
-    return primitive
+private fun extractStrictSchemaVersion(element: JsonElement): Int? =
+    (element as? JsonPrimitive)
         ?.takeIf { !it.isString }
         ?.let { prim -> prim.content.toIntOrNull()?.takeIf { it == prim.intOrNull } }
+
+private fun validateDecodedData(
+    importDto: BackupImportDto,
+    fileVersion: Int,
+    validator: BackupPayloadValidator,
+): PlaintextValidation {
+    val decoded =
+        try {
+            importDto.toFileDto(fileVersion).toDomain()
+        } catch (_: IllegalArgumentException) {
+            return PlaintextValidation.CorruptFile
+        }
+    val data = if (fileVersion == 1) decoded.withLegacyInboxIdentity() else decoded
+    return when (val result = validator.validate(data)) {
+        is BackupPayloadValidator.Result.Invalid -> PlaintextValidation.ValidationFailed(result.issues)
+        is BackupPayloadValidator.Result.Valid -> PlaintextValidation.Valid(result.sanitized)
+    }
 }
 
 private fun decodeEnvelopeOrNull(
@@ -178,18 +248,6 @@ private fun decodeEnvelopeOrNull(
 private fun toEncryptedEnvelopeOrNull(dto: BackupEncryptedEnvelopeDto): EncryptedEnvelope? =
     try {
         dto.toEnvelope()
-    } catch (_: IllegalArgumentException) {
-        null
-    }
-
-private fun decodeData(
-    json: String,
-    jsonFormat: Json,
-): BackupData? =
-    try {
-        jsonFormat.decodeFromString<BackupFileDto>(json).toDomain()
-    } catch (_: SerializationException) {
-        null
     } catch (_: IllegalArgumentException) {
         null
     }
