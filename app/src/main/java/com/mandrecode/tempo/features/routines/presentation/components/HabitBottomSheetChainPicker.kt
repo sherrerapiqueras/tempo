@@ -162,13 +162,14 @@ internal fun HabitChainInlineAddPicker(
     Surface(
         shape = RoundedCornerShape(PickerCardRadius),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .testTag(CHAIN_ADD_PICKER_CARD_TEST_TAG),
+        modifier = modifier.fillMaxWidth(),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .testTag(CHAIN_ADD_PICKER_CARD_TEST_TAG)
+                    .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(

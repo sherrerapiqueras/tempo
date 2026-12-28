@@ -737,7 +737,7 @@ class HabitBottomSheetTest {
             .performClick()
 
         composeTestRule
-            .onNodeWithTag(CHAIN_ADD_PICKER_CARD_TEST_TAG)
+            .onNodeWithTag(CHAIN_ADD_PICKER_CARD_TEST_TAG, useUnmergedTree = true)
             .performScrollTo()
             .assertIsDisplayed()
         composeTestRule
@@ -1039,6 +1039,10 @@ class HabitBottomSheetTest {
             .onNodeWithText("Push-ups")
             .performScrollTo()
             .performClick()
+        composeTestRule
+            .onNodeWithTag(SELECTED_HABIT_ROW_TEST_TAG)
+            .performScrollTo()
+            .assertIsDisplayed()
 
         // Title is still blank → Save must remain disabled.
         composeTestRule
@@ -1046,9 +1050,10 @@ class HabitBottomSheetTest {
             .performScrollTo()
             .assertIsNotEnabled()
 
-        // Type a title → Save becomes enabled.
+        // Scroll back to the title field and type a title → Save becomes enabled.
         composeTestRule
-            .onNodeWithText("Workout routine")
+            .onNodeWithTag(HABIT_BOTTOM_SHEET_TITLE_FIELD_TEST_TAG)
+            .performScrollTo()
             .performTextInput("Morning chain")
 
         composeTestRule
