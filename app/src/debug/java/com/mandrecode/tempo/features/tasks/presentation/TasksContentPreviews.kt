@@ -186,7 +186,7 @@ private fun CompletedTasksMultiDayPreview() {
         title = title,
         description = "",
         isCompleted = true,
-        completedAt = date?.let { LocalDateTime(it.year, it.monthNumber, it.dayOfMonth, 12, 0) },
+        completedAt = date?.let { LocalDateTime(it.year, it.month, it.day, 12, 0) },
     )
 
     val completedTaskGroups: Map<CompletedGroupKey, List<Task>> =
@@ -347,7 +347,7 @@ private fun ActiveTasksByDatePreview() {
         id = id,
         title = title,
         description = "",
-        reminderDate = date?.let { LocalDateTime(it.year, it.monthNumber, it.dayOfMonth, 9, 0) },
+        reminderDate = date?.let { LocalDateTime(it.year, it.month, it.day, 9, 0) },
     )
 
     val activeTaskGroups: Map<ActiveGroupKey, List<Task>> =
@@ -451,7 +451,7 @@ private fun TasksContentPreviewFormFactors() {
         id = id,
         title = title,
         description = "",
-        reminderDate = date?.let { LocalDateTime(it.year, it.monthNumber, it.dayOfMonth, 9, 0) },
+        reminderDate = date?.let { LocalDateTime(it.year, it.month, it.day, 9, 0) },
     )
 
     val activeTaskGroups: Map<ActiveGroupKey, List<Task>> =

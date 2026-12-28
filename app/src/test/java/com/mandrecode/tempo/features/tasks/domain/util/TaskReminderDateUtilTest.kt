@@ -160,7 +160,7 @@ class TaskReminderDateUtilTest {
 
         assertThat(result.reminderDate).isNotNull()
         assertThat(result.reminderDate!! > now).isTrue()
-        assertThat(result.reminderDate!!.dayOfMonth).isEqualTo(1)
+        assertThat(result.reminderDate!!.day).isEqualTo(1)
     }
 
     @Test
@@ -180,7 +180,7 @@ class TaskReminderDateUtilTest {
         // Verify it's the last day of its month
         val date = result.reminderDate!!.date
         val nextDay = date.plus(kotlinx.datetime.DatePeriod(days = 1))
-        assertThat(nextDay.dayOfMonth).isEqualTo(1)
+        assertThat(nextDay.day).isEqualTo(1)
     }
 
     // ── calculateNextOccurrence ─────────────────────────────────────────
