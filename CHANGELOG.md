@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.27.1](https://github.com/sherrerapiqueras/tempo/compare/v1.27.0...v1.27.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **#667:** allow cooperative scroll-and-drag dismissal in modal sheets ([#676](https://github.com/sherrerapiqueras/tempo/issues/676)) ([7625490](https://github.com/sherrerapiqueras/tempo/commit/7625490b1afa695487a3ca50e6a675de5993df55)), refs [#667](https://github.com/sherrerapiqueras/tempo/issues/667)
+
 ## [1.27.0](https://github.com/sherrerapiqueras/tempo/compare/v1.26.0...v1.27.0) (2026-12-28)
 
 
