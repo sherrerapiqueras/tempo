@@ -13,6 +13,7 @@ import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -23,7 +24,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -47,12 +51,15 @@ private const val UNCOMPLETED_SCALE = 1f
 private const val COMPLETED_BG_ALPHA = 0.08f
 private const val UNCOMPLETED_BG_ALPHA = 0.12f
 private const val BORDER_ALPHA = 0.4f
+private const val DRAFT_BORDER_ALPHA = 0.45f
 private const val DISABLED_ALPHA = 0.5f
 private const val ENABLED_ALPHA = 1f
 private const val COLOR_ANIM_MS = 300
 private val VISUAL_SIZE = 36.dp
 private val TOUCH_TARGET_SIZE = 48.dp
 private val BORDER_WIDTH = 2.dp
+private val DRAFT_DASH_LENGTH = 5.dp
+private val DRAFT_DASH_GAP = 4.dp
 private val ICON_SIZE = 20.dp
 
 const val CHAIN_HABIT_COMPLETION_CHECKBOX_TEST_TAG = "chainHabitCompletionCheckbox"
@@ -237,4 +244,64 @@ private fun ChainHabitCheckboxIcon(
         modifier = Modifier.size(ICON_SIZE),
         tint = tint,
     )
+}
+
+/**
+ * Non-toggleable circular habit avatar matching [ChainHabitCheckbox]'s exact dimensions and tint,
+ * used in create-chain mode and on in-memory draft rows (#661). Drafts render a soft dashed ring.
+ */
+@Composable
+internal fun ChainHabitStaticAvatar(
+    accentColor: Color,
+    iconName: String?,
+    isDraft: Boolean,
+) {
+    val borderModifier =
+        if (isDraft) {
+            Modifier.drawBehind {
+                val strokeWidth = BORDER_WIDTH.toPx()
+                val dashLength = DRAFT_DASH_LENGTH.toPx()
+                val gapLength = DRAFT_DASH_GAP.toPx()
+                drawCircle(
+                    color = accentColor.copy(alpha = DRAFT_BORDER_ALPHA),
+                    radius = (size.minDimension - strokeWidth) / 2f,
+                    style =
+                        Stroke(
+                            width = strokeWidth,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(dashLength, gapLength), 0f),
+                        ),
+                )
+            }
+        } else {
+            Modifier.border(
+                width = BORDER_WIDTH,
+                color = accentColor.copy(alpha = BORDER_ALPHA),
+                shape = CircleShape,
+            )
+        }
+    val habitIcon = remember(iconName) { iconName?.let(TempoIcon::fromName) }
+
+    Box(
+        modifier = Modifier.size(TOUCH_TARGET_SIZE),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .size(VISUAL_SIZE)
+                    .clip(CircleShape)
+                    .background(accentColor.copy(alpha = UNCOMPLETED_BG_ALPHA))
+                    .then(borderModifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (habitIcon != null) {
+                Icon(
+                    painter = painterResource(habitIcon.iconRes),
+                    contentDescription = null,
+                    modifier = Modifier.size(ICON_SIZE),
+                    tint = accentColor,
+                )
+            }
+        }
+    }
 }

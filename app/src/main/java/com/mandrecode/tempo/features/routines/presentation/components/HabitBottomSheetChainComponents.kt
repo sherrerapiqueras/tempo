@@ -1,37 +1,35 @@
 package com.mandrecode.tempo.features.routines.presentation.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -56,19 +55,25 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.mandrecode.tempo.R
-import com.mandrecode.tempo.core.ui.editor.EDITOR_CONTROL_HEIGHT
+import com.mandrecode.tempo.core.ui.components.CardGroupPosition
+import com.mandrecode.tempo.core.ui.components.ConnectedCardGap
 import com.mandrecode.tempo.core.ui.theme.LocalIsDarkTheme
+import com.mandrecode.tempo.core.ui.theme.metadataLabel
 import com.mandrecode.tempo.core.ui.theme.resolveColor
-import com.mandrecode.tempo.core.ui.util.rememberPressableChipAnimation
+import com.mandrecode.tempo.core.ui.util.rememberPressableIconButtonAnimation
 import com.mandrecode.tempo.features.routines.domain.model.Habit
-import com.mandrecode.tempo.features.routines.domain.model.HabitType
+import com.mandrecode.tempo.features.routines.domain.model.HabitChain
+import com.mandrecode.tempo.features.routines.presentation.RoutinesContract.ChainMemberRef
+import com.mandrecode.tempo.features.routines.presentation.RoutinesContract.HabitDraftItem
 import com.mandrecode.tempo.util.CompletionHistoryUtil
 import com.mandrecode.tempo.util.DateTimeFormatter
 import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.minus
@@ -76,160 +81,202 @@ import kotlinx.datetime.todayIn
 import kotlin.math.roundToInt
 import kotlin.time.Clock
 
-// Corner percent for the chain-creation color dot (50 = full circle).
-private const val CHAIN_DOT_CORNER_PERCENT = 50
-
-// Fallback height used during drag if a chain habit row hasn't been measured yet.
-// Mirrors the SubtaskFallbackItemHeight pattern from TaskCard.kt for a smooth
-// drag-and-drop experience.
-private val ChainHabitFallbackItemHeight = 68.dp
-
-// Visual feedback alphas while dragging chain habit rows.
+private val ChainHabitFallbackItemHeight = 64.dp
+private val ChainRowOuterRadius = 20.dp
+private val UnlinkButtonTouchSize = 48.dp
+private val UnlinkButtonVisualSize = 36.dp
 private const val DRAG_ITEM_ALPHA = 0.8f
 private const val DRAG_TARGET_ALPHA = 0.5f
 
-internal const val AVAILABLE_HABIT_CHIP_TEST_TAG = "available_habit_chip"
+internal const val CHAIN_HABITS_SECTION_TEST_TAG = "chain_habits_section"
+internal const val CHAIN_ADD_HABIT_BUTTON_TEST_TAG = "chain_add_habit_button"
+internal const val CHAIN_HABIT_COUNT_BADGE_TEST_TAG = "chain_habit_count_badge"
+internal const val CHAIN_ADD_PICKER_PANE_TEST_TAG = "chain_add_picker_pane"
+internal const val CHAIN_CREATE_NEW_HABIT_BUTTON_TEST_TAG = "chain_create_new_habit_button"
+internal const val CHAIN_PICKER_HABIT_ROW_TEST_TAG = "chain_picker_habit_row"
+internal const val CHAIN_PICKER_DONE_BUTTON_TEST_TAG = "chain_picker_done_button"
 internal const val SELECTED_HABIT_ROW_TEST_TAG = "selected_habit_row"
+internal const val CHAIN_UNLINK_BUTTON_TEST_TAG = "chain_unlink_button"
 
+internal data class HabitChainMembersState(
+    val habits: List<Habit>,
+    val members: List<ChainMemberRef>,
+    val draftHabits: List<HabitDraftItem>,
+    val selectedDate: LocalDate,
+    val isPersistedChain: Boolean,
+    val chainColorKey: String?,
+)
+
+internal data class HabitChainMembersActions(
+    val onAddClick: () -> Unit,
+    val onOpenHabit: (Habit) -> Unit,
+    val onOpenDraftHabit: (Long) -> Unit,
+    val onRemoveMember: (ChainMemberRef) -> Unit,
+    val onReorderMembers: (fromIndex: Int, toIndex: Int) -> Unit,
+    val onToggleHabitCompletion: ((habitId: Long, isCompleted: Boolean) -> Unit)? = null,
+)
+
+private data class ChainMemberRowEntry(
+    val ref: ChainMemberRef,
+    val title: String,
+    val colorKey: String?,
+    val icon: String?,
+    val isCompleted: Boolean,
+    val isDraft: Boolean,
+    val showCheckbox: Boolean,
+    val canToggle: Boolean,
+    val onOpen: () -> Unit,
+    val onToggle: () -> Unit,
+)
+
+/**
+ * Full-width connected-group Habits section inside the HabitChain bottom sheet (#661).
+ *
+ * - Empty: compact [HabitChainEmptyAddRow] aligned with other editor rows.
+ * - Populated: aligned header (`Habits [completed/total]` when persisted or `[total]` when
+ *   creating, plus `+ Add`) over connected Option 2A rows.
+ * - Tapping `+ Add` triggers [HabitChainMembersActions.onAddClick], which slides to the
+ *   dedicated add-habit picker pane when unassigned `BUILD` habits exist or directly to the
+ *   new habit form otherwise.
+ */
 @Composable
-fun HabitMultiSelector(
-    habits: List<Habit>,
-    selectedHabitIds: List<Long>,
-    onSelectHabits: (List<Long>) -> Unit,
+internal fun HabitChainMembersSection(
+    state: HabitChainMembersState,
+    actions: HabitChainMembersActions,
     modifier: Modifier = Modifier,
-    selectedDate: kotlinx.datetime.LocalDate? = null,
-    onToggleHabitCompletion: ((habitId: Long, isCompleted: Boolean) -> Unit)? = null,
 ) {
-    // Only build habits can be added to chains
-    val buildHabits = habits.filter { it.habitType == HabitType.BUILD }
-    val availableHabits = buildHabits.filter { !selectedHabitIds.contains(it.id) }
+    val entries = rememberChainMemberEntries(state, actions)
 
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().testTag(CHAIN_HABITS_SECTION_TEST_TAG),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Show selected habits first with drag-to-reorder controls
-        if (selectedHabitIds.isNotEmpty()) {
-            ChainHabitReorderableColumn(
-                habits = habits,
-                selectedHabitIds = selectedHabitIds,
-                onSelectHabits = onSelectHabits,
-                selectedDate = selectedDate,
-                onToggleHabitCompletion = onToggleHabitCompletion,
+        ChainMembersHeaderContent(
+            entries = entries,
+            isPersistedChain = state.isPersistedChain,
+            onAddClick = actions.onAddClick,
+        )
+        if (entries.isNotEmpty()) {
+            ChainMembersReorderableList(
+                entries = entries,
+                itemsKey = state.members,
+                onRemoveMember = actions.onRemoveMember,
+                onReorderMembers = actions.onReorderMembers,
             )
         }
+    }
+}
 
-        // Show available habits to select
-        if (availableHabits.isNotEmpty()) {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                contentPadding = PaddingValues(horizontal = 4.dp),
-            ) {
-                items(availableHabits) { habit ->
-                    val chipInteractionSource = remember { MutableInteractionSource() }
-                    val chipCornerRadius =
-                        rememberPressableChipAnimation(
-                            isSelected = false,
-                            interactionSource = chipInteractionSource,
-                        )
+@Composable
+private fun ChainMembersHeaderContent(
+    entries: List<ChainMemberRowEntry>,
+    isPersistedChain: Boolean,
+    onAddClick: () -> Unit,
+) {
+    AnimatedContent(
+        targetState = entries.isNotEmpty(),
+        transitionSpec = { fadeIn() togetherWith fadeOut() },
+        label = "chain_habits_header_state",
+    ) { populated ->
+        if (populated) {
+            HabitChainSectionHeader(
+                completedCount = entries.count { it.isCompleted },
+                totalCount = entries.size,
+                isPersistedChain = isPersistedChain,
+                onAddClick = onAddClick,
+            )
+        } else {
+            HabitChainEmptyAddRow(onAddClick = onAddClick)
+        }
+    }
+}
 
-                    val chipShape = RoundedCornerShape(chipCornerRadius.value)
-                    FilterChip(
-                        modifier = Modifier.testTag(AVAILABLE_HABIT_CHIP_TEST_TAG),
-                        selected = false,
-                        onClick = {
-                            onSelectHabits(selectedHabitIds + habit.id)
+@Composable
+private fun rememberChainMemberEntries(
+    state: HabitChainMembersState,
+    actions: HabitChainMembersActions,
+): List<ChainMemberRowEntry> {
+    val habitsById = remember(state.habits) { state.habits.associateBy { it.id } }
+    val draftsByTempId = remember(state.draftHabits) { state.draftHabits.associateBy { it.tempId } }
+    val dateStr = remember(state.selectedDate) { state.selectedDate.toString() }
+    val canToggleDate =
+        remember(state.selectedDate) {
+            val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
+            val yesterday = today.minus(DatePeriod(days = 1))
+            state.selectedDate == today || state.selectedDate == yesterday
+        }
+    val showExistingCheckbox = state.isPersistedChain && actions.onToggleHabitCompletion != null
+
+    return state.members.mapNotNull { ref ->
+        when (ref) {
+            is ChainMemberRef.Existing -> {
+                habitsById[ref.habitId]?.let { habit ->
+                    val completed =
+                        showExistingCheckbox &&
+                            CompletionHistoryUtil.isDateInHistory(habit.completionHistory, dateStr)
+                    ChainMemberRowEntry(
+                        ref = ref,
+                        title = habit.title,
+                        colorKey = state.chainColorKey ?: habit.colorKey,
+                        icon = habit.icon,
+                        isCompleted = completed,
+                        isDraft = false,
+                        showCheckbox = showExistingCheckbox,
+                        canToggle = showExistingCheckbox && canToggleDate,
+                        onOpen = { actions.onOpenHabit(habit) },
+                        onToggle = {
+                            if (canToggleDate) {
+                                actions.onToggleHabitCompletion?.invoke(habit.id, !completed)
+                            }
                         },
-                        interactionSource = chipInteractionSource,
-                        label = { Text(habit.title) },
-                        colors =
-                            FilterChipDefaults.filterChipColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            ),
-                        shape = chipShape,
-                        border = null,
                     )
                 }
             }
-        } else if (selectedHabitIds.isEmpty()) {
-            // Only show this if both are empty
-            NoAvailableHabitsMessage()
+
+            is ChainMemberRef.Draft -> {
+                draftsByTempId[ref.tempId]?.let { draft ->
+                    ChainMemberRowEntry(
+                        ref = ref,
+                        title = draft.title,
+                        colorKey = state.chainColorKey,
+                        icon = draft.icon,
+                        isCompleted = false,
+                        isDraft = true,
+                        showCheckbox = false,
+                        canToggle = false,
+                        onOpen = { actions.onOpenDraftHabit(draft.tempId) },
+                        onToggle = {},
+                    )
+                }
+            }
         }
     }
 }
 
-/**
- * A control's height, so it centres on the row's icon the way the chips it stands in for do, and no
- * inset, so it starts where the rows' content does.
- */
-@Composable
-private fun NoAvailableHabitsMessage() {
-    Box(
-        modifier = Modifier.fillMaxWidth().heightIn(min = EDITOR_CONTROL_HEIGHT),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Text(
-            text = stringResource(R.string.no_habits_available),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+private class ChainDragState {
+    var draggedIndex by mutableIntStateOf(-1)
+    var dragOffset by mutableFloatStateOf(0f)
+    var targetIndex by mutableIntStateOf(-1)
+    var measuredItemHeight by mutableFloatStateOf(0f)
+
+    fun start(index: Int) {
+        draggedIndex = index
+        dragOffset = 0f
+        targetIndex = index
     }
-}
 
-/**
- * Renders the list of habits selected for a chain with long-press drag-to-reorder.
- * Mirrors the subtask drag implementation in TaskCard.kt for visual and interaction
- * consistency between subtasks and chain habits (issue #682).
- */
-@Composable
-private fun ChainHabitReorderableColumn(
-    habits: List<Habit>,
-    selectedHabitIds: List<Long>,
-    onSelectHabits: (List<Long>) -> Unit,
-    selectedDate: kotlinx.datetime.LocalDate?,
-    onToggleHabitCompletion: ((habitId: Long, isCompleted: Boolean) -> Unit)?,
-) {
-    val state = rememberChainDragState()
-
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(start = 4.dp, bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        selectedHabitIds.forEachIndexed { index, habitId ->
-            val habit = habits.find { it.id == habitId } ?: return@forEachIndexed
-            SelectedHabitItem(
-                habit = habit,
-                onRemove = { onSelectHabits(selectedHabitIds - habitId) },
-                selectedDate = selectedDate,
-                onToggleHabitCompletion = onToggleHabitCompletion,
-                modifier =
-                    Modifier.chainHabitDragModifier(
-                        index = index,
-                        selectedHabitIds = selectedHabitIds,
-                        onSelectHabits = onSelectHabits,
-                        state = state,
-                    ),
-            )
-        }
+    fun move(
+        index: Int,
+        delta: Float,
+        lastIndex: Int,
+        stepHeightPx: Float,
+    ): Boolean {
+        dragOffset += delta
+        val next = (index + (dragOffset / stepHeightPx).roundToInt()).coerceIn(0, lastIndex)
+        val changed = next != targetIndex
+        targetIndex = next
+        return changed
     }
-}
-
-/** Mutable state shared across rows during a chain habit drag-to-reorder gesture. */
-private class ChainDragState(
-    draggedIndex: Int = -1,
-    dragOffset: Float = 0f,
-    targetIndex: Int = -1,
-    measuredItemHeight: Float = 0f,
-) {
-    var draggedIndex by mutableIntStateOf(draggedIndex)
-    var dragOffset by mutableFloatStateOf(dragOffset)
-    var targetIndex by mutableIntStateOf(targetIndex)
-    var measuredItemHeight by mutableFloatStateOf(measuredItemHeight)
 
     fun reset() {
         draggedIndex = -1
@@ -239,27 +286,67 @@ private class ChainDragState(
 }
 
 @Composable
-private fun rememberChainDragState(): ChainDragState = remember { ChainDragState() }
+private fun ChainMembersReorderableList(
+    entries: List<ChainMemberRowEntry>,
+    itemsKey: Any,
+    onRemoveMember: (ChainMemberRef) -> Unit,
+    onReorderMembers: (fromIndex: Int, toIndex: Int) -> Unit,
+) {
+    val dragState = remember { ChainDragState() }
+    val canReorder = entries.size > 1
+    val density = LocalDensity.current
+    val spacingPx = remember(density) { with(density) { ConnectedCardGap.toPx() } }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(ConnectedCardGap),
+    ) {
+        entries.forEachIndexed { index, entry ->
+            val shape = CardGroupPosition.of(index, entries.size).animatedShape(ChainRowOuterRadius)
+            val dragModifier =
+                if (canReorder) {
+                    Modifier.chainMemberDragModifier(
+                        index = index,
+                        itemsKey = itemsKey,
+                        lastIndex = entries.lastIndex,
+                        spacingPx = spacingPx,
+                        density = density,
+                        state = dragState,
+                        onReorder = onReorderMembers,
+                    )
+                } else {
+                    Modifier
+                }
+
+            ChainMemberRow(
+                entry = entry,
+                shape = shape,
+                showDragHandle = canReorder,
+                onRemove = { onRemoveMember(entry.ref) },
+                modifier = dragModifier,
+            )
+        }
+    }
+}
 
 @Composable
-private fun Modifier.chainHabitDragModifier(
+private fun Modifier.chainMemberDragModifier(
     index: Int,
-    selectedHabitIds: List<Long>,
-    onSelectHabits: (List<Long>) -> Unit,
+    itemsKey: Any,
+    lastIndex: Int,
+    spacingPx: Float,
+    density: Density,
     state: ChainDragState,
+    onReorder: (fromIndex: Int, toIndex: Int) -> Unit,
 ): Modifier {
     val haptic = LocalHapticFeedback.current
-    val density = LocalDensity.current
-    val spacingPx = remember(density) { with(density) { 8.dp.toPx() } }
     val isDragging = state.draggedIndex == index
     val isTarget = state.targetIndex == index && state.draggedIndex != index
+    val fallbackStepPx = remember(density) { with(density) { ChainHabitFallbackItemHeight.toPx() } }
 
     return this
-        .onSizeChanged { size ->
-            if (state.measuredItemHeight == 0f) {
-                state.measuredItemHeight = size.height.toFloat()
-            }
-        }.zIndex(if (isDragging) 1f else 0f)
+        .onSizeChanged { if (state.measuredItemHeight == 0f) state.measuredItemHeight = it.height.toFloat() }
+        .zIndex(if (isDragging) 1f else 0f)
         .graphicsLayer {
             if (isDragging) {
                 translationY = state.dragOffset
@@ -267,34 +354,28 @@ private fun Modifier.chainHabitDragModifier(
             } else if (isTarget) {
                 alpha = DRAG_TARGET_ALPHA
             }
-        }.pointerInput(selectedHabitIds) {
+        }.pointerInput(itemsKey, index) {
             detectDragGesturesAfterLongPress(
                 onDragStart = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    state.draggedIndex = index
-                    state.dragOffset = 0f
-                    state.targetIndex = index
+                    state.start(index)
                 },
                 onDrag = { change, dragAmount ->
                     change.consume()
-                    state.dragOffset += dragAmount.y
-                    val itemHeight =
-                        resolveDragItemHeight(state.measuredItemHeight, spacingPx, density)
-                    val newTargetIndex =
-                        (index + (state.dragOffset / itemHeight).roundToInt())
-                            .coerceIn(0, selectedHabitIds.size - 1)
-                    if (newTargetIndex != state.targetIndex) {
+                    val stepHeight =
+                        if (state.measuredItemHeight > 0f) {
+                            state.measuredItemHeight + spacingPx
+                        } else {
+                            fallbackStepPx
+                        }
+                    if (state.move(index, dragAmount.y, lastIndex, stepHeight)) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
-                    state.targetIndex = newTargetIndex
                 },
                 onDragEnd = {
-                    commitChainReorder(
-                        state.draggedIndex,
-                        state.targetIndex,
-                        selectedHabitIds,
-                        onSelectHabits,
-                    )
+                    if (state.draggedIndex != state.targetIndex && state.targetIndex >= 0) {
+                        onReorder(state.draggedIndex, state.targetIndex)
+                    }
                     state.reset()
                 },
                 onDragCancel = { state.reset() },
@@ -302,30 +383,152 @@ private fun Modifier.chainHabitDragModifier(
         }
 }
 
-private fun resolveDragItemHeight(
-    measuredItemHeight: Float,
-    spacingPx: Float,
-    density: androidx.compose.ui.unit.Density,
-): Float =
-    if (measuredItemHeight > 0f) {
-        measuredItemHeight + spacingPx
-    } else {
-        with(density) { ChainHabitFallbackItemHeight.toPx() }
-    }
-
-private fun commitChainReorder(
-    draggedIndex: Int,
-    targetIndex: Int,
-    selectedHabitIds: List<Long>,
-    onSelectHabits: (List<Long>) -> Unit,
+@Composable
+private fun ChainMemberRow(
+    entry: ChainMemberRowEntry,
+    shape: Shape,
+    showDragHandle: Boolean,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    if (selectedHabitIds.isEmpty() || draggedIndex == targetIndex) return
-    if (draggedIndex !in selectedHabitIds.indices || targetIndex !in selectedHabitIds.indices) return
+    val colorScheme = MaterialTheme.colorScheme
+    val isDarkTheme = LocalIsDarkTheme.current
+    val accentColor =
+        remember(entry.colorKey, colorScheme, isDarkTheme) {
+            resolveColor(entry.colorKey, colorScheme, isDarkTheme) ?: colorScheme.primary
+        }
+    val rowBackground by animateColorAsState(
+        targetValue = if (entry.isCompleted) colorScheme.surfaceContainerLow else colorScheme.surfaceContainerHigh,
+        animationSpec = tween(durationMillis = 250),
+        label = "chain_habit_row_bg",
+    )
+    val checkboxRadius by animateDpAsState(
+        targetValue = if (entry.isCompleted) 12.dp else 18.dp,
+        animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium),
+        label = "chain_habit_checkbox_radius",
+    )
 
-    val reordered = selectedHabitIds.toMutableList()
-    val moved = reordered.removeAt(draggedIndex)
-    reordered.add(targetIndex, moved)
-    onSelectHabits(reordered)
+    Row(
+        modifier =
+            modifier
+                .testTag(SELECTED_HABIT_ROW_TEST_TAG)
+                .fillMaxWidth()
+                .clip(shape)
+                .background(rowBackground)
+                .clickable(onClick = entry.onOpen)
+                .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (showDragHandle) {
+            Icon(
+                painter = painterResource(R.drawable.ic_drag_handle),
+                contentDescription = stringResource(R.string.reorder_habit),
+                modifier = Modifier.size(20.dp),
+                tint = colorScheme.onSurface.copy(alpha = 0.5f),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+        }
+        ChainHabitLeadingIndicator(
+            showCheckbox = entry.showCheckbox,
+            isCompleted = entry.isCompleted,
+            canToggle = entry.canToggle,
+            isDraft = entry.isDraft,
+            checkboxRadius = checkboxRadius,
+            accentColor = accentColor,
+            iconName = entry.icon,
+            onToggle = entry.onToggle,
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        ChainMemberTitleAndBadge(entry.title, entry.isCompleted, entry.isDraft, Modifier.weight(1f))
+        ChainMemberUnlinkButton(title = entry.title, onClick = onRemove)
+    }
+}
+
+@Composable
+private fun ChainMemberTitleAndBadge(
+    title: String,
+    isCompleted: Boolean,
+    isDraft: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = title,
+            style =
+                MaterialTheme.typography.bodyMedium.copy(
+                    textDecoration = if (isCompleted) TextDecoration.LineThrough else null,
+                ),
+            color = if (isCompleted) colorScheme.onSurface.copy(alpha = 0.5f) else colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        if (isDraft) {
+            Badge(containerColor = colorScheme.tertiaryContainer) {
+                Text(
+                    text = stringResource(R.string.draft_habit_badge),
+                    style = MaterialTheme.typography.metadataLabel,
+                    color = colorScheme.onTertiaryContainer,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChainMemberUnlinkButton(
+    title: String,
+    onClick: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val (interactionSource, cornerRadius) =
+        rememberPressableIconButtonAnimation(
+            baseRadius = UnlinkButtonVisualSize / 2,
+            pressedRadius = 10.dp,
+        )
+    val shape = RoundedCornerShape(cornerRadius.value)
+    Box(
+        modifier =
+            Modifier
+                .size(UnlinkButtonTouchSize)
+                .testTag(CHAIN_UNLINK_BUTTON_TEST_TAG)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClick()
+                    },
+                ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = shape,
+            color = Color.Transparent,
+            modifier =
+                Modifier
+                    .size(UnlinkButtonVisualSize)
+                    .clip(shape)
+                    .indication(interactionSource, LocalIndication.current),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.unlink_habit_from_chain, title),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -333,15 +536,13 @@ private fun ChainHabitLeadingIndicator(
     showCheckbox: Boolean,
     isCompleted: Boolean,
     canToggle: Boolean,
+    isDraft: Boolean,
     checkboxRadius: Dp,
     accentColor: Color,
     iconName: String?,
     onToggle: () -> Unit,
 ) {
     if (showCheckbox) {
-        // 36dp custom checkbox matching SubtaskItem exactly. Uses the resolved
-        // habit color so each habit keeps its identity while the visual weight
-        // matches subtasks.
         ChainHabitCheckbox(
             isCompleted = isCompleted,
             canToggle = canToggle,
@@ -351,153 +552,11 @@ private fun ChainHabitLeadingIndicator(
             onToggle = onToggle,
         )
     } else {
-        // Chain creation flow (no selectedDate / no toggle callback): render a
-        // small color dot so each habit retains its color identity without
-        // showing a non-functional checkbox placeholder.
-        Box(
-            modifier =
-                Modifier
-                    .size(12.dp)
-                    .clip(RoundedCornerShape(CHAIN_DOT_CORNER_PERCENT))
-                    .background(accentColor),
+        ChainHabitStaticAvatar(
+            accentColor = accentColor,
+            iconName = iconName,
+            isDraft = isDraft,
         )
-    }
-}
-
-@Composable
-private fun SelectedHabitItem(
-    habit: Habit,
-    onRemove: () -> Unit,
-    modifier: Modifier = Modifier,
-    selectedDate: kotlinx.datetime.LocalDate? = null,
-    onToggleHabitCompletion: ((habitId: Long, isCompleted: Boolean) -> Unit)? = null,
-) {
-    val isDarkTheme = LocalIsDarkTheme.current
-    val colorScheme = MaterialTheme.colorScheme
-
-    // Remember the resolved color to avoid recalculating on every recomposition
-    val habitColor =
-        remember(habit.colorKey, colorScheme, isDarkTheme) {
-            resolveColor(habit.colorKey, colorScheme, isDarkTheme)
-        }
-
-    val showCheckbox = selectedDate != null && onToggleHabitCompletion != null
-    val isCompleted =
-        if (showCheckbox) {
-            val dateStr = selectedDate.toString()
-            remember(habit.completionHistory, dateStr) {
-                CompletionHistoryUtil.isDateInHistory(habit.completionHistory, dateStr)
-            }
-        } else {
-            false
-        }
-    val canToggle =
-        if (showCheckbox) {
-            val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
-            val yesterday = today.minus(DatePeriod(days = 1))
-            selectedDate == today || selectedDate == yesterday
-        } else {
-            false
-        }
-
-    val rowBackground by animateColorAsState(
-        targetValue =
-            if (isCompleted) {
-                colorScheme.onSurface.copy(alpha = 0.02f)
-            } else {
-                colorScheme.onSurface.copy(alpha = 0.05f)
-            },
-        animationSpec = tween(durationMillis = 300),
-        label = "chain_habit_row_bg",
-    )
-
-    val checkboxRadius by animateDpAsState(
-        targetValue = if (isCompleted) 12.dp else 18.dp,
-        animationSpec =
-            spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMedium,
-            ),
-        label = "chain_habit_checkbox_radius",
-    )
-
-    Row(
-        modifier =
-            modifier
-                .testTag(SELECTED_HABIT_ROW_TEST_TAG)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(rowBackground)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_drag_handle),
-            contentDescription = stringResource(R.string.reorder_habit),
-            modifier = Modifier.size(20.dp),
-            tint = colorScheme.onSurface.copy(alpha = 0.5f),
-        )
-
-        Spacer(modifier = Modifier.width(8.dp))
-
-        ChainHabitLeadingIndicator(
-            showCheckbox = showCheckbox,
-            isCompleted = isCompleted,
-            canToggle = canToggle,
-            checkboxRadius = checkboxRadius,
-            accentColor = habitColor ?: colorScheme.primary,
-            iconName = habit.icon,
-            onToggle = {
-                if (canToggle && onToggleHabitCompletion != null) {
-                    onToggleHabitCompletion(habit.id, !isCompleted)
-                }
-            },
-        )
-
-        Spacer(modifier = Modifier.width(16.dp))
-
-        Text(
-            text = habit.title,
-            style =
-                MaterialTheme.typography.bodyMedium.copy(
-                    textDecoration = if (isCompleted) TextDecoration.LineThrough else null,
-                ),
-            color =
-                if (isCompleted) {
-                    colorScheme.onSurface.copy(alpha = 0.5f)
-                } else {
-                    colorScheme.onSurface.copy(alpha = 0.9f)
-                },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-
-        Spacer(modifier = Modifier.width(8.dp))
-
-        Box(
-            modifier =
-                Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable(
-                        onClick = onRemove,
-                        role = Role.Button,
-                    ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                modifier = Modifier.size(36.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = stringResource(R.string.remove_habit),
-                    tint = colorScheme.onSurface.copy(alpha = 0.5f),
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
     }
 }
 
@@ -525,7 +584,7 @@ internal fun HabitChainTitleCheckboxRow(
     state: HabitBottomSheetBodyState,
     actions: HabitBottomSheetBodyActions,
     focusConfig: HabitBottomSheetFocusConfig,
-    editingHabitChain: com.mandrecode.tempo.features.routines.domain.model.HabitChain,
+    editingHabitChain: HabitChain,
     onToggleHabitCompletion: (habitId: Long, isCompleted: Boolean) -> Unit,
 ) {
     val dateStr = remember(state.selectedDate) { state.selectedDate.toString() }

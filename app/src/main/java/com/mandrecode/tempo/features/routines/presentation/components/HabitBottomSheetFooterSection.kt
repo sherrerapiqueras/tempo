@@ -11,7 +11,7 @@ internal fun HabitBottomSheetFooter(
     selectedTab: HabitSheetTab,
     editingHabit: Boolean,
     editingHabitChain: Boolean,
-    selectedHabitIds: List<Long>,
+    memberCount: Int,
     title: String,
     hasUnsavedChanges: Boolean,
     autoSaveEnabled: Boolean,
@@ -32,7 +32,7 @@ internal fun HabitBottomSheetFooter(
             }
 
             HabitSheetTab.HABIT_CHAIN -> {
-                (editingHabitChain || selectedHabitIds.isNotEmpty()) &&
+                (editingHabitChain || memberCount > 0) &&
                     hasUnsavedChanges &&
                     title.isNotBlank()
             }

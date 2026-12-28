@@ -154,4 +154,6 @@ class HabitChainRepositoryImpl
             if (chainIds.isEmpty()) return emptyList()
             return habitChainDao.getHabitChainsWithMembersByIds(chainIds).toDomain()
         }
+
+        override suspend fun <R> runInTransaction(block: suspend () -> R): R = database.withTransaction { block() }
     }

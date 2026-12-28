@@ -285,7 +285,6 @@ private fun HabitChainCardNoDescriptionPreview() {
                 ),
             selectedDate = PREVIEW_DATE,
             onEdit = {},
-            onAddHabit = {},
             showTimeline = false,
         )
     }

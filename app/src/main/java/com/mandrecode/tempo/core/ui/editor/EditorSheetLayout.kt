@@ -2,6 +2,7 @@ package com.mandrecode.tempo.core.ui.editor
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -46,6 +47,7 @@ internal fun ColumnScope.EditorSheetLayout(
     pinFooter: Boolean,
     placement: SheetPlacement?,
     footer: @Composable () -> Unit,
+    scrollState: ScrollState = rememberScrollState(),
     body: @Composable () -> Unit,
 ) {
     val margin = adaptiveHorizontalMargin()
@@ -58,7 +60,6 @@ internal fun ColumnScope.EditorSheetLayout(
     // In a short window (landscape phone with the keyboard up) a pinned footer would take what
     // is left and hide the form, including the title being typed, so it scrolls with the form.
     val pinned = pinFooter && rememberVisibleWindowHeight(imeVisible) >= MIN_HEIGHT_TO_PIN_FOOTER
-    val scrollState = rememberScrollState()
     val fade by animateFloatAsState(
         targetValue = if (pinned && scrollState.canScrollForward) 1f else 0f,
         label = "editor_form_bottom_fade",

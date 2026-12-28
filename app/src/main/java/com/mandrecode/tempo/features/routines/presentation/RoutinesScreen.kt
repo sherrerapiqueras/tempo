@@ -54,6 +54,7 @@ import com.mandrecode.tempo.core.ui.navigation.floatingNavigationSnackbarBottomP
 import com.mandrecode.tempo.core.ui.navigation.isFloatingNavigationRailLayout
 import com.mandrecode.tempo.core.ui.util.rememberFrozenWhileHidden
 import com.mandrecode.tempo.features.routines.presentation.components.HabitBottomSheet
+import com.mandrecode.tempo.features.routines.presentation.components.HabitChainHostActions
 import com.mandrecode.tempo.features.routines.presentation.components.dialogs.ClearRemindersConfirmDialog
 import com.mandrecode.tempo.features.routines.presentation.components.dialogs.DeleteHabitChainConfirmDialog
 import com.mandrecode.tempo.features.routines.presentation.components.dialogs.DeleteHabitConfirmDialog
@@ -213,7 +214,10 @@ fun RoutinesScreen(
                         uiState = uiState,
                         onEvent = onContentEvent,
                         showAddHabitButton = !showAddHabitRailButton,
-                        selectedHabitId = uiState.habitForm.editingHabit?.id,
+                        selectedHabitId =
+                            uiState.habitForm.chainHabitEditor
+                                ?.editingHabit
+                                ?.id ?: uiState.habitForm.editingHabit?.id,
                         selectedHabitChainId = uiState.habitForm.editingHabitChain?.id,
                         onContentBlockTopChange = { contentBlockTop = it },
                     )
@@ -342,8 +346,44 @@ internal fun HabitEditor(
         },
         placement = placement,
         dismissRequestKey = dismissRequestKey,
+        chainHostActions = rememberHabitChainHostActions(onEvent),
     )
 }
+
+@Composable
+private fun rememberHabitChainHostActions(onEvent: (RoutinesContract.UiEvent) -> Unit): HabitChainHostActions =
+    remember(onEvent) {
+        HabitChainHostActions(
+            onOpenChainHabit = { habit, chainTitle, chainDescription ->
+                onEvent(RoutinesContract.UiEvent.OpenChainHabitEditor(habit, chainTitle, chainDescription))
+            },
+            onOpenDraftHabit = { tempId, chainTitle, chainDescription ->
+                onEvent(RoutinesContract.UiEvent.OpenDraftHabitEditor(tempId, chainTitle, chainDescription))
+            },
+            onOpenNewChainHabit = { chainTitle, chainDescription ->
+                onEvent(RoutinesContract.UiEvent.OpenNewChainHabitEditor(chainTitle, chainDescription))
+            },
+            onReturnToParentChain = { onEvent(RoutinesContract.UiEvent.ReturnToParentChain) },
+            onSaveChainHabit = { title, description, autoSave ->
+                onEvent(RoutinesContract.UiEvent.SaveChainHabit(title, description, autoSave))
+            },
+            onAddExistingHabitToChain = { habitId, chainTitle, chainDescription ->
+                onEvent(RoutinesContract.UiEvent.AddExistingHabitToChain(habitId, chainTitle, chainDescription))
+            },
+            onRemoveChainMember = { member, chainTitle, chainDescription ->
+                onEvent(RoutinesContract.UiEvent.RemoveChainMember(member, chainTitle, chainDescription))
+            },
+            onReorderChainMembers = { from, to, chainTitle, chainDescription ->
+                onEvent(RoutinesContract.UiEvent.ReorderChainMembers(from, to, chainTitle, chainDescription))
+            },
+            onDeleteChainHabit = { habit ->
+                onEvent(RoutinesContract.UiEvent.ShowDeleteHabitConfirmation(habit))
+            },
+            onDeleteDraftHabit = { tempId ->
+                onEvent(RoutinesContract.UiEvent.DeleteDraftHabit(tempId))
+            },
+        )
+    }
 
 @Suppress("LocalContextGetResourceValueCall")
 private suspend fun showRoutinesSnackbar(

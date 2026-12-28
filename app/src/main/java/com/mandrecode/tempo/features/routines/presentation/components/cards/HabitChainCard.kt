@@ -6,7 +6,6 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -38,11 +36,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -54,12 +49,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import com.mandrecode.tempo.R
+import com.mandrecode.tempo.core.ui.components.CardGroupPosition
+import com.mandrecode.tempo.core.ui.components.ConnectedCardGap
 import com.mandrecode.tempo.core.ui.components.cardFrostColor
 import com.mandrecode.tempo.core.ui.components.glassCardElevation
 import com.mandrecode.tempo.core.ui.components.selectedContainerColor
 import com.mandrecode.tempo.core.ui.theme.LocalIsDarkTheme
 import com.mandrecode.tempo.core.ui.theme.TempoIcon
-import com.mandrecode.tempo.core.ui.theme.TempoSpacing.cardLeadingContentGap
 import com.mandrecode.tempo.core.ui.theme.chainTitle
 import com.mandrecode.tempo.core.ui.theme.resolveColor
 import com.mandrecode.tempo.core.ui.util.EnhancedDescriptionText
@@ -98,7 +94,6 @@ fun HabitChainCard(
     selectedDate: LocalDate,
     onEdit: () -> Unit,
     modifier: Modifier = Modifier,
-    onAddHabit: (() -> Unit)? = null,
     onHabitToggle: ((Long, Boolean) -> Unit)? = null,
     onHabitClick: ((Long) -> Unit)? = null,
     timeLabel: String? = null,
@@ -276,36 +271,33 @@ fun HabitChainCard(
                         )
                     }
 
-                    // The chain's habits are always listed (#454): they are what you tick off,
-                    // so hiding them behind an expand arrow only added a tap. Adding one is the
-                    // list's last row, where the new habit will appear.
-                    Column(modifier = Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp)) {
-                        chainHabits.forEach { habit ->
+                    // The chain's habits are always listed (#454) as a connected group (#661).
+                    // Adding or managing members happens exclusively inside the chain sheet.
+                    Column(
+                        modifier = Modifier.padding(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(ConnectedCardGap),
+                    ) {
+                        chainHabits.forEachIndexed { index, habit ->
                             key(habit.id) {
                                 val habitIsCompleted =
                                     CompletionHistoryUtil.isDateInHistory(habit.completionHistory, dateStr)
+                                val positionShape =
+                                    CardGroupPosition
+                                        .of(index, chainHabits.size)
+                                        .animatedShape(24.dp)
                                 HabitItem(
                                     habit = habit,
                                     isCompleted = habitIsCompleted,
                                     onToggle = { onHabitToggle?.invoke(habit.id, !habitIsCompleted) },
                                     onClick = { onHabitClick?.invoke(habit.id) },
                                     color = resolvedChainColor,
-                                    // Same row as a standalone habit; only the colours come from
-                                    // the chain.
-                                    cardShape = RoundedCornerShape(24.dp),
+                                    cardShape = positionShape,
                                     contentColor = contentColor,
                                     canToggle = canToggle,
                                     isContainerCompleted = allCompleted,
                                     isSelected = habit.id == selectedHabitId,
                                 )
                             }
-                        }
-
-                        if (onAddHabit != null) {
-                            AddHabitRow(
-                                onClick = onAddHabit,
-                                accentColor = accentColor,
-                            )
                         }
                     }
                 }
@@ -406,57 +398,6 @@ private fun ChainProgress(
                 )
             }
         }
-    }
-}
-
-/**
- * The list's last row: a dashed circle where the checkbox would be, then "Add habit". Same size
- * as a habit row, so the card ends with the same 12dp a standalone habit has under its checkbox.
- */
-@Composable
-private fun AddHabitRow(
-    onClick: () -> Unit,
-    accentColor: Color,
-) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .clickable(onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier =
-                Modifier
-                    .size(HabitCheckboxSize)
-                    .drawBehind {
-                        drawCircle(
-                            color = accentColor.copy(alpha = 0.6f),
-                            radius = size.minDimension / 2 - 1.dp.toPx(),
-                            style =
-                                Stroke(
-                                    width = 1.5.dp.toPx(),
-                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
-                                ),
-                        )
-                    },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Add,
-                contentDescription = null,
-                modifier = Modifier.size(22.dp),
-                tint = accentColor,
-            )
-        }
-        Spacer(modifier = Modifier.width(cardLeadingContentGap))
-        Text(
-            text = stringResource(R.string.add_habit),
-            style = MaterialTheme.typography.bodyLarge,
-            color = accentColor,
-        )
     }
 }
 

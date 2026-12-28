@@ -4,8 +4,7 @@ import android.os.Build
 import androidx.activity.ExperimentalActivityApi
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -256,17 +255,18 @@ private fun TempoModalSheetDialogContent(
         }
     }
 
-    Box(
-        modifier =
-            modifier
-                .fillMaxSize()
-                .drawBehind { drawRect(scrimColor, alpha = scrimAlpha * state.openFraction()) }
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = state.onRequestDismiss,
-                ),
-    ) {
+    Box(modifier = modifier.fillMaxSize()) {
+        // Keep the scrim as a sibling behind the sheet surface so clickable/scrim handling never
+        // merges the sheet's inner scroll semantics onto full-window bounds.
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .drawBehind { drawRect(scrimColor, alpha = scrimAlpha * state.openFraction()) }
+                    .pointerInput(state.onRequestDismiss) {
+                        detectTapGestures { state.onRequestDismiss() }
+                    },
+        )
         TempoModalSheetSurface(
             state = state,
             glassy = backdropBlurred,
@@ -297,11 +297,10 @@ private fun BoxScope.TempoModalSheetSurface(
                         size.height >= state.dismissAxisSizePx.roundToInt()
                 }.align(state.direction.alignment)
                 .offset { state.direction.translationOffset(state.offset.value.roundToInt(), layoutFactor) }
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                ).then(if (state.direction == TempoModalSheetDirection.Bottom) Modifier.imePadding() else Modifier),
+                // Consume unconsumed background taps without merging descendants (clickable merges
+                // inner scroll semantics onto the full sheet bounds, breaking performScrollTo()).
+                .pointerInput(Unit) { detectTapGestures {} }
+                .then(if (state.direction == TempoModalSheetDirection.Bottom) Modifier.imePadding() else Modifier),
         shape = state.direction.shape,
         color = sheetColor,
         contentColor = MaterialTheme.colorScheme.onSurface,

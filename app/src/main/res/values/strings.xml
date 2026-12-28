@@ -517,6 +517,7 @@
     <string name="error_habit_description_too_long">Description is too long. Keep it short!</string>
     <string name="error_habit_chain_too_long">Habit chain cannot contain more than 50 habits.</string>
     <string name="error_habit_chain_quit_not_allowed">Quit habits cannot belong to chains.</string>
+    <string name="error_habit_already_in_chain">This habit already belongs to another chain.</string>
 
     <!-- HABIT ICON KEYWORDS -->
     <string name="keywords_fitness">fitness, gym, workout, exercise, training, strength</string>
@@ -856,4 +857,21 @@
     <string name="draft_subtask_in_label">Draft in</string>
     <string name="draft_subtask_badge">Draft</string>
     <string name="delete_subtask">Delete subtask</string>
+    <string name="chain_habits_section_title">Habits</string>
+    <string name="chain_add_habit_short">Add</string>
+    <string name="chain_add_habits_empty">Add habits</string>
+    <string name="chain_add_habit_pane_label">Add habit</string>
+    <string name="chain_create_new_habit">Create new habit</string>
+    <string name="chain_create_new_habit_subtitle_create">Add a custom draft habit</string>
+    <string name="chain_create_new_habit_subtitle_edit">Create a habit for this chain</string>
+    <string name="chain_existing_habits_section_title">Existing habits</string>
+    <string name="chain_habit_add_action">Add %1$s to chain</string>
+    <string name="chain_habit_reminder_cleared_hint">%1$s · cleared when linked</string>
+    <string name="chain_picker_done">Done</string>
+    <string name="chain_habit_in_label">Habit in</string>
+    <string name="new_chain_habit_in_label">New habit in</string>
+    <string name="draft_chain_habit_in_label">Draft in</string>
+    <string name="draft_habit_badge">Draft</string>
+    <string name="back_to_parent_chain">Back to %1$s</string>
+    <string name="unlink_habit_from_chain">Remove %1$s from chain</string>
 </resources>

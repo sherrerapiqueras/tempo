@@ -291,13 +291,6 @@ internal fun TimelineItemCard(
                     isSelected = habitChain.id == selectedHabitChainId,
                     selectedHabitId = selectedHabitId,
                     onEdit = { onEvent(RoutinesContract.UiEvent.ShowHabitChainBottomSheet(habitChain)) },
-                    onAddHabit = {
-                        onEvent(
-                            RoutinesContract.UiEvent.ShowHabitBottomSheet(
-                                chainId = habitChain.id,
-                            ),
-                        )
-                    },
                     onHabitToggle = { habitId, isCompleted ->
                         onEvent(RoutinesContract.UiEvent.ToggleHabitCompletion(habitId, isCompleted))
                     },
