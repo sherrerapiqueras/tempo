@@ -4,6 +4,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -13,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.printToString
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.R
@@ -176,7 +181,7 @@ class HabitChainSheetTest {
                 .fetchSemanticsNodes()
                 .isEmpty()
         }
-        composeTestRule.onNodeWithTag(SELECTED_HABIT_ROW_TEST_TAG).performScrollTo().assertIsDisplayed()
+        assertSelectedRowDisplayedWithDiagnostics()
 
         // Re-open picker and return via header back button.
         composeTestRule.onNodeWithTag(CHAIN_ADD_HABIT_BUTTON_TEST_TAG).performScrollTo().performClick()
@@ -392,5 +397,29 @@ class HabitChainSheetTest {
 
         composeTestRule.onNodeWithTag(HABIT_SHEET_PARENT_PILL_TEST_TAG).assertIsDisplayed().performClick()
         composeTestRule.runOnIdle { assertThat(returned).isTrue() }
+    }
+
+    private fun assertSelectedRowDisplayedWithDiagnostics() {
+        val interaction = composeTestRule.onNodeWithTag(SELECTED_HABIT_ROW_TEST_TAG).performScrollTo()
+        try {
+            interaction.assertIsDisplayed()
+        } catch (error: AssertionError) {
+            val node = interaction.fetchSemanticsNode()
+            val chain =
+                generateSequence(node.layoutInfo) { it.parentInfo }
+                    .mapIndexed { idx, info ->
+                        val c = info.coordinates
+                        "[$idx] placed=${info.isPlaced} size=${c.size} posRoot=${c.positionInRoot()} " +
+                            "inRoot=${c.boundsInRoot()} inParent=${c.boundsInParent()} inWin=${c.boundsInWindow()}"
+                    }.joinToString("\n")
+            throw AssertionError(
+                "selected_habit_row not displayed!\n" +
+                    "node.boundsInRoot=${node.boundsInRoot} node.boundsInWindow=${node.boundsInWindow} " +
+                    "node.posInRoot=${node.positionInRoot} node.size=${node.size}\n" +
+                    "ancestor chain:\n$chain\n" +
+                    "node tree:\n${interaction.printToString()}",
+                error,
+            )
+        }
     }
 }
