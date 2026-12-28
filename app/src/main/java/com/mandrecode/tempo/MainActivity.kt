@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -25,7 +24,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.navigation3.runtime.NavKey
 import com.mandrecode.tempo.core.data.local.security.DatabaseWarmupSignal
 import com.mandrecode.tempo.core.data.preferences.NavigationPreferencesRepository
-import com.mandrecode.tempo.core.data.preferences.ThemePreferencesRepository
 import com.mandrecode.tempo.core.di.IoDispatcher
 import com.mandrecode.tempo.core.domain.model.FeatureFlag
 import com.mandrecode.tempo.core.domain.model.FeatureFlags
@@ -50,7 +48,6 @@ import com.mandrecode.tempo.features.focus.presentation.FocusViewModel
 import com.mandrecode.tempo.features.routines.presentation.RoutinesViewModel
 import com.mandrecode.tempo.features.tasks.presentation.TasksViewModel
 import com.mandrecode.tempo.features.widget.presentation.TodayWidget
-import com.mandrecode.tempo.infrastructure.reminders.ReminderRefreshScheduler
 import com.mandrecode.tempo.infrastructure.reminders.receivers.HabitReminderReceiver
 import com.mandrecode.tempo.infrastructure.reminders.receivers.MarkAsCompletedReceiver
 import com.mandrecode.tempo.infrastructure.reminders.receivers.TaskReminderReceiver
@@ -68,13 +65,10 @@ class MainActivity :
     ComponentActivity(),
     StartupContentGateHost {
     @Inject
-    lateinit var navigationPreferencesRepository: NavigationPreferencesRepository
+    lateinit var navigationPreferencesRepository: dagger.Lazy<NavigationPreferencesRepository>
 
     @Inject
-    lateinit var focusSessionRepository: FocusSessionRepository
-
-    @Inject
-    lateinit var themePreferencesRepository: ThemePreferencesRepository
+    lateinit var focusSessionRepository: dagger.Lazy<FocusSessionRepository>
 
     @Inject
     lateinit var databaseWarmupSignal: DatabaseWarmupSignal
@@ -170,7 +164,7 @@ class MainActivity :
 
                     // Read once: the start destination is fixed for the session, so there is no need to
                     // hit SharedPreferences on every recomposition.
-                    val lastRoute = remember { navigationPreferencesRepository.getLastRoute() }
+                    val lastRoute = remember { navigationPreferencesRepository.get().getLastRoute() }
                     val startDestination = rememberStartDestination(state, lastRoute)
 
                     TempoTheme(
@@ -195,7 +189,7 @@ class MainActivity :
                             // Blurs everything here while a sheet or dialog is open over it.
                             BackdropBlurHost(modifier = Modifier.fillMaxSize()) {
                                 TempoNavHost(
-                                    focusSessionRepository = focusSessionRepository,
+                                    focusSessionRepository = focusSessionRepository.get(),
                                     routinesNavigationTrigger = routinesNavigationTrigger.longValue,
                                     tasksNavigationTrigger = tasksNavigationTrigger.longValue,
                                     pendingNotificationAction = pendingNotificationAction,
@@ -205,19 +199,15 @@ class MainActivity :
                                     },
                                     startDestination = startDestination,
                                     onRouteChange = { routeName ->
-                                        navigationPreferencesRepository.saveLastRoute(routeName)
+                                        lifecycleScope.launch(ioDispatcher) {
+                                            navigationPreferencesRepository.get().saveLastRoute(routeName)
+                                        }
                                     },
                                 )
                             }
                         }
                     }
                 }
-            }
-
-            LaunchedEffect(Unit) {
-                withFrameNanos { }
-                ReminderRefreshScheduler.enqueuePeriodicRefresh(applicationContext)
-                ReminderRefreshScheduler.enqueueImmediateRefresh(applicationContext)
             }
         }
 
@@ -353,15 +343,16 @@ class MainActivity :
     }
 
     /**
-     * Creates the three tabs' view models as soon as the database is ready, so every tab has its
-     * first data loaded before it is opened and appears finished on its first frame (#438). They
-     * are the same instances the tabs use (see [tabViewModel]); the one on screen is created here
-     * or by its screen, whichever comes first. Created on the main thread, as view models are,
-     * but only once the database exists: before that, creating one would block on its warm-up.
+     * Creates the off-screen tabs' view models after the database is ready and the first screen
+     * has released the splash gate, so cold start never pays for non-start tabs on its critical
+     * frame while subsequent tab switches still appear finished immediately (#438).
      */
     private fun warmTabsWhenDatabaseIsReady() {
         lifecycleScope.launch {
             databaseWarmupSignal.isReady.first { it }
+            while (startupContentGate.isHolding) {
+                withFrameNanos { }
+            }
             // "Ready" means the warm-up attempt is over, not that it worked: if the database could
             // not be opened, creating these fails the same way. The warm-up is only an
             // optimisation, so it gives up quietly; the screen that needs the database reports the

@@ -3,8 +3,11 @@ package com.mandrecode.tempo.features.focus.presentation
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mandrecode.tempo.core.di.DefaultDispatcher
+import com.mandrecode.tempo.core.domain.model.DailyFocusActivity
 import com.mandrecode.tempo.core.domain.model.VacationPeriod
 import com.mandrecode.tempo.core.domain.repository.VacationModeRepository
+import com.mandrecode.tempo.features.focus.domain.model.FocusAgendaItem
 import com.mandrecode.tempo.features.focus.domain.model.FocusSession
 import com.mandrecode.tempo.features.focus.domain.repository.FocusSessionRepository
 import com.mandrecode.tempo.features.focus.domain.usecase.FocusSessionUseCases
@@ -22,6 +25,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
@@ -31,7 +35,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -47,8 +52,8 @@ class FocusViewModel
     constructor(
         private val getFocusAgenda: GetFocusAgendaUseCase,
         private val getFocusHistory: GetFocusHistoryUseCase,
-        private val getFocusStreak: GetFocusStreakUseCase,
-        private val recordDailyActivity: RecordDailyActivityUseCase,
+        internal val getFocusStreak: GetFocusStreakUseCase,
+        internal val recordDailyActivity: RecordDailyActivityUseCase,
         private val toggleTaskCompletion: ToggleTaskCompletionUseCase,
         internal val focusSessionRepository: FocusSessionRepository,
         internal val focusSessionUseCases: FocusSessionUseCases,
@@ -59,6 +64,7 @@ class FocusViewModel
         internal val rememberSession: RememberSessionUseCase,
         private val vacationModeRepository: VacationModeRepository,
         internal val clock: Clock,
+        @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
     ) : ViewModel() {
         internal val mutableUiState = MutableStateFlow(FocusContract.UiState())
         val uiState: StateFlow<FocusContract.UiState> = mutableUiState.asStateFlow()
@@ -79,13 +85,15 @@ class FocusViewModel
 
         /** Replaced when an interaction finds that the open screen has crossed into a new day. */
         private var observeDayJob: Job? = null
-        private var observedDay: LocalDate? = null
+        internal var observedDay: LocalDate? = null
 
         /**
          * The agenda's counts the last time this day was seen, to tell a real change from the first
          * load. Reset with the day, so moving onto a new one never reads as a change.
          */
-        private var lastAgendaCounts: Pair<Int, Int>? = null
+        internal var lastAgendaCounts: Pair<Int, Int>? = null
+        internal var lastRecordedDay: LocalDate? = null
+        internal var lastRecordedCounts: Pair<Int, Int>? = null
 
         init {
             observeSession()
@@ -96,12 +104,21 @@ class FocusViewModel
         /**
          * The Focus tab has come into view, or the app back to the front with it showing. The view
          * model is created at startup, ahead of the tab (#438), so this — not creation — is when
-         * the tab catches up: onto a new day if one has started, and with a recount, since work
-         * may have been added or rescheduled from another tab since the last completion.
+         * the tab catches up: onto a new day if one has started, and with a recount when the day
+         * changed or counts have not yet been recorded for the current state.
          */
         fun onTabShown() {
-            refreshDayIfStale()
-            viewModelScope.launch { recordDailyActivity(today) }
+            val day = refreshDayIfStale()
+            val counts = lastAgendaCounts
+            val alreadyRecorded =
+                lastRecordedDay == day &&
+                    counts != null &&
+                    lastRecordedCounts == counts
+            if (!alreadyRecorded) {
+                lastRecordedDay = day
+                lastRecordedCounts = counts
+                viewModelScope.launch { recordDailyActivity(day) }
+            }
         }
 
         fun onEvent(event: FocusContract.UiEvent) {
@@ -412,10 +429,14 @@ class FocusViewModel
 
             observedDay = day
             lastAgendaCounts = null
+            lastRecordedDay = null
+            lastRecordedCounts = null
             val previousObserveDayJob = observeDayJob
             observeDayJob =
                 viewModelScope.launch {
                     previousObserveDayJob?.cancelAndJoin()
+                    var lastStreakInputs: Pair<List<DailyFocusActivity>, List<VacationPeriod>>? = null
+                    var lastStreakDays = 0
                     // The vacation periods are collected here rather than on their own, because the
                     // streak is counted on their terms: pausing while this screen is open has to move
                     // the number as well as the badge, and two collectors would have let the badge
@@ -426,46 +447,40 @@ class FocusViewModel
                         vacationModeRepository.periods,
                     ) { agenda, history, periods ->
                         Triple(agenda, history, periods)
-                    }.onEach { (agenda, history, periods) ->
-                        if (observedDay != day) return@onEach
-                        // Work added, finished or moved while Focus is open — from its own editor, a
-                        // notification, another window — changes today's counts, and the day's
-                        // history has to follow, or a snapshot would still show the day complete
-                        // after a task was added to it. Recounting on the agenda's change rather than
-                        // on the editor closing waits for the save itself, which can land after the
-                        // sheet has gone. The first load is only a baseline.
-                        val counts = agenda.scheduledCount to agenda.completedCount
-                        val previousCounts = lastAgendaCounts
-                        lastAgendaCounts = counts
-                        if (previousCounts != null && previousCounts != counts) {
-                            viewModelScope.launch { recordDailyActivity(day) }
+                    }.map { (agenda, history, periods) ->
+                        val streakInputs = history to periods
+                        val streak =
+                            if (streakInputs == lastStreakInputs) {
+                                lastStreakDays
+                            } else {
+                                getFocusStreak(day).also {
+                                    lastStreakInputs = streakInputs
+                                    lastStreakDays = it
+                                }
+                            }
+                        FocusDaySnapshot(
+                            counts = agenda.scheduledCount to agenda.completedCount,
+                            streakDays = streak,
+                            isVacationModeActive = VacationPeriod.activeOn(periods, day) != null,
+                            history = history.toPersistentList(),
+                            focusMinutes = history.lastOrNull { it.date == day }?.focusMinutes ?: 0,
+                            upNext = agenda.upNext.toPersistentList(),
+                            overdue = agenda.overdue.toPersistentList(),
+                            todayItems = agenda.today.toPersistentList(),
+                            undatedTaskCount = agenda.undatedTaskCount,
+                        )
+                    }.flowOn(defaultDispatcher)
+                        .catch { exception ->
+                            if (exception is CancellationException) throw exception
+                            // The view model is created at startup ahead of the tab (#438), even when
+                            // Focus is hidden or onboarding is showing, so a failed query — the streak
+                            // included — must not take the app down. Forgetting the day lets the next
+                            // look at the tab, or the next interaction, try again.
+                            Log.w(FOCUS_VIEW_MODEL_TAG, "Unable to load the Focus day", exception)
+                            if (observedDay == day) observedDay = null
+                        }.collect { snapshot ->
+                            applyDaySnapshot(day, snapshot)
                         }
-                        val streak = getFocusStreak(day)
-                        mutableUiState.update { state ->
-                            state.copy(
-                                isLoading = false,
-                                today = day,
-                                streakDays = streak,
-                                isVacationModeActive = VacationPeriod.activeOn(periods, day) != null,
-                                history = history.toPersistentList(),
-                                scheduledCount = agenda.scheduledCount,
-                                completedCount = agenda.completedCount,
-                                focusMinutes = history.lastOrNull { it.date == day }?.focusMinutes ?: 0,
-                                upNext = agenda.upNext.toPersistentList(),
-                                overdue = agenda.overdue.toPersistentList(),
-                                todayItems = agenda.today.toPersistentList(),
-                                undatedTaskCount = agenda.undatedTaskCount,
-                            )
-                        }
-                    }.catch { exception ->
-                        if (exception is CancellationException) throw exception
-                        // The view model is created at startup ahead of the tab (#438), even when
-                        // Focus is hidden or onboarding is showing, so a failed query — the streak
-                        // included — must not take the app down. Forgetting the day lets the next
-                        // look at the tab, or the next interaction, try again.
-                        Log.w(FOCUS_VIEW_MODEL_TAG, "Unable to load the Focus day", exception)
-                        if (observedDay == day) observedDay = null
-                    }.collect()
                 }
             return day
         }
@@ -474,6 +489,54 @@ class FocusViewModel
             viewModelScope.launch { effectChannel.send(effect) }
         }
     }
+
+private fun FocusViewModel.applyDaySnapshot(
+    day: LocalDate,
+    snapshot: FocusDaySnapshot,
+) {
+    if (observedDay != day) return
+    // Work added, finished or moved while Focus is open — from its own editor, a
+    // notification, another window — changes today's counts, and the day's
+    // history has to follow, or a snapshot would still show the day complete
+    // after a task was added to it. Recounting on the agenda's change rather than
+    // on the editor closing waits for the save itself, which can land after the
+    // sheet has gone. The first load is only a baseline.
+    val previousCounts = lastAgendaCounts
+    lastAgendaCounts = snapshot.counts
+    if (previousCounts != null && previousCounts != snapshot.counts) {
+        lastRecordedDay = day
+        lastRecordedCounts = snapshot.counts
+        viewModelScope.launch { recordDailyActivity(day) }
+    }
+    mutableUiState.update { state ->
+        state.copy(
+            isLoading = false,
+            today = day,
+            streakDays = snapshot.streakDays,
+            isVacationModeActive = snapshot.isVacationModeActive,
+            history = snapshot.history,
+            scheduledCount = snapshot.counts.first,
+            completedCount = snapshot.counts.second,
+            focusMinutes = snapshot.focusMinutes,
+            upNext = snapshot.upNext,
+            overdue = snapshot.overdue,
+            todayItems = snapshot.todayItems,
+            undatedTaskCount = snapshot.undatedTaskCount,
+        )
+    }
+}
+
+private data class FocusDaySnapshot(
+    val counts: Pair<Int, Int>,
+    val streakDays: Int,
+    val isVacationModeActive: Boolean,
+    val history: ImmutableList<DailyFocusActivity>,
+    val focusMinutes: Int,
+    val upNext: ImmutableList<FocusAgendaItem.TaskEntry>,
+    val overdue: ImmutableList<FocusAgendaItem>,
+    val todayItems: ImmutableList<FocusAgendaItem>,
+    val undatedTaskCount: Int,
+)
 
 private const val FOCUS_VIEW_MODEL_TAG = "FocusViewModel"
 

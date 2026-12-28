@@ -196,6 +196,7 @@ abstract class FocusViewModelHarness {
             rememberSession = rememberSession,
             vacationModeRepository = vacationModeRepository,
             clock = clock,
+            defaultDispatcher = testDispatcher,
         )
 
     @Before

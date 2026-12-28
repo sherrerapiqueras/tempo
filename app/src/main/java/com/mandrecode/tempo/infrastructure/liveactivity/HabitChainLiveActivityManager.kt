@@ -42,13 +42,32 @@ class HabitChainLiveActivityManager
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         /** Chains with a live activity currently posted, mapped to the date their progress is for. */
-        private val activeChains =
-            java.util.concurrent
-                .ConcurrentHashMap<Long, LocalDate>()
-                .apply { putAll(activeLiveActivityPreferences.getActiveChains()) }
+        private val activeChains = java.util.concurrent.ConcurrentHashMap<Long, LocalDate>()
 
-        init {
-            NotificationChannelManager.ensureLiveActivityChannel(context, notificationManager)
+        @Volatile
+        private var activeChainsLoaded = false
+
+        @Volatile
+        private var channelEnsured = false
+
+        private fun ensureActiveChainsLoaded() {
+            if (activeChainsLoaded) return
+            synchronized(activeChains) {
+                if (!activeChainsLoaded) {
+                    activeChains.putAll(activeLiveActivityPreferences.getActiveChains())
+                    activeChainsLoaded = true
+                }
+            }
+        }
+
+        private fun ensureChannelOnce() {
+            if (channelEnsured) return
+            synchronized(this) {
+                if (!channelEnsured) {
+                    NotificationChannelManager.ensureLiveActivityChannel(context, notificationManager)
+                    channelEnsured = true
+                }
+            }
         }
 
         /**
@@ -94,6 +113,8 @@ class HabitChainLiveActivityManager
             } else {
                 // Record the date this live activity belongs to so recovery can tell a
                 // still-current session from a leftover of a previous day.
+                ensureActiveChainsLoaded()
+                ensureChannelOnce()
                 val activeDate = scheduledDate ?: today()
                 if (activeChains.put(chain.id, activeDate) != activeDate) {
                     activeLiveActivityPreferences.setActiveChain(chain.id, activeDate)
@@ -249,12 +270,16 @@ class HabitChainLiveActivityManager
         }
 
         fun dismissLiveActivity(chainId: Long) {
+            ensureActiveChainsLoaded()
             activeChains.remove(chainId)
             activeLiveActivityPreferences.removeActiveChainId(chainId)
             notificationManager.cancel(getNotificationId(chainId))
         }
 
-        fun hasActiveLiveActivity(chainId: Long): Boolean = activeChains.containsKey(chainId)
+        fun hasActiveLiveActivity(chainId: Long): Boolean {
+            ensureActiveChainsLoaded()
+            return activeChains.containsKey(chainId)
+        }
 
         private fun today(): LocalDate = clock.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
 

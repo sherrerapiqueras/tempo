@@ -31,6 +31,9 @@ import kotlinx.collections.immutable.toPersistentSet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DatePeriod
@@ -85,45 +88,65 @@ internal fun RoutinesViewModel.observeVacationPeriods() {
     }
 }
 
+private data class LoadedRoutinesData(
+    val habits: ImmutableList<Habit>,
+    val habitChains: ImmutableList<HabitChain>,
+    val selectedDate: LocalDate,
+    val scheduled: ImmutableList<RoutinesContract.TimelineItem>,
+    val unscheduled: ImmutableList<RoutinesContract.TimelineItem>,
+)
+
 internal fun RoutinesViewModel.loadData() {
     viewModelScope.launch {
         combine(
             habitRepository.getAllHabits(),
             habitChainRepository.getAllHabitChains(),
-        ) { habits, habitChains ->
-            Pair(habits, habitChains)
-        }.catch { exception ->
-            if (exception is CancellationException) {
-                throw exception
-            }
-            mutableUiState.update { it.copy(isLoading = false) }
-            showSnackbar(
-                R.string.msg_error_loading_data,
-                listOf(exception.toUserFacingMessage()),
-            )
-        }.collect { (habits, habitChains) ->
-            mutableUiState.update { currentState ->
+            mutableUiState.map { it.selectedDate }.distinctUntilChanged(),
+        ) { habits, habitChains, selectedDate ->
+            Triple(habits, habitChains, selectedDate)
+        }.distinctUntilChanged()
+            .map { (habits, habitChains, selectedDate) ->
                 val (scheduled, unscheduled) =
-                    computeTimelineItems(habits, habitChains, currentState.selectedDate)
-                currentState.copy(
+                    computeTimelineItems(habits, habitChains, selectedDate)
+                LoadedRoutinesData(
                     habits = habits.toPersistentList(),
                     habitChains = habitChains.toPersistentList(),
-                    isLoading = false,
-                    scheduledTimelineItems =
-                        if (scheduled == currentState.scheduledTimelineItems) {
-                            currentState.scheduledTimelineItems
-                        } else {
-                            scheduled
-                        },
-                    unscheduledTimelineItems =
-                        if (unscheduled == currentState.unscheduledTimelineItems) {
-                            currentState.unscheduledTimelineItems
-                        } else {
-                            unscheduled
-                        },
+                    selectedDate = selectedDate,
+                    scheduled = scheduled,
+                    unscheduled = unscheduled,
                 )
+            }.flowOn(defaultDispatcher)
+            .catch { exception ->
+                if (exception is CancellationException) {
+                    throw exception
+                }
+                mutableUiState.update { it.copy(isLoading = false) }
+                showSnackbar(
+                    R.string.msg_error_loading_data,
+                    listOf(exception.toUserFacingMessage()),
+                )
+            }.collect { data ->
+                mutableUiState.update { currentState ->
+                    val useComputedTimeline = data.selectedDate == currentState.selectedDate
+                    currentState.copy(
+                        habits = data.habits,
+                        habitChains = data.habitChains,
+                        isLoading = false,
+                        scheduledTimelineItems =
+                            if (!useComputedTimeline || data.scheduled == currentState.scheduledTimelineItems) {
+                                currentState.scheduledTimelineItems
+                            } else {
+                                data.scheduled
+                            },
+                        unscheduledTimelineItems =
+                            if (!useComputedTimeline || data.unscheduled == currentState.unscheduledTimelineItems) {
+                                currentState.unscheduledTimelineItems
+                            } else {
+                                data.unscheduled
+                            },
+                    )
+                }
             }
-        }
     }
 }
 
@@ -1070,39 +1093,19 @@ internal fun RoutinesViewModel.onTabShownOn(today: LocalDate) {
 
 internal fun RoutinesViewModel.selectDate(date: LocalDate) {
     mutableUiState.update { currentState ->
-        val (scheduled, unscheduled) =
-            computeTimelineItems(currentState.habits, currentState.habitChains, date)
-        currentState.copy(
-            selectedDate = date,
-            scheduledTimelineItems = scheduled,
-            unscheduledTimelineItems = unscheduled,
-        )
+        currentState.copy(selectedDate = date)
     }
 }
 
 internal fun RoutinesViewModel.selectPreviousDay() {
     mutableUiState.update { currentState ->
-        val previousDay = currentState.selectedDate.minus(DatePeriod(days = 1))
-        val (scheduled, unscheduled) =
-            computeTimelineItems(currentState.habits, currentState.habitChains, previousDay)
-        currentState.copy(
-            selectedDate = previousDay,
-            scheduledTimelineItems = scheduled,
-            unscheduledTimelineItems = unscheduled,
-        )
+        currentState.copy(selectedDate = currentState.selectedDate.minus(DatePeriod(days = 1)))
     }
 }
 
 internal fun RoutinesViewModel.selectNextDay() {
     mutableUiState.update { currentState ->
-        val nextDay = currentState.selectedDate.plus(DatePeriod(days = 1))
-        val (scheduled, unscheduled) =
-            computeTimelineItems(currentState.habits, currentState.habitChains, nextDay)
-        currentState.copy(
-            selectedDate = nextDay,
-            scheduledTimelineItems = scheduled,
-            unscheduledTimelineItems = unscheduled,
-        )
+        currentState.copy(selectedDate = currentState.selectedDate.plus(DatePeriod(days = 1)))
     }
 }
 
@@ -1220,65 +1223,36 @@ internal fun RoutinesViewModel.confirmClearAllHabitReminders() {
     }
 }
 
+private fun Set<DayOfWeek>?.matchesDay(day: DayOfWeek): Boolean = isNullOrEmpty() || day in this
+
 internal fun computeTimelineItems(
     habits: List<Habit>,
     habitChains: List<HabitChain>,
     selectedDate: LocalDate,
 ): Pair<ImmutableList<RoutinesContract.TimelineItem>, ImmutableList<RoutinesContract.TimelineItem>> {
     val selectedDayOfWeek = DayOfWeek.fromKotlinDayOfWeek(selectedDate.dayOfWeek)
-    val habitIdsInChains = habitChains.flatMap { it.habitIds }.toSet()
+    val habitIdsInChains = HashSet<Long>()
+    val scheduled = ArrayList<RoutinesContract.TimelineItem>()
+    val unscheduled = ArrayList<RoutinesContract.TimelineItem>()
 
-    val filteredChains =
-        habitChains.filter { chain ->
-            chain.repeatDays == null ||
-                chain.repeatDays.isEmpty() ||
-                chain.repeatDays.contains(selectedDayOfWeek)
+    for (chain in habitChains) {
+        habitIdsInChains.addAll(chain.habitIds)
+        if (chain.repeatDays.matchesDay(selectedDayOfWeek)) {
+            val time = chain.periodicReminder?.let { it.hour * 60 + it.minute }
+            val item = RoutinesContract.TimelineItem(time = time, isChain = true, chainId = chain.id)
+            (if (time != null) scheduled else unscheduled).add(item)
         }
+    }
 
-    val filteredStandaloneHabits =
-        habits
-            .filter { habit -> !habitIdsInChains.contains(habit.id) }
-            .filter { habit -> habit.habitType != HabitType.QUIT }
-            .filter { habit ->
-                habit.repeatDays == null ||
-                    habit.repeatDays.isEmpty() ||
-                    habit.repeatDays.contains(selectedDayOfWeek)
-            }
-
-    val items =
-        buildList {
-            filteredChains.forEach { chain ->
-                add(
-                    RoutinesContract.TimelineItem(
-                        time =
-                            chain.periodicReminder?.let { reminder ->
-                                reminder.hour * 60 + reminder.minute
-                            },
-                        isChain = true,
-                        chainId = chain.id,
-                    ),
-                )
-            }
-            filteredStandaloneHabits.forEach { habit ->
-                add(
-                    RoutinesContract.TimelineItem(
-                        time =
-                            habit.reminderDate?.let { reminder ->
-                                reminder.hour * 60 + reminder.minute
-                            },
-                        isChain = false,
-                        habitId = habit.id,
-                    ),
-                )
-            }
+    for (habit in habits) {
+        if (habit.id in habitIdsInChains || habit.habitType == HabitType.QUIT) continue
+        if (habit.repeatDays.matchesDay(selectedDayOfWeek)) {
+            val time = habit.reminderDate?.let { it.hour * 60 + it.minute }
+            val item = RoutinesContract.TimelineItem(time = time, isChain = false, habitId = habit.id)
+            (if (time != null) scheduled else unscheduled).add(item)
         }
+    }
 
-    return items
-        .sortedWith(
-            compareBy<RoutinesContract.TimelineItem> { it.time == null }
-                .thenBy(nullsLast()) { it.time },
-        ).partition { it.time != null }
-        .let { (scheduled, unscheduled) ->
-            scheduled.toPersistentList() to unscheduled.toPersistentList()
-        }
+    scheduled.sortBy { it.time }
+    return scheduled.toPersistentList() to unscheduled.toPersistentList()
 }

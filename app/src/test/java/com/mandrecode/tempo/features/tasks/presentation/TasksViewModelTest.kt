@@ -349,6 +349,7 @@ class TasksViewModelTest {
     fun `selectCategory persists selected category id`() =
         runTest {
             viewModel.onEvent(TasksContract.UiEvent.CategorySelected(5L))
+            advanceUntilIdle()
             verify { tasksScreenPreferencesRepository.setSelectedCategoryId(5L) }
         }
 
@@ -1026,6 +1027,7 @@ class TasksViewModelTest {
         runTest {
             viewModel.onEvent(TasksContract.UiEvent.CategorySelected(5L))
             viewModel.onEvent(TasksContract.UiEvent.SetSortOption(SortOption.BY_PRIORITY))
+            advanceUntilIdle()
             verify { tasksScreenPreferencesRepository.setSortOption(5L, SortOption.BY_PRIORITY) }
         }
 

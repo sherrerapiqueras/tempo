@@ -1,8 +1,10 @@
 package com.mandrecode.tempo.features.focus.domain.usecase
 
+import com.mandrecode.tempo.core.domain.model.DailyFocusActivity
 import com.mandrecode.tempo.core.domain.repository.DailyFocusActivityRepository
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskRepository
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -10,6 +12,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
+import org.junit.Before
 import org.junit.Test
 import kotlin.time.Clock
 
@@ -25,6 +28,11 @@ class RecordDailyActivityUseCaseTest {
             activityRepository = activityRepository,
             clock = Clock.System,
         )
+
+    @Before
+    fun setUp() {
+        coEvery { activityRepository.getForDate(any()) } returns null
+    }
 
     private fun task(
         id: Long,
@@ -130,14 +138,19 @@ class RecordDailyActivityUseCaseTest {
         }
 
     @Test
-    fun `recounting task progress is idempotent and does not write past days or minutes`() =
+    fun `recounting task progress is idempotent and skips redundant write when counts match`() =
         runTest {
             val tasks = listOf(task(1, today, isCompleted = true), task(2, today))
+            coEvery { activityRepository.getForDate(today) } returnsMany
+                listOf(
+                    null,
+                    DailyFocusActivity(date = today, scheduledCount = 2, completedCount = 1),
+                )
 
             record(tasks)
             record(tasks)
 
-            coVerify(exactly = 2) { activityRepository.recordCounts(today, 2, 1) }
+            coVerify(exactly = 1) { activityRepository.recordCounts(today, 2, 1) }
             coVerify(exactly = 0) { activityRepository.recordCounts(neq(today), any(), any()) }
             coVerify(exactly = 0) { activityRepository.addFocusMinutes(any(), any()) }
             coVerify(exactly = 0) { activityRepository.replaceAll(any()) }

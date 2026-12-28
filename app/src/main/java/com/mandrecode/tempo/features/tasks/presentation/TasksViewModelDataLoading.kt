@@ -31,8 +31,10 @@ import kotlinx.coroutines.launch
 
 internal fun TasksViewModel.selectCategory(categoryId: Long) {
     val sortOption = tasksScreenPreferencesRepository.getSortOption(categoryId)
-    tasksScreenPreferencesRepository.setSelectedCategoryId(categoryId)
     mutableUiState.update { it.copy(selectedCategoryId = categoryId, sortOption = sortOption) }
+    viewModelScope.launch(defaultDispatcher) {
+        tasksScreenPreferencesRepository.setSelectedCategoryId(categoryId)
+    }
 }
 
 /**
@@ -52,9 +54,22 @@ internal fun TasksViewModel.showDefaultCategory() {
 
 internal fun TasksViewModel.setSortOption(sortOption: SortOption) {
     val categoryId = mutableUiState.value.selectedCategoryId
-    tasksScreenPreferencesRepository.setSortOption(categoryId, sortOption)
     mutableUiState.update { it.copy(sortOption = sortOption) }
+    viewModelScope.launch(defaultDispatcher) {
+        tasksScreenPreferencesRepository.setSortOption(categoryId, sortOption)
+    }
 }
+
+private data class DerivedTasks(
+    val rawTasks: List<Task>,
+    val persistentTasks: ImmutableList<Task>,
+    val uncompletedCounts: ImmutableMap<Long, Int>,
+)
+
+private data class DerivedSections(
+    val sectionsByCategory: ImmutableMap<Long, ImmutableList<TaskSection>>,
+    val existingSectionIds: Set<Long>,
+)
 
 private data class CalculatedData(
     val tasks: ImmutableList<Task>,
@@ -67,6 +82,7 @@ private data class CalculatedData(
     val effectiveSelectedId: Long,
     val sectionedList: SectionedTaskList?,
     val sectionsByCategory: ImmutableMap<Long, ImmutableList<TaskSection>>,
+    val existingSectionIds: Set<Long>,
 )
 
 private fun <K, V> Map<K, List<V>>.toImmutableListMap(): ImmutableMap<K, ImmutableList<V>> =
@@ -76,15 +92,55 @@ private fun <K, V> Map<K, List<V>>.toImmutableListMap(): ImmutableMap<K, Immutab
 
 internal fun TasksViewModel.loadData() {
     viewModelScope.launch {
+        val derivedTasksFlow =
+            taskRepository
+                .getAllTasks()
+                .distinctUntilChanged()
+                .map { tasks ->
+                    val counts = HashMap<Long, Int>()
+                    for (task in tasks) {
+                        if (!task.isCompleted && task.parentTaskId == null) {
+                            counts[task.categoryId] = (counts[task.categoryId] ?: 0) + 1
+                        }
+                    }
+                    DerivedTasks(
+                        rawTasks = tasks,
+                        persistentTasks = tasks.toPersistentList(),
+                        uncompletedCounts = counts.toPersistentMap(),
+                    )
+                }.distinctUntilChanged()
+
+        val derivedSectionsFlow =
+            sectionUseCases.repository
+                .getAllSections()
+                .distinctUntilChanged()
+                .map { allSections ->
+                    val byCategory = allSections.groupBy { it.categoryId }.toImmutableListMap()
+                    val existingIds = allSections.mapTo(HashSet(allSections.size)) { it.id }
+                    DerivedSections(
+                        sectionsByCategory = byCategory,
+                        existingSectionIds = existingIds,
+                    )
+                }.distinctUntilChanged()
+
         combine(
-            combine(taskRepository.getAllTasks(), sectionUseCases.repository.getAllSections(), ::Pair),
+            derivedTasksFlow,
+            derivedSectionsFlow,
             categoryRepository.getAllCategories(),
             mutableUiState.map { it.selectedCategoryId }.distinctUntilChanged(),
             mutableUiState.map { it.sortOption }.distinctUntilChanged(),
             // Only a trigger: the day itself is read from the clock below, which may also have
             // moved backward (a time-zone or clock correction).
             currentDay,
-        ) { (tasks, allSections), dbCategories, selectedCategoryId, sortOption, _ ->
+        ) { args: Array<Any?> ->
+            @Suppress("UNCHECKED_CAST")
+            val derivedTasks = args[0] as DerivedTasks
+            val derivedSections = args[1] as DerivedSections
+
+            @Suppress("UNCHECKED_CAST")
+            val dbCategories = args[2] as List<Category>
+            val selectedCategoryId = args[3] as Long
+            val sortOption = args[4] as SortOption
             val allCategories = dbCategories.toPersistentList()
 
             // With no categories (still loading, or none exist) there is nothing to select: keep the
@@ -100,58 +156,49 @@ internal fun TasksViewModel.loadData() {
                     }
                 }
 
-            val uncompletedTasksCounts =
-                tasks
-                    .filter { !it.isCompleted && it.parentTaskId == null }
-                    .groupingBy { it.categoryId }
-                    .eachCount()
-                    .toPersistentMap()
+            val sortComparator = TaskSortCriteria.comparator(sortOption)
+            val activeTasks = ArrayList<Task>()
+            val completedTasks = ArrayList<Task>()
+            val rawSubtasksByParent = HashMap<Long, MutableList<Task>>()
 
-            val filteredTasks =
-                tasks
-                    .filter { it.categoryId == effectiveSelectedId }
-                    .sortedWith(
-                        compareBy<Task> { it.isCompleted }
-                            .then(TaskSortCriteria.comparator(sortOption)),
-                    )
+            // Single pass over tasks for the selected category.
+            for (task in derivedTasks.rawTasks) {
+                if (task.categoryId != effectiveSelectedId) continue
+                val parentId = task.parentTaskId
+                if (parentId == null) {
+                    if (task.isCompleted) {
+                        completedTasks.add(task)
+                    } else {
+                        activeTasks.add(task)
+                    }
+                } else {
+                    rawSubtasksByParent.getOrPut(parentId) { ArrayList() }.add(task)
+                }
+            }
+
+            activeTasks.sortWith(sortComparator)
+            completedTasks.sortWith(sortComparator)
 
             val today = systemToday()
-
-            val parentTasks = filteredTasks.filter { it.parentTaskId == null }
-            val (activeTasks, completedTasks) = parentTasks.partition { !it.isCompleted }
 
             val activeTaskGroups: ImmutableMap<ActiveGroupKey, ImmutableList<Task>> =
                 when (sortOption) {
                     SortOption.BY_DATE -> {
-                        run {
-                            val byDateGroups: Map<ActiveGroupKey, List<Task>> =
-                                activeTasks
-                                    .groupBy { task ->
-                                        when {
-                                            task.reminderDate == null -> {
-                                                ActiveGroupKey.ByDate(null)
-                                            }
-
-                                            task.reminderDate.date < today -> {
-                                                ActiveGroupKey.Overdue
-                                            }
-
-                                            else -> {
-                                                ActiveGroupKey.ByDate(task.reminderDate.date)
-                                            }
-                                        }
-                                    }
-                            byDateGroups.toImmutableListMap()
-                        }
+                        val byDateGroups: Map<ActiveGroupKey, List<Task>> =
+                            activeTasks.groupBy { task ->
+                                when {
+                                    task.reminderDate == null -> ActiveGroupKey.ByDate(null)
+                                    task.reminderDate.date < today -> ActiveGroupKey.Overdue
+                                    else -> ActiveGroupKey.ByDate(task.reminderDate.date)
+                                }
+                            }
+                        byDateGroups.toImmutableListMap()
                     }
 
                     SortOption.BY_PRIORITY -> {
-                        run {
-                            val byPriorityGroups: Map<ActiveGroupKey, List<Task>> =
-                                activeTasks
-                                    .groupBy { ActiveGroupKey.ByPriority(it.priority) }
-                            byPriorityGroups.toImmutableListMap()
-                        }
+                        val byPriorityGroups: Map<ActiveGroupKey, List<Task>> =
+                            activeTasks.groupBy { ActiveGroupKey.ByPriority(it.priority) }
+                        byPriorityGroups.toImmutableListMap()
                     }
 
                     SortOption.BY_TITLE -> {
@@ -174,23 +221,19 @@ internal fun TasksViewModel.loadData() {
             val completedTaskGroups: ImmutableMap<CompletedGroupKey, ImmutableList<Task>> =
                 when (sortOption) {
                     SortOption.BY_DATE -> {
-                        run {
-                            val byDateGroups: Map<CompletedGroupKey, List<Task>> =
-                                completedTasks
-                                    .sortedByDescending { it.completedAt }
-                                    .groupBy { CompletedGroupKey.ByDate(it.completedAt?.date) }
-                            byDateGroups.toImmutableListMap()
-                        }
+                        val byDateGroups: Map<CompletedGroupKey, List<Task>> =
+                            completedTasks
+                                .sortedByDescending { it.completedAt }
+                                .groupBy { CompletedGroupKey.ByDate(it.completedAt?.date) }
+                        byDateGroups.toImmutableListMap()
                     }
 
                     SortOption.BY_PRIORITY -> {
-                        run {
-                            val byPriorityGroups: Map<CompletedGroupKey, List<Task>> =
-                                completedTasks
-                                    .sortedWith(compareBy(nullsLast()) { it.priority?.sortOrder })
-                                    .groupBy { CompletedGroupKey.ByPriority(it.priority) }
-                            byPriorityGroups.toImmutableListMap()
-                        }
+                        val byPriorityGroups: Map<CompletedGroupKey, List<Task>> =
+                            completedTasks
+                                .sortedWith(compareBy(nullsLast()) { it.priority?.sortOrder })
+                                .groupBy { CompletedGroupKey.ByPriority(it.priority) }
+                        byPriorityGroups.toImmutableListMap()
                     }
 
                     SortOption.BY_TITLE -> {
@@ -210,28 +253,20 @@ internal fun TasksViewModel.loadData() {
                     }
                 }
 
+            val subtaskComparator = compareBy<Task> { it.sortOrder }.thenBy { it.id }
             val subtasksMap: ImmutableMap<Long, ImmutableList<Task>> =
-                tasks
-                    .asSequence()
-                    .filter { it.categoryId == effectiveSelectedId }
-                    .mapNotNull { task -> task.parentTaskId?.let { parentId -> parentId to task } }
-                    .groupBy(
-                        keySelector = { (parentId, _) -> parentId },
-                        valueTransform = { (_, task) -> task },
-                    ).mapValues { (_, subtasks) ->
-                        subtasks.sortedWith(
-                            compareBy<Task> { it.sortOrder }
-                                .thenBy { it.id },
-                        )
-                    }.toImmutableListMap()
+                rawSubtasksByParent
+                    .mapValues { (_, subtasks) ->
+                        subtasks.sortWith(subtaskComparator)
+                        subtasks.toPersistentList()
+                    }.toPersistentMap()
 
-            val sectionsByCategory = allSections.groupBy { it.categoryId }.toImmutableListMap()
             // Sections replace the sort's group headers (#61), so reorderable runs are cut per
             // section instead of per sort group.
             val sectionedList =
                 buildSectionedList(
                     activeTasks = activeTasks,
-                    sections = sectionsByCategory[effectiveSelectedId].orEmpty(),
+                    sections = derivedSections.sectionsByCategory[effectiveSelectedId].orEmpty(),
                     today = today,
                     sectionsEnabled = allCategories.any { it.id == effectiveSelectedId && it.sectionsEnabled },
                 )
@@ -240,16 +275,17 @@ internal fun TasksViewModel.loadData() {
                     ?: activeTaskGroups.values
 
             CalculatedData(
-                tasks.toPersistentList(),
-                allCategories,
-                uncompletedTasksCounts,
-                activeTaskGroups,
-                completedTaskGroups,
-                subtasksMap,
-                buildReorderableRuns(reorderGroups, sortOption),
-                effectiveSelectedId,
-                sectionedList,
-                sectionsByCategory,
+                tasks = derivedTasks.persistentTasks,
+                categories = allCategories,
+                counts = derivedTasks.uncompletedCounts,
+                activeTaskGroups = activeTaskGroups,
+                completedTaskGroups = completedTaskGroups,
+                subtasksMap = subtasksMap,
+                reorderableRuns = buildReorderableRuns(reorderGroups, sortOption),
+                effectiveSelectedId = effectiveSelectedId,
+                sectionedList = sectionedList,
+                sectionsByCategory = derivedSections.sectionsByCategory,
+                existingSectionIds = derivedSections.existingSectionIds,
             )
         }.flowOn(defaultDispatcher)
             .catch { exception ->
@@ -276,9 +312,7 @@ internal fun TasksViewModel.loadData() {
                 // Collapsed ids of sections that went with a category or an import are dropped once, on
                 // the first load: pruning later could race an undo that is re-collapsing a section.
                 val isFirstLoad = mutableUiState.value.isLoading
-                val existingSectionIds =
-                    data.sectionsByCategory.values.flatMapTo(mutableSetOf()) { sections -> sections.map { it.id } }
-                if (isFirstLoad) tasksScreenPreferencesRepository.pruneCollapsedSections(existingSectionIds)
+                val existingSectionIds = data.existingSectionIds
 
                 mutableUiState.update { currentState ->
                     currentState.copy(
@@ -303,10 +337,17 @@ internal fun TasksViewModel.loadData() {
                         isLoading = false,
                     )
                 }
+                if (isFirstLoad) {
+                    viewModelScope.launch(defaultDispatcher) {
+                        tasksScreenPreferencesRepository.pruneCollapsedSections(existingSectionIds)
+                    }
+                }
                 if (categoryChanged) {
-                    tasksScreenPreferencesRepository.setSelectedCategoryId(
-                        data.effectiveSelectedId,
-                    )
+                    viewModelScope.launch(defaultDispatcher) {
+                        tasksScreenPreferencesRepository.setSelectedCategoryId(
+                            data.effectiveSelectedId,
+                        )
+                    }
                 }
             }
     }

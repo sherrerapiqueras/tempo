@@ -34,11 +34,20 @@ class RecordDailyActivityUseCase
 
             val tasksById = tasks.associateBy { it.id }
             val countedTasks = tasks.filter { it.isOnFocusDay(today, tasksById) }
+            val scheduledCount = countedTasks.size
+            val completedCount = countedTasks.count { it.isCompleted }
+            val existing = activityRepository.getForDate(today)
+            // Skip redundant upserts so Room doesn't re-emit unchanged history rows into FocusViewModel.
+            if (existing != null &&
+                existing.scheduledCount == scheduledCount &&
+                existing.completedCount == completedCount
+            ) {
+                return
+            }
             activityRepository.recordCounts(
                 date = today,
-                scheduledCount = countedTasks.size,
-                completedCount =
-                    countedTasks.count { it.isCompleted },
+                scheduledCount = scheduledCount,
+                completedCount = completedCount,
             )
         }
     }

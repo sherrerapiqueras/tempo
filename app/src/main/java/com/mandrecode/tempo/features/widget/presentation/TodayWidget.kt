@@ -5,7 +5,6 @@ import android.util.Log
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.glance.GlanceId
@@ -19,10 +18,14 @@ import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.domain.model.Priority
 import com.mandrecode.tempo.util.supportsDynamicColor
 import kotlinx.collections.immutable.persistentListOf
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -48,16 +51,30 @@ class TodayWidget : GlanceAppWidget() {
         id: GlanceId,
     ) {
         val graph = TodayWidgetEntryPoint.from(context)
-        val initial = loadDay(graph)
         val localized = context.inAppLanguage()
-        provideContent {
-            // Watched, not just read once: while Glance keeps this session open, an update only
-            // recomposes it (provideGlance does not run again), so a snapshot would go stale the
-            // moment a task changed. When the session has closed, the next update starts here anew.
-            val day by remember { days(graph) }.collectAsState(initial = initial)
-            CompositionLocalProvider(LocalContext provides localized) {
-                TodayWidgetTheme {
-                    TodayWidgetContent(day)
+        val today =
+            graph
+                .clock()
+                .now()
+                .toLocalDateTime(TimeZone.currentSystemDefault())
+                .date
+        coroutineScope {
+            // Single shared subscription: avoids querying getFocusAgenda once for `initial` and a
+            // second time when the composition starts collecting.
+            val dayState =
+                days(graph, fallbackDate = today)
+                    .stateIn(
+                        scope = this,
+                        started = SharingStarted.Eagerly,
+                        initialValue = null,
+                    )
+            val initial = dayState.filterNotNull().first()
+            provideContent {
+                val day by dayState.collectAsState()
+                CompositionLocalProvider(LocalContext provides localized) {
+                    TodayWidgetTheme {
+                        TodayWidgetContent(day ?: initial)
+                    }
                 }
             }
         }
@@ -79,27 +96,16 @@ class TodayWidget : GlanceAppWidget() {
         }
     }
 
-    @Suppress("TooGenericExceptionCaught") // A widget that can't read the day still offers "add".
-    private suspend fun loadDay(graph: TodayWidgetEntryPoint): WidgetDay {
-        val today =
-            graph
-                .clock()
-                .now()
-                .toLocalDateTime(TimeZone.currentSystemDefault())
-                .date
-        return try {
-            WidgetDay.from(today, graph.getFocusAgenda()(today).first())
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            WidgetDay(date = today)
-        }
-    }
-
-    /** The day as it changes; a database that can't be read leaves the widget on what it shows. */
-    private fun days(graph: TodayWidgetEntryPoint): Flow<WidgetDay> =
+    /** The day as it changes; a database that can't be read leaves the widget offering "add". */
+    private fun days(
+        graph: TodayWidgetEntryPoint,
+        fallbackDate: LocalDate,
+    ): Flow<WidgetDay> =
         widgetDays(graph.getFocusAgenda(), graph.clock())
-            .catch { Log.w(TAG, "Unable to watch the day", it) }
+            .catch {
+                Log.w(TAG, "Unable to watch the day", it)
+                emit(WidgetDay(date = fallbackDate))
+            }
 
     private fun previewDay(context: Context): WidgetDay {
         val today =

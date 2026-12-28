@@ -1,5 +1,6 @@
 package com.mandrecode.tempo.features.widget.presentation
 
+import android.content.Context
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 
@@ -10,4 +11,14 @@ import androidx.glance.appwidget.GlanceAppWidgetReceiver
  */
 class QuickAddTaskWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = TodayWidget()
+
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        TodayWidgetUpdater.onWidgetsEnabled()
+    }
+
+    override fun onDisabled(context: Context) {
+        TodayWidgetUpdater.onWidgetsDisabled()
+        super.onDisabled(context)
+    }
 }

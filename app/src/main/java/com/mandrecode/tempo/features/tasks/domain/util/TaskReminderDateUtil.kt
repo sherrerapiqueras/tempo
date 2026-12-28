@@ -387,7 +387,15 @@ object TaskReminderDateUtil {
         zone: TimeZone,
         now: LocalDateTime,
     ): LocalDateTime {
-        var candidate = from
+        // Jump ahead in whole-interval steps when [from] is far in the past to avoid O(n) stepping.
+        val monthsGap = (now.year - from.year) * MONTHS_PER_YEAR + (now.monthNumber - from.monthNumber)
+        val jumpIntervals = if (monthsGap > interval) (monthsGap / interval) - 1 else 0
+        var candidate =
+            if (jumpIntervals > 0) {
+                nextMonthlyOccurrence(from, jumpIntervals * interval, monthDayOption, zone)
+            } else {
+                from
+            }
         while (true) {
             candidate = nextMonthlyOccurrence(candidate, interval, monthDayOption, zone)
             if (candidate > now) return candidate

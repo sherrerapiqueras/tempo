@@ -13,6 +13,7 @@ import com.mandrecode.tempo.core.domain.model.FeatureFlags
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudAccountRepository
 import com.mandrecode.tempo.features.tasks.domain.usecase.PruneOrphanedTaskAttachmentsUseCase
 import com.mandrecode.tempo.features.widget.presentation.TodayWidgetUpdater
+import com.mandrecode.tempo.infrastructure.reminders.ReminderRefreshScheduler
 import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CancellationException
@@ -97,6 +98,21 @@ class TempoApp :
             checkCloudSecretRestoreIfEnabled()
             // Cancel orphaned unique jobs left by retired scheduled Drive backup (#637) on older debug builds.
             cancelRetiredDriveBackupWork()
+            // Re-arm periodic & immediate reminder refresh once per process off the main thread.
+            enqueueReminderRefresh()
+        }
+    }
+
+    private fun enqueueReminderRefresh() {
+        try {
+            ReminderRefreshScheduler.enqueuePeriodicRefresh(this)
+            ReminderRefreshScheduler.enqueueImmediateRefresh(this)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (
+            @Suppress("TooGenericExceptionCaught") _: Exception,
+        ) {
+            // Best-effort reminder refresh; never crash app startup.
         }
     }
 

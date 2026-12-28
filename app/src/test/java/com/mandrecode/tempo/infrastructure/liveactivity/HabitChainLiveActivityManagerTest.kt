@@ -273,7 +273,7 @@ class HabitChainLiveActivityManagerTest {
     // --- Persistence across process death ---
 
     @Test
-    fun `constructor loads persisted active chains`() {
+    fun `constructor defers preferences load and channel creation until needed`() {
         val persistedChainId = 42L
         every { activeLiveActivityPreferences.getActiveChains() } returns
             mapOf(persistedChainId to today)
@@ -286,7 +286,11 @@ class HabitChainLiveActivityManagerTest {
                 testClock,
             )
 
+        verify(exactly = 0) { activeLiveActivityPreferences.getActiveChains() }
+        verify(exactly = 0) { NotificationChannelManager.ensureLiveActivityChannel(any(), any()) }
+
         assertThat(restoredManager.hasActiveLiveActivity(persistedChainId)).isTrue()
+        verify(exactly = 1) { activeLiveActivityPreferences.getActiveChains() }
     }
 
     @Test

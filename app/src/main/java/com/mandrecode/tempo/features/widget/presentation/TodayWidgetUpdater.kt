@@ -19,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -43,11 +44,10 @@ import kotlin.time.Duration.Companion.minutes
  * Keeps placed Today widgets current while the app's process is alive (spec: "Widget stays
  * current").
  *
- * It watches the day's agenda, re-keyed at each local midnight, and redraws the widgets when what
- * they show changes. Whatever starts the process — the app, a notification action, an alarm, the
- * widget's own periodic update — starts this too, and its first emission redraws the widgets, so a
- * change made while the process was dead shows as soon as anything wakes it. While it stays dead,
- * a midnight alarm (see [scheduleMidnightRefresh]) brings the new day in.
+ * It watches the day's agenda only while at least one widget instance is placed, re-keyed at each
+ * local midnight, and redraws the widgets when what they show changes. Zero-widget users pay no
+ * DB or agenda overhead on mutations. While the process stays dead, a midnight alarm (see
+ * [scheduleMidnightRefresh]) brings the new day in.
  */
 @Singleton
 class TodayWidgetUpdater
@@ -57,35 +57,83 @@ class TodayWidgetUpdater
         private val getFocusAgenda: GetFocusAgendaUseCase,
         private val clock: Clock,
     ) {
-        @OptIn(FlowPreview::class)
+        private val watchLock = Any()
+        private var appScope: CoroutineScope? = null
+        private var watchJob: Job? = null
+
+        @Volatile
+        private var lastScheduledDate: LocalDate? = null
+
         fun start(scope: CoroutineScope) {
-            scope.launch {
-                widgetDays(getFocusAgenda, clock)
-                    // A bulk edit (clearing completed tasks, an import) settles before one redraw.
-                    .debounce(RENDER_DEBOUNCE_MS)
-                    // A database that can't be read leaves the widget as it was; it must not take
-                    // down whatever process this is running in.
-                    .catch { Log.w(TAG, "Unable to watch the day for the widget", it) }
-                    .collect { day ->
-                        redrawPlacedWidgets()
-                        scheduleMidnightRefresh(day.date)
-                    }
+            synchronized(watchLock) {
+                appScope = scope
+                activeInstance = this
+            }
+            if (hasPlacedWidgets()) {
+                startWatchingIfNeeded()
             }
             scope.launch { publishGeneratedPreview() }
         }
 
+        @OptIn(FlowPreview::class)
+        internal fun startWatchingIfNeeded() {
+            synchronized(watchLock) {
+                val scope = appScope ?: return
+                if (watchJob?.isActive == true) return
+                watchJob =
+                    scope.launch {
+                        widgetDays(getFocusAgenda, clock)
+                            // A bulk edit (clearing completed tasks, an import) settles before one redraw.
+                            .debounce(RENDER_DEBOUNCE_MS)
+                            // A database that can't be read leaves the widget as it was; it must not take
+                            // down whatever process this is running in.
+                            .catch { Log.w(TAG, "Unable to watch the day for the widget", it) }
+                            .collect { day ->
+                                if (!redrawPlacedWidgets()) {
+                                    cancelMidnightRefresh()
+                                    stopWatching()
+                                    return@collect
+                                }
+                                scheduleMidnightRefresh(day.date)
+                            }
+                    }
+            }
+        }
+
+        internal fun stopWatching() {
+            synchronized(watchLock) {
+                watchJob?.cancel()
+                watchJob = null
+                lastScheduledDate = null
+            }
+        }
+
         @Suppress("TooGenericExceptionCaught") // AppWidgetManager failures are best-effort here.
-        private suspend fun redrawPlacedWidgets() {
+        private fun hasPlacedWidgets(): Boolean =
             try {
-                if (GlanceAppWidgetManager(context).getGlanceIds(TodayWidget::class.java).isNotEmpty()) {
+                AppWidgetManager
+                    .getInstance(context)
+                    .getAppWidgetIds(ComponentName(context, QuickAddTaskWidgetReceiver::class.java))
+                    .isNotEmpty()
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to inspect placed Today widgets", e)
+                false
+            }
+
+        @Suppress("TooGenericExceptionCaught") // AppWidgetManager failures are best-effort here.
+        private suspend fun redrawPlacedWidgets(): Boolean =
+            try {
+                val hasWidgets = GlanceAppWidgetManager(context).getGlanceIds(TodayWidget::class.java).isNotEmpty()
+                if (hasWidgets) {
                     TodayWidget().updateAll(context)
                 }
+                hasWidgets
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Unable to redraw the Today widget", e)
+                true
             }
-        }
 
         /**
          * Asks for one widget update just after the next local midnight, so the new day shows even if
@@ -96,36 +144,61 @@ class TodayWidgetUpdater
          */
         @Suppress("TooGenericExceptionCaught") // AlarmManager failures are best-effort here.
         private fun scheduleMidnightRefresh(today: LocalDate) {
+            if (lastScheduledDate != today) {
+                try {
+                    val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
+                    val ids =
+                        AppWidgetManager
+                            .getInstance(context)
+                            .getAppWidgetIds(ComponentName(context, QuickAddTaskWidgetReceiver::class.java))
+                    val intent =
+                        Intent(context, QuickAddTaskWidgetReceiver::class.java)
+                            .setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+                            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+                    val pendingIntent =
+                        PendingIntent.getBroadcast(
+                            context,
+                            RequestCodeGenerator.forTodayWidgetMidnight(),
+                            intent,
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                        )
+                    if (ids.isEmpty()) {
+                        alarmManager.cancel(pendingIntent)
+                        lastScheduledDate = null
+                    } else {
+                        val nextMidnight =
+                            today.plus(DatePeriod(days = 1)).atStartOfDayIn(TimeZone.currentSystemDefault())
+                        alarmManager.set(
+                            AlarmManager.RTC,
+                            nextMidnight.toEpochMilliseconds() + MIDNIGHT_SLACK_MS,
+                            pendingIntent,
+                        )
+                        lastScheduledDate = today
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Unable to arm the widget's midnight refresh", e)
+                }
+            }
+        }
+
+        @Suppress("TooGenericExceptionCaught") // AlarmManager failures are best-effort here.
+        private fun cancelMidnightRefresh() {
             try {
                 val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
-                val ids =
-                    AppWidgetManager
-                        .getInstance(context)
-                        .getAppWidgetIds(ComponentName(context, QuickAddTaskWidgetReceiver::class.java))
                 val intent =
                     Intent(context, QuickAddTaskWidgetReceiver::class.java)
                         .setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
-                        .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
                 val pendingIntent =
                     PendingIntent.getBroadcast(
                         context,
                         RequestCodeGenerator.forTodayWidgetMidnight(),
                         intent,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                    )
-                if (ids.isEmpty()) {
-                    alarmManager.cancel(pendingIntent)
-                    return
-                }
-                val nextMidnight =
-                    today.plus(DatePeriod(days = 1)).atStartOfDayIn(TimeZone.currentSystemDefault())
-                alarmManager.set(
-                    AlarmManager.RTC,
-                    nextMidnight.toEpochMilliseconds() + MIDNIGHT_SLACK_MS,
-                    pendingIntent,
-                )
+                        PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+                    ) ?: return
+                alarmManager.cancel(pendingIntent)
+                lastScheduledDate = null
             } catch (e: Exception) {
-                Log.w(TAG, "Unable to arm the widget's midnight refresh", e)
+                Log.w(TAG, "Unable to cancel the widget's midnight refresh", e)
             }
         }
 
@@ -150,14 +223,26 @@ class TodayWidgetUpdater
             }
         }
 
-        private companion object {
-            const val TAG = "TodayWidgetUpdater"
-            const val RENDER_DEBOUNCE_MS = 500L
+        companion object {
+            @Volatile
+            private var activeInstance: TodayWidgetUpdater? = null
+
+            fun onWidgetsEnabled() {
+                activeInstance?.startWatchingIfNeeded()
+            }
+
+            fun onWidgetsDisabled() {
+                activeInstance?.cancelMidnightRefresh()
+                activeInstance?.stopWatching()
+            }
+
+            private const val TAG = "TodayWidgetUpdater"
+            private const val RENDER_DEBOUNCE_MS = 500L
 
             /** Just past midnight, so the update never lands a moment before the date changes. */
-            const val MIDNIGHT_SLACK_MS = 60_000L
-            const val PREFS = "today_widget"
-            const val KEY_PREVIEW_VERSION = "generated_preview_version"
+            private const val MIDNIGHT_SLACK_MS = 60_000L
+            private const val PREFS = "today_widget"
+            private const val KEY_PREVIEW_VERSION = "generated_preview_version"
         }
     }
 
