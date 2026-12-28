@@ -103,7 +103,7 @@ fun HabitChainCard(
     selectedHabitId: Long? = null,
 ) {
     val dateStr = selectedDate.toString()
-    val today = remember { Clock.System.todayIn(TimeZone.currentSystemDefault()) }
+    val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
     val yesterday = remember(today) { today.minus(DatePeriod(days = 1)) }
 
     val isFuture = selectedDate > today

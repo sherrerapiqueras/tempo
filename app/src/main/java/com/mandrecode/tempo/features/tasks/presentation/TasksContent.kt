@@ -647,7 +647,7 @@ internal fun CompletedGroupHeader(
  */
 @Composable
 internal fun resolveGroupLabel(key: CompletedGroupKey?): String? {
-    val today = remember { Clock.System.todayIn(TimeZone.currentSystemDefault()) }
+    val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
     val yesterday = remember(today) { today.minus(1, DateTimeUnit.DAY) }
 
     return when (key) {
@@ -795,7 +795,7 @@ internal fun ActiveGroupHeader(
  */
 @Composable
 private fun resolveActiveGroupLabel(key: ActiveGroupKey?): String? {
-    val today = remember { Clock.System.todayIn(TimeZone.currentSystemDefault()) }
+    val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
     val tomorrow = remember(today) { today.plus(1, DateTimeUnit.DAY) }
 
     return when (key) {
