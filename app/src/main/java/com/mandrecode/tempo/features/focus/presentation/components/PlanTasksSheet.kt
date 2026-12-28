@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -40,9 +41,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -347,14 +348,19 @@ private fun PlanSheetRows(
     val fadeBottom by remember { derivedStateOf { gridState.canScrollForward } }
     val surface = MaterialTheme.colorScheme.surfaceContainerHigh
 
-    Box(modifier = modifier.fillMaxWidth()) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val spacing = 8.dp
+        val columnCount = maxOf(1, ((maxWidth + spacing) / (PlanRowMinWidth + spacing)).toInt())
+        val cellWidth = (maxWidth - spacing * (columnCount - 1)) / columnCount
+        val chipsBeside = planRowChipsFitBeside(cellWidth)
+
         LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Adaptive(minSize = PlanRowMinWidth),
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(spacing),
+            horizontalArrangement = Arrangement.spacedBy(spacing),
         ) {
             if (state.showsSectionHeaders && state.unplanned.isNotEmpty()) {
                 fullWidthItem(key = "unplanned_header") {
@@ -365,7 +371,7 @@ private fun PlanSheetRows(
                     )
                 }
             }
-            planRows(state.unplanned, today, tomorrow, onPlan, onUnplan, onEdit, onToggleCompletion)
+            planRows(state.unplanned, today, tomorrow, chipsBeside, onPlan, onUnplan, onEdit, onToggleCompletion)
 
             if (state.showsSectionHeaders) {
                 fullWidthItem(key = "planned_header") {
@@ -376,7 +382,7 @@ private fun PlanSheetRows(
                     )
                 }
             }
-            planRows(state.planned, today, tomorrow, onPlan, onUnplan, onEdit, onToggleCompletion)
+            planRows(state.planned, today, tomorrow, chipsBeside, onPlan, onUnplan, onEdit, onToggleCompletion)
         }
 
         ScrollFade(visible = fadeTop, surface = surface, alignment = Alignment.TopCenter)
@@ -397,18 +403,21 @@ private fun BoxScope.ScrollFade(
     surface: Color,
     alignment: Alignment,
 ) {
-    val alpha by animateFloatAsState(
-        targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(TempoMotionTokens.DURATION_SHORT_MILLIS),
-        label = "plan_scroll_fade",
-    )
-    if (alpha == 0f) return
-
-    val colors =
-        if (alignment == Alignment.TopCenter) {
-            listOf(surface, Color.Transparent)
-        } else {
-            listOf(Color.Transparent, surface)
+    val alphaState =
+        animateFloatAsState(
+            targetValue = if (visible) 1f else 0f,
+            animationSpec = tween(TempoMotionTokens.DURATION_SHORT_MILLIS),
+            label = "plan_scroll_fade",
+        )
+    val brush =
+        remember(surface, alignment) {
+            val colors =
+                if (alignment == Alignment.TopCenter) {
+                    listOf(surface, Color.Transparent)
+                } else {
+                    listOf(Color.Transparent, surface)
+                }
+            Brush.verticalGradient(colors)
         }
     Box(
         modifier =
@@ -416,25 +425,30 @@ private fun BoxScope.ScrollFade(
                 .align(alignment)
                 .fillMaxWidth()
                 .height(ScrollFadeHeight)
-                .alpha(alpha)
-                .background(Brush.verticalGradient(colors)),
+                .graphicsLayer { alpha = alphaState.value }
+                .background(brush),
     )
 }
 
 private fun LazyGridScope.fullWidthItem(
     key: String,
     content: @Composable LazyGridItemScope.() -> Unit,
-) = item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
+) = item(key = key, span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") { content() }
 
 private fun LazyGridScope.planRows(
     rows: List<UndatedTask>,
     today: LocalDate,
     tomorrow: LocalDate,
+    chipsBeside: Boolean,
     onPlan: (Long, LocalDate?) -> Unit,
     onUnplan: (Long) -> Unit,
     onEdit: (Task) -> Unit,
     onToggleCompletion: (Task) -> Unit,
-) = items(count = rows.size, key = { index -> rows[index].task.id }) { index ->
+) = items(
+    count = rows.size,
+    key = { index -> rows[index].task.id },
+    contentType = { "plan_row" },
+) { index ->
     PlanTaskRow(
         row = rows[index],
         today = today,
@@ -443,6 +457,7 @@ private fun LazyGridScope.planRows(
         onUnplan = onUnplan,
         onEdit = onEdit,
         onToggleCompletion = onToggleCompletion,
+        chipsBeside = chipsBeside,
         modifier = Modifier.animateItem(),
     )
 }

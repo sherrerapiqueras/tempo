@@ -88,7 +88,11 @@ internal fun SectionShortcutGroup(
                 contentPadding = PaddingValues(0.dp),
                 modifier = Modifier.weight(1f, fill = false),
             ) {
-                itemsIndexed(shownShortcuts, key = { _, shortcut -> shortcut.sectionId ?: -1L }) { index, shortcut ->
+                itemsIndexed(
+                    items = shownShortcuts,
+                    key = { _, shortcut -> shortcut.sectionId ?: -1L },
+                    contentType = { _, _ -> "section_shortcut" },
+                ) { index, shortcut ->
                     ConnectedSelectorButton(
                         label = "${shortcut.label} · ${shortcut.count}",
                         checked = index == checkedIndex,

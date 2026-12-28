@@ -1,8 +1,8 @@
 package com.mandrecode.tempo.features.focus.presentation.components
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -15,8 +15,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -33,6 +37,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.collectLatest
 
 /** The dial on the session sheet: the hero card's own container colour, with its ink. */
 @Composable
@@ -69,7 +74,7 @@ internal fun sessionCardDialColors(): SessionDialColors =
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SessionDial(
-    progress: Float,
+    progressProvider: () -> Float,
     isRunning: Boolean,
     isBreak: Boolean,
     colors: SessionDialColors,
@@ -81,15 +86,25 @@ internal fun SessionDial(
     // Only while running, and only ever read while drawing: a dial standing still costs nothing,
     // and one that is breathing redraws itself without being composed again each frame.
     val breath = if (isRunning) rememberBreath() else null
-    val shown = animateFloatAsState(progress.coerceIn(0f, 1f), label = "session_dial_progress")
+    val currentProgressProvider by rememberUpdatedState(progressProvider)
+    val shown = remember { Animatable(progressProvider().coerceIn(0f, 1f)) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { currentProgressProvider().coerceIn(0f, 1f) }.collectLatest { target ->
+            shown.animateTo(target)
+        }
+    }
 
     Box(
         modifier =
             modifier
                 // What the ring this replaced said for itself: how far through the countdown is.
-                .semantics { progressBarRangeInfo = ProgressBarRangeInfo(progress.coerceIn(0f, 1f), 0f..1f) }
-                .drawWithCache {
+                .semantics {
+                    progressBarRangeInfo =
+                        ProgressBarRangeInfo(currentProgressProvider().coerceIn(0f, 1f), 0f..1f)
+                }.drawWithCache {
                     val stroke = strokeWidth.toPx()
+                    val trackStroke = Stroke(stroke)
+                    val progressStroke = Stroke(stroke, cap = StrokeCap.Round)
                     // Inset by half the stroke and no more: the trace is centred on the shape's edge, so
                     // its outer side then lands exactly on the dial's bounds, and the dial lines up with
                     // whatever else ends at that edge.
@@ -103,10 +118,10 @@ internal fun SessionDial(
                         scale(breath?.value ?: RESTING_SCALE) {
                             translate(inset, inset) {
                                 drawPath(path, colors.fill)
-                                drawPath(path, colors.track, style = Stroke(stroke))
+                                drawPath(path, colors.track, style = trackStroke)
                                 traced.rewind()
                                 measure.getSegment(0f, measure.length * shown.value, traced, startWithMoveTo = true)
-                                drawPath(traced, colors.progress, style = Stroke(stroke, cap = StrokeCap.Round))
+                                drawPath(traced, colors.progress, style = progressStroke)
                             }
                         }
                     }

@@ -1,5 +1,6 @@
 package com.mandrecode.tempo.features.routines.presentation.components.sections
 
+import android.content.Context
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
@@ -163,6 +164,8 @@ fun HabitHistoryView(
             vacationPeriods = vacationPeriods,
         )
 
+    val context = LocalContext.current
+
     BoxWithConstraints(
         modifier =
             modifier
@@ -221,6 +224,7 @@ fun HabitHistoryView(
 
                         HabitDot(
                             date = date,
+                            context = context,
                             isCompleted = isCompleted,
                             isBeforeCreation = isBeforeCreation,
                             isScheduled = isScheduled,
@@ -434,6 +438,7 @@ private fun computeFittingDots(availableWidth: Dp): Int {
 @Composable
 private fun HabitDot(
     date: LocalDate,
+    context: Context,
     isCompleted: Boolean,
     isBeforeCreation: Boolean,
     isScheduled: Boolean,
@@ -476,11 +481,13 @@ private fun HabitDot(
     )
 
     val dateString =
-        DateTimeFormatter.formatDate(
-            date = date,
-            context = LocalContext.current,
-            useNaturalDates = true,
-        )
+        remember(date, context) {
+            DateTimeFormatter.formatDate(
+                date = date,
+                context = context,
+                useNaturalDates = true,
+            )
+        }
     val description =
         when {
             !isScheduled -> stringResource(R.string.habit_history_dot_unscheduled, dateString)

@@ -128,7 +128,11 @@ fun CategoryChipRow(
         contentPadding = PaddingValues(horizontal = adaptiveHorizontalMargin()),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        itemsIndexed(categories, key = { _, cat -> cat.id }) { index, category ->
+        itemsIndexed(
+            items = categories,
+            key = { _, cat -> cat.id },
+            contentType = { _, _ -> "category_chip" },
+        ) { index, category ->
             val isDragging = draggedIndex == index
             val isTarget = targetIndex == index
             val canDrag = !category.isDefault
@@ -201,7 +205,7 @@ fun CategoryChipRow(
             )
         }
 
-        item {
+        item(key = "new_category", contentType = "new_category") {
             NewCategoryButton(
                 onClick = { onShowCategoryDialog(null) },
             )

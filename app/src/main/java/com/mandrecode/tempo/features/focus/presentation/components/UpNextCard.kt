@@ -1,5 +1,6 @@
 package com.mandrecode.tempo.features.focus.presentation.components
 
+import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
@@ -130,8 +132,10 @@ internal fun UpNextCard(
  * something due this morning — the one thing the time was there to tell you.
  */
 @Composable
-internal fun FocusAgendaItem.upNextMetadata(today: LocalDate?): String? {
-    val context = LocalContext.current
+internal fun FocusAgendaItem.upNextMetadata(
+    today: LocalDate?,
+    context: Context = LocalContext.current,
+): String? {
     val entry = this as? FocusAgendaItem.TaskEntry
     val isOverdue =
         today != null &&
@@ -140,6 +144,12 @@ internal fun FocusAgendaItem.upNextMetadata(today: LocalDate?): String? {
                 ?.reminderDate
                 ?.date
                 ?.let { it < today } == true
+    val timeText =
+        if (!isOverdue) {
+            dueTime?.let { remember(it, context) { DateTimeFormatter.formatTimeOfDay(it, context) } }
+        } else {
+            null
+        }
     val parts =
         buildList {
             // Priority, then category, then time — the order the eye needs them in: how much this
@@ -155,7 +165,7 @@ internal fun FocusAgendaItem.upNextMetadata(today: LocalDate?): String? {
             if (isOverdue) {
                 add(stringResource(R.string.active_overdue).uppercase())
             } else {
-                dueTime?.let { add(DateTimeFormatter.formatTimeOfDay(it, context)) }
+                timeText?.let { add(it) }
             }
         }
     return parts.takeIf { it.isNotEmpty() }?.joinToString(SEPARATOR)

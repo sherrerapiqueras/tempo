@@ -32,6 +32,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -113,44 +114,59 @@ fun CategoryEditSheet(
     var autoSelectedIcon by remember(category?.id) { mutableStateOf<String?>(null) }
     var userManuallySelectedIcon by remember(category?.id) { mutableStateOf(false) }
 
-    // Auto-select random color for new categories
-    LaunchedEffect(category?.id) {
-        if (!isEditing && selectedColorKey == null) {
-            val existingColors =
-                categories.mapNotNull { cat ->
-                    cat.color?.let { key -> resolveColor(key, colorScheme, isDarkTheme) }
+    // Auto-select random color and default icon for new categories
+    val autoInitTracker =
+        remember {
+            object {
+                var key: Long? = Long.MIN_VALUE
+            }
+        }
+    SideEffect {
+        val currentId = category?.id
+        if (autoInitTracker.key != currentId) {
+            autoInitTracker.key = currentId
+            if (!isEditing && selectedColorKey == null) {
+                val existingColors =
+                    categories.mapNotNull { cat ->
+                        cat.color?.let { key -> resolveColor(key, colorScheme, isDarkTheme) }
+                    }
+                val availableOptions = getMaterialYouColors(colorScheme) + getMonochromeColor() + getPastelColors()
+                if (availableOptions.isNotEmpty()) {
+                    val selectedColor =
+                        selectRandomColor(
+                            availableOptions = availableOptions,
+                            isDarkTheme = isDarkTheme,
+                            existingColors = existingColors,
+                        )
+                    resolveColorToKey(selectedColor, colorScheme, isDarkTheme)?.let {
+                        autoSelectedColor = it
+                        selectedColorKey = it
+                    }
                 }
-            val availableOptions = getMaterialYouColors(colorScheme) + getMonochromeColor() + getPastelColors()
-            if (availableOptions.isNotEmpty()) {
-                val selectedColor =
-                    selectRandomColor(
-                        availableOptions = availableOptions,
-                        isDarkTheme = isDarkTheme,
-                        existingColors = existingColors,
-                    )
-                resolveColorToKey(selectedColor, colorScheme, isDarkTheme)?.let {
-                    autoSelectedColor = it
-                    selectedColorKey = it
-                }
+            }
+            if (!isEditing && selectedIconName == null) {
+                autoSelectedIcon = TempoIcon.CATEGORY.iconName
+                selectedIconName = TempoIcon.CATEGORY.iconName
             }
         }
     }
 
-    // Pre-select "category" icon for new categories
-    LaunchedEffect(category?.id) {
-        if (!isEditing && selectedIconName == null) {
-            autoSelectedIcon = TempoIcon.CATEGORY.iconName
-            selectedIconName = TempoIcon.CATEGORY.iconName
-        }
-    }
-
     // Predictive icon selection based on name — only when icon is still auto-selected
-    LaunchedEffect(nameField.text) {
-        if (!isEditing && !userManuallySelectedIcon && nameField.text.isNotBlank()) {
-            val suggestedIcon = TempoIcon.suggestIcon(nameField.text, context)
-            if (suggestedIcon != null) {
-                autoSelectedIcon = suggestedIcon.iconName
-                selectedIconName = suggestedIcon.iconName
+    val suggestIconTracker =
+        remember {
+            object {
+                var lastText: String? = null
+            }
+        }
+    SideEffect {
+        if (suggestIconTracker.lastText != nameField.text) {
+            suggestIconTracker.lastText = nameField.text
+            if (!isEditing && !userManuallySelectedIcon && nameField.text.isNotBlank()) {
+                val suggestedIcon = TempoIcon.suggestIcon(nameField.text, context)
+                if (suggestedIcon != null) {
+                    autoSelectedIcon = suggestedIcon.iconName
+                    selectedIconName = suggestedIcon.iconName
+                }
             }
         }
     }

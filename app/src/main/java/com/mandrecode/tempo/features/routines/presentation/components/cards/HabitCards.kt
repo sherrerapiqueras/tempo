@@ -33,7 +33,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -115,15 +114,10 @@ internal fun HabitItem(
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
     val haptic = LocalHapticFeedback.current
-    var isDescriptionExpanded by remember(habit.id) { mutableStateOf(false) }
-    var isDescriptionOverflowing by remember(habit.id) { mutableStateOf(false) }
     val sanitizedDescription =
         remember(habit.id, habit.description) { sanitizeDescription(habit.description) }
-
-    LaunchedEffect(sanitizedDescription) {
-        isDescriptionExpanded = false
-        isDescriptionOverflowing = false
-    }
+    var isDescriptionExpanded by remember(habit.id, sanitizedDescription) { mutableStateOf(false) }
+    var isDescriptionOverflowing by remember(habit.id, sanitizedDescription) { mutableStateOf(false) }
 
     val descriptionMaxLines = if (isDescriptionExpanded) Int.MAX_VALUE else HABIT_COLLAPSED_MAX_LINES
 

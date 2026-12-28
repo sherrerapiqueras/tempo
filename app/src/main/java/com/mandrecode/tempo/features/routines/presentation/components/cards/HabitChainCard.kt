@@ -104,26 +104,22 @@ fun HabitChainCard(
 ) {
     val dateStr = selectedDate.toString()
     val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
-    val yesterday = today.minus(DatePeriod(days = 1))
+    val yesterday = remember(today) { today.minus(DatePeriod(days = 1)) }
 
     val isFuture = selectedDate > today
 
     // Toggling is only allowed for Yesterday and Today
     val canToggle = selectedDate == today || selectedDate == yesterday
 
-    val (completedCount, totalCount, progress) =
+    val completedHabitIds =
         remember(chainHabits, dateStr) {
-            val total = chainHabits.size
-            if (total == 0) {
-                Triple(0, 0, 0f)
-            } else {
-                val completed =
-                    chainHabits.count { habit ->
-                        CompletionHistoryUtil.isDateInHistory(habit.completionHistory, dateStr)
-                    }
-                Triple(completed, total, completed.toFloat() / total.toFloat())
-            }
+            chainHabits
+                .filter { habit -> CompletionHistoryUtil.isDateInHistory(habit.completionHistory, dateStr) }
+                .mapTo(mutableSetOf()) { it.id }
         }
+    val totalCount = chainHabits.size
+    val completedCount = completedHabitIds.size
+    val progress = if (totalCount == 0) 0f else completedCount.toFloat() / totalCount.toFloat()
 
     val allCompleted = completedCount == totalCount && totalCount > 0
     val sanitizedChainDescription =
@@ -279,8 +275,7 @@ fun HabitChainCard(
                     ) {
                         chainHabits.forEachIndexed { index, habit ->
                             key(habit.id) {
-                                val habitIsCompleted =
-                                    CompletionHistoryUtil.isDateInHistory(habit.completionHistory, dateStr)
+                                val habitIsCompleted = habit.id in completedHabitIds
                                 val positionShape =
                                     CardGroupPosition
                                         .of(index, chainHabits.size)

@@ -1,11 +1,10 @@
 package com.mandrecode.tempo.features.focus.presentation
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -159,16 +158,23 @@ internal fun focusPaneHost(
     // takes its place, and the rail's session pill brings the session back. Only an actual opening
     // counts: Focus is composed afresh when its tab returns, and the pill returns to it with the
     // session opened on top of whatever task was left open.
-    val wasEditorOpen = remember { mutableStateOf(isEditorOpen) }
-    LaunchedEffect(isEditorOpen) {
-        val yields = sessionYieldsToTask(canDock, wasEditorOpen.value, isEditorOpen, isSessionOpen)
-        wasEditorOpen.value = isEditorOpen
+    val effectState =
+        remember {
+            object {
+                var wasEditorOpen = isEditorOpen
+                var lastIsSessionOpen: Boolean? = null
+            }
+        }
+    SideEffect {
+        val yields = sessionYieldsToTask(canDock, effectState.wasEditorOpen, isEditorOpen, isSessionOpen)
+        effectState.wasEditorOpen = isEditorOpen
         if (yields) currentOnCloseSession()
-    }
-    // The session opened, or found open, while a task is docked closes the task, through the
-    // editor's guarded dismiss so unsaved changes are confirmed first.
-    LaunchedEffect(isSessionOpen) {
-        if (taskYieldsToSession(canDock, isEditorOpen, isSessionOpen)) dismissRequestKey++
+        // The session opened, or found open, while a task is docked closes the task, through the
+        // editor's guarded dismiss so unsaved changes are confirmed first.
+        if (effectState.lastIsSessionOpen != isSessionOpen) {
+            effectState.lastIsSessionOpen = isSessionOpen
+            if (taskYieldsToSession(canDock, isEditorOpen, isSessionOpen)) dismissRequestKey++
+        }
     }
     // One editor that moves between pane and sheet when the window crosses the breakpoint, keeping
     // the draft: a second copy would open the task afresh and lose what was typed.

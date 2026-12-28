@@ -48,7 +48,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -203,15 +202,16 @@ fun TaskItem(
         label = "card_color",
     )
 
-    val cardScale by animateFloatAsState(
-        targetValue = if (task.isCompleted) 0.98f else 1f,
-        animationSpec =
-            spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessLow,
-            ),
-        label = "card_scale",
-    )
+    val cardScale =
+        animateFloatAsState(
+            targetValue = if (task.isCompleted) 0.98f else 1f,
+            animationSpec =
+                spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessLow,
+                ),
+            label = "card_scale",
+        )
 
     val cardOffset by animateDpAsState(
         targetValue = if (task.isCompleted) 6.dp else 0.dp,
@@ -262,8 +262,9 @@ fun TaskItem(
                 .fillMaxWidth()
                 .graphicsLayer {
                     translationY = cardOffset.toPx()
-                }.semantics { selected = isSelected }
-                .scale(cardScale),
+                    scaleX = cardScale.value
+                    scaleY = cardScale.value
+                }.semantics { selected = isSelected },
         shape = cardShape,
         border = null,
         colors = CardDefaults.cardColors(containerColor = cardColor),

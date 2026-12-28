@@ -14,7 +14,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -60,6 +62,7 @@ import com.mandrecode.tempo.core.ui.theme.resolveColor
 import com.mandrecode.tempo.core.ui.theme.resolveColorToKey
 import com.mandrecode.tempo.core.ui.util.DebouncedSnapshotEffect
 import com.mandrecode.tempo.core.ui.util.DescriptionEditorState
+import com.mandrecode.tempo.core.ui.util.rememberFrozenWhileHidden
 import com.mandrecode.tempo.core.ui.util.selectRandomColor
 import com.mandrecode.tempo.features.routines.domain.model.Habit
 import com.mandrecode.tempo.features.routines.domain.model.HabitChain
@@ -168,8 +171,8 @@ internal fun HabitBottomSheetContent(
     val chainHabitEditor = formState.chainHabitEditor
     var isAddHabitPickerVisible by remember(editorKey) { mutableStateOf(false) }
     var pickerCandidateIds by remember(editorKey) { mutableStateOf<List<Long>>(emptyList()) }
-    LaunchedEffect(chainHabitEditor != null) {
-        if (chainHabitEditor != null) {
+    SideEffect {
+        if (chainHabitEditor != null && isAddHabitPickerVisible) {
             isAddHabitPickerVisible = false
         }
     }
@@ -179,16 +182,14 @@ internal fun HabitBottomSheetContent(
             isAddHabitPickerVisible -> ChainDetailPane.PICKER
             else -> null
         }
-    var lastDetailPane by remember(editorKey) { mutableStateOf(activeDetailPane) }
-    if (activeDetailPane != null) {
-        lastDetailPane = activeDetailPane
-    }
-    val displayDetailPane = activeDetailPane ?: lastDetailPane
-    var lastChainHabitEditor by remember(editorKey) { mutableStateOf(chainHabitEditor) }
-    if (chainHabitEditor != null) {
-        lastChainHabitEditor = chainHabitEditor
-    }
-    val displayChainHabitEditor = chainHabitEditor ?: lastChainHabitEditor
+    val displayDetailPane =
+        key(editorKey) {
+            rememberFrozenWhileHidden(current = activeDetailPane, isLive = activeDetailPane != null)
+        }
+    val displayChainHabitEditor =
+        key(editorKey) {
+            rememberFrozenWhileHidden(current = chainHabitEditor, isLive = chainHabitEditor != null)
+        }
     val childKey =
         remember(
             displayChainHabitEditor?.editorSessionId,
@@ -279,9 +280,23 @@ internal fun HabitBottomSheetContent(
         )
     }
 
-    LaunchedEffect(formState.editingHabit, formState.reminderDate) {
-        if (formState.editingHabit != null && formState.reminderDate != null && !context.hasNotificationPermissions()) {
-            currentOnClearReminder()
+    val reminderCheckTracker =
+        remember {
+            object {
+                var key: Pair<Habit?, kotlinx.datetime.LocalDateTime?>? = null
+            }
+        }
+    SideEffect {
+        val nextKey = formState.editingHabit to formState.reminderDate
+        if (reminderCheckTracker.key != nextKey) {
+            reminderCheckTracker.key = nextKey
+            if (
+                formState.editingHabit != null &&
+                formState.reminderDate != null &&
+                !context.hasNotificationPermissions()
+            ) {
+                currentOnClearReminder()
+            }
         }
     }
 
@@ -290,52 +305,83 @@ internal fun HabitBottomSheetContent(
     val materialYouColors = getMaterialYouColors(colorScheme)
     val pastelColors = getPastelColors()
 
-    LaunchedEffect(formState.shouldAutoSelectColor) {
-        if (formState.shouldAutoSelectColor && formState.selectedColorKey == null) {
-            val existingColors =
-                when (formState.selectedTab) {
-                    HabitSheetTab.HABIT -> {
-                        habits.mapNotNull { it.colorKey?.let { key -> resolveColor(key, colorScheme, isDarkTheme) } }
-                    }
+    val autoColorTracker =
+        remember {
+            object {
+                var key: Boolean? = null
+            }
+        }
+    SideEffect {
+        if (autoColorTracker.key != formState.shouldAutoSelectColor) {
+            autoColorTracker.key = formState.shouldAutoSelectColor
+            if (formState.shouldAutoSelectColor && formState.selectedColorKey == null) {
+                val existingColors =
+                    when (formState.selectedTab) {
+                        HabitSheetTab.HABIT -> {
+                            habits.mapNotNull {
+                                it.colorKey?.let { key -> resolveColor(key, colorScheme, isDarkTheme) }
+                            }
+                        }
 
-                    HabitSheetTab.HABIT_CHAIN -> {
-                        habitChains.mapNotNull {
-                            it.colorKey?.let { key -> resolveColor(key, colorScheme, isDarkTheme) }
+                        HabitSheetTab.HABIT_CHAIN -> {
+                            habitChains.mapNotNull {
+                                it.colorKey?.let { key -> resolveColor(key, colorScheme, isDarkTheme) }
+                            }
                         }
                     }
-                }
-            val availableOptions = materialYouColors + getMonochromeColor() + pastelColors
-            if (availableOptions.isNotEmpty()) {
-                val selectedColor = selectRandomColor(availableOptions, isDarkTheme, existingColors)
-                resolveColorToKey(selectedColor, colorScheme, isDarkTheme)?.let {
-                    autoSelectedColor = it
-                    currentOnSetColorKey(it)
+                val availableOptions = materialYouColors + getMonochromeColor() + pastelColors
+                if (availableOptions.isNotEmpty()) {
+                    val selectedColor = selectRandomColor(availableOptions, isDarkTheme, existingColors)
+                    resolveColorToKey(selectedColor, colorScheme, isDarkTheme)?.let {
+                        autoSelectedColor = it
+                        currentOnSetColorKey(it)
+                    }
                 }
             }
         }
     }
 
-    LaunchedEffect(title, formState.shouldAutoSelectIcon, chainHabitEditor == null) {
-        val shouldSuggest =
-            chainHabitEditor == null &&
-                formState.shouldAutoSelectIcon &&
-                formState.selectedIcon == null &&
-                title.isNotBlank()
-        if (shouldSuggest) {
-            TempoIcon.suggestIcon(title, context)?.let {
-                autoSelectedIcon = it.iconName
-                currentOnSetIcon(it.iconName)
+    val autoIconTracker =
+        remember {
+            object {
+                var key: Triple<String, Boolean, Boolean>? = null
+            }
+        }
+    SideEffect {
+        val nextKey = Triple(title, formState.shouldAutoSelectIcon, chainHabitEditor == null)
+        if (autoIconTracker.key != nextKey) {
+            autoIconTracker.key = nextKey
+            val shouldSuggest =
+                chainHabitEditor == null &&
+                    formState.shouldAutoSelectIcon &&
+                    formState.selectedIcon == null &&
+                    title.isNotBlank()
+            if (shouldSuggest) {
+                TempoIcon.suggestIcon(title, context)?.let {
+                    autoSelectedIcon = it.iconName
+                    currentOnSetIcon(it.iconName)
+                }
             }
         }
     }
 
-    LaunchedEffect(childTitle, chainHabitEditor?.shouldAutoSelectIcon) {
-        val shouldSuggest =
-            chainHabitEditor?.shouldAutoSelectIcon == true &&
-                chainHabitEditor.icon == null &&
-                childTitle.isNotBlank()
-        if (shouldSuggest) {
-            TempoIcon.suggestIcon(childTitle, context)?.let { currentOnSetIcon(it.iconName) }
+    val childAutoIconTracker =
+        remember {
+            object {
+                var key: Pair<String, Boolean?>? = null
+            }
+        }
+    SideEffect {
+        val nextKey = childTitle to chainHabitEditor?.shouldAutoSelectIcon
+        if (childAutoIconTracker.key != nextKey) {
+            childAutoIconTracker.key = nextKey
+            val shouldSuggest =
+                chainHabitEditor?.shouldAutoSelectIcon == true &&
+                    chainHabitEditor.icon == null &&
+                    childTitle.isNotBlank()
+            if (shouldSuggest) {
+                TempoIcon.suggestIcon(childTitle, context)?.let { currentOnSetIcon(it.iconName) }
+            }
         }
     }
 

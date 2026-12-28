@@ -3,7 +3,6 @@ package com.mandrecode.tempo.features.focus.presentation.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,7 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,6 +25,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.R
 import com.mandrecode.tempo.features.focus.domain.model.FocusSession
@@ -33,9 +33,18 @@ import com.mandrecode.tempo.features.focus.domain.model.SessionCycle
 import com.mandrecode.tempo.features.focus.domain.model.TaskFocusToday
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import kotlin.time.Clock
+import kotlin.time.Duration
 
 private val CardCornerRadius = 22.dp
+private val RunningCardShape = RoundedCornerShape(CardCornerRadius)
+private val RunningCardHorizontalPadding = 16.dp
 private val RingSize = 68.dp
+
+/** Whether a [RunningSessionCard] of [cardWidth] fits all three action buttons on a single row. */
+internal fun runningCardFitsThreeAcross(cardWidth: Dp): Boolean {
+    val contentWidth = cardWidth - RunningCardHorizontalPadding * 2
+    return contentWidth >= ThreeAcrossMinWidth
+}
 
 /**
  * The Up next card while a session is running.
@@ -57,21 +66,20 @@ internal fun RunningSessionCard(
     modifier: Modifier = Modifier,
     subtasks: List<Task> = emptyList(),
     focusToday: TaskFocusToday = TaskFocusToday(),
+    actionsThreeAcross: Boolean = true,
     clock: Clock = Clock.System,
 ) {
     val haptic = LocalHapticFeedback.current
-    val remaining by rememberSessionCountdown(session, clock)
-    val progress =
-        if (session.plannedLength.inWholeSeconds <= 0) {
-            0f
-        } else {
-            1f - (remaining.inWholeSeconds.toFloat() / session.plannedLength.inWholeSeconds)
-        }.coerceIn(0f, 1f)
+    val countdownState = rememberSessionCountdown(session, clock)
+    val plannedSeconds = session.plannedLength.inWholeSeconds
+    val progressProvider =
+        rememberRunningProgressProvider(session.isBreak, plannedSeconds) { countdownState.value }
+    val countdownLabelProvider: () -> String =
+        remember(countdownState) { { countdownState.value.asCountdownLabel() } }
 
-    val cardShape = RoundedCornerShape(CardCornerRadius)
     Surface(
         modifier = modifier,
-        shape = cardShape,
+        shape = RunningCardShape,
         color = MaterialTheme.colorScheme.tertiaryContainer,
         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
     ) {
@@ -81,13 +89,17 @@ internal fun RunningSessionCard(
                     .clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onExpand()
-                    }.padding(horizontal = 16.dp, vertical = 14.dp),
+                    }.padding(horizontal = RunningCardHorizontalPadding, vertical = 14.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                SessionRing(progress = progress, session = session, label = remaining.asCountdownLabel())
+                SessionRing(
+                    progressProvider = progressProvider,
+                    session = session,
+                    countdownLabelProvider = countdownLabelProvider,
+                )
 
                 SessionTitleBlock(
                     title = session.title,
@@ -108,6 +120,7 @@ internal fun RunningSessionCard(
 
             SessionCardActions(
                 session = session,
+                actionsThreeAcross = actionsThreeAcross,
                 onPauseResume = onPauseResume,
                 onStop = onStop,
                 onComplete = onComplete,
@@ -119,8 +132,28 @@ internal fun RunningSessionCard(
 }
 
 @Composable
+private fun rememberRunningProgressProvider(
+    isBreak: Boolean,
+    plannedSeconds: Long,
+    remainingProvider: () -> Duration,
+): () -> Float =
+    remember(isBreak, plannedSeconds, remainingProvider) {
+        {
+            val elapsed =
+                if (plannedSeconds <= 0) {
+                    0f
+                } else {
+                    1f - (remainingProvider().inWholeSeconds.toFloat() / plannedSeconds)
+                }.coerceIn(0f, 1f)
+            // A break unwinds — the trace empties as it runs, where a session's fills.
+            if (isBreak) 1f - elapsed else elapsed
+        }
+    }
+
+@Composable
 private fun SessionCardActions(
     session: FocusSession,
+    actionsThreeAcross: Boolean,
     onPauseResume: () -> Unit,
     onStop: () -> Unit,
     onComplete: (() -> Unit)?,
@@ -137,24 +170,22 @@ private fun SessionCardActions(
     // is a summary sitting above the rest of the day, and a second row of controls would cost it
     // more height than the actions are worth. On a narrow window three columns cannot hold their
     // labels, and a clipped "Mark do…" is worse than the extra row, so it splits like the screen.
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        if (maxWidth >= ThreeAcrossMinWidth) {
+    if (actionsThreeAcross) {
+        SessionActionGroup(
+            actions = running + listOfNotNull(stop),
+            colors = colors,
+            modifier = modifier.fillMaxWidth(),
+            compact = true,
+        )
+    } else {
+        Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             SessionActionGroup(
-                actions = running + listOfNotNull(stop),
+                actions = running,
                 colors = colors,
                 modifier = Modifier.fillMaxWidth(),
                 compact = true,
             )
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                SessionActionGroup(
-                    actions = running,
-                    colors = colors,
-                    modifier = Modifier.fillMaxWidth(),
-                    compact = true,
-                )
-                stop?.let { SessionActionButton(action = it, colors = colors, compact = true) }
-            }
+            stop?.let { SessionActionButton(action = it, colors = colors, compact = true) }
         }
     }
 }
@@ -167,15 +198,13 @@ private val ThreeAcrossMinWidth = 340.dp
 
 @Composable
 private fun SessionRing(
-    progress: Float,
+    progressProvider: () -> Float,
     session: FocusSession,
-    label: String,
+    countdownLabelProvider: () -> String,
 ) {
-    // The sheet's own dial, small: the same shape for the same session, wherever it is seen. A
-    // break unwinds — the trace empties as it runs, where a session's fills — so which one is
-    // under way reads without a label.
+    // The sheet's own dial, small: the same shape for the same session, wherever it is seen.
     SessionDial(
-        progress = if (session.isBreak) 1f - progress else progress,
+        progressProvider = progressProvider,
         isRunning = !session.isPaused,
         isBreak = session.isBreak,
         colors = sessionCardDialColors(),
@@ -191,14 +220,24 @@ private fun SessionRing(
                 modifier = Modifier.size(20.dp),
             )
         } else {
-            Text(text = label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            SessionRingCountdownText(labelProvider = countdownLabelProvider)
         }
     }
+}
+
+@Composable
+private fun SessionRingCountdownText(labelProvider: () -> String) {
+    Text(
+        text = labelProvider(),
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.Bold,
+    )
 }
 
 /** How much of the task is broken down: done over total, no more than that. */
 @Composable
 private fun SubtaskCount(subtasks: List<Task>) {
+    val completedCount = remember(subtasks) { subtasks.count { it.isCompleted } }
     Row(
         modifier =
             Modifier
@@ -214,7 +253,7 @@ private fun SubtaskCount(subtasks: List<Task>) {
             modifier = Modifier.size(14.dp),
         )
         Text(
-            text = "${subtasks.count { it.isCompleted }}/${subtasks.size}",
+            text = "$completedCount/${subtasks.size}",
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
         )

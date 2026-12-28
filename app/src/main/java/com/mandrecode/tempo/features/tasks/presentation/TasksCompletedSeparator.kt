@@ -25,7 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.R
@@ -50,10 +50,11 @@ internal fun CompletedTasksSeparator(
     // separator follows it more closely.
     followsSectionControls: Boolean = false,
 ) {
-    val rotation by animateFloatAsState(
-        targetValue = if (isExpanded) 180f else 0f,
-        label = "rotation",
-    )
+    val rotation =
+        animateFloatAsState(
+            targetValue = if (isExpanded) 180f else 0f,
+            label = "rotation",
+        )
 
     Row(
         modifier =
@@ -70,7 +71,7 @@ internal fun CompletedTasksSeparator(
                 ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CompletedToggle(rotation = rotation, onToggle = onToggle)
+        CompletedToggle(rotation = { rotation.value }, onToggle = onToggle)
         // The line is always there; the first group's label (a day, a priority) slides in beside it
         // when the block opens on a grouped sort.
         WavyDivider(modifier = Modifier.weight(1f))
@@ -92,7 +93,7 @@ internal fun CompletedTasksSeparator(
 /** The pill that opens and closes the Completed block. */
 @Composable
 private fun CompletedToggle(
-    rotation: Float,
+    rotation: () -> Float,
     onToggle: () -> Unit,
 ) {
     // Frosted like the cards it opens onto.
@@ -123,7 +124,7 @@ private fun CompletedToggle(
                 modifier =
                     Modifier
                         .size(20.dp)
-                        .rotate(rotation),
+                        .graphicsLayer { rotationZ = rotation() },
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

@@ -2,7 +2,6 @@ package com.mandrecode.tempo.features.focus.presentation
 
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -11,7 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
@@ -32,24 +30,23 @@ internal fun PeekingCardRow(
     cardCount: Int,
     modifier: Modifier = Modifier,
     startKey: String? = null,
-    content: LazyListScope.(cardWidth: Dp) -> Unit,
+    content: LazyListScope.(cardWidthFraction: Float) -> Unit,
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(startKey) {
         if (startKey != null) listState.scrollToItem(0)
     }
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val cardWidth = if (cardCount > 1) maxWidth * SINGLE_PEEK_FRACTION else maxWidth
-        LazyRow(
-            state = listState,
-            flingBehavior = rememberSnapFlingBehavior(listState),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            content(cardWidth)
-        }
+    val cardWidthFraction = if (cardCount > 1) SINGLE_PEEK_FRACTION else 1f
+    LazyRow(
+        state = listState,
+        flingBehavior = rememberSnapFlingBehavior(listState),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        content(cardWidthFraction)
     }
 }
 
 /** Leaves the next card showing at the edge, so the row reads as a row. */
-private const val SINGLE_PEEK_FRACTION = 0.88f
+internal const val SINGLE_PEEK_FRACTION = 0.88f

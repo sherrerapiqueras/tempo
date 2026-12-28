@@ -79,6 +79,9 @@ fun TasksScreen(
 
     LaunchedEffect(Unit) {
         viewModel.checkPermissionsAndSyncReminders()
+        viewModel.uiEffect.collect { effect ->
+            showTasksEffect(effect, context, snackbarHostState, viewModel::onEvent)
+        }
     }
 
     LaunchedEffect(pendingNotificationAction) {
@@ -110,12 +113,6 @@ fun TasksScreen(
 
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        viewModel.uiEffect.collect { effect ->
-            showTasksEffect(effect, context, snackbarHostState, viewModel::onEvent)
         }
     }
 
