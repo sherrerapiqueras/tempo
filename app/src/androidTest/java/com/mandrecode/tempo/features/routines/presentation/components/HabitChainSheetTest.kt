@@ -5,10 +5,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.boundsInParent
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -405,18 +407,57 @@ class HabitChainSheetTest {
             interaction.assertIsDisplayed()
         } catch (error: AssertionError) {
             val node = interaction.fetchSemanticsNode()
-            val chain =
-                generateSequence(node.layoutInfo) { it.parentInfo }
-                    .mapIndexed { idx, info ->
-                        val c = info.coordinates
-                        "[$idx] placed=${info.isPlaced} size=${c.size} posRoot=${c.positionInRoot()} " +
-                            "inRoot=${c.boundsInRoot()} inParent=${c.boundsInParent()} inWin=${c.boundsInWindow()}"
+            val posBefore = node.positionInRoot
+            val scrollAncestors =
+                generateSequence(node.parent) { it.parent }
+                    .filter { hasScrollAction().matches(it) }
+                    .mapIndexed { idx, sNode ->
+                        val c = sNode.layoutInfo.coordinates
+                        val range = sNode.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+                        val pPos = c.parentLayoutCoordinates?.positionInRoot()
+                        "scrollAncestor[$idx] id=${sNode.id} size=${c.size} posRoot=${c.positionInRoot()} " +
+                            "inParent=${c.boundsInParent()} parentPos=$pPos " +
+                            "vRange=${range?.value?.invoke()}/${range?.maxValue?.invoke()} " +
+                            "hasScrollBy=${sNode.config.getOrNull(SemanticsActions.ScrollBy) != null}"
                     }.joinToString("\n")
+            val allScrollables =
+                composeTestRule
+                    .onAllNodes(hasScrollAction())
+                    .fetchSemanticsNodes()
+                    .joinToString("\n") { sNode ->
+                        val c = sNode.layoutInfo.coordinates
+                        val range = sNode.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+                        "allScroll id=${sNode.id} size=${c.size} posRoot=${c.positionInRoot()} " +
+                            "inParent=${c.boundsInParent()} " +
+                            "vRange=${range?.value?.invoke()}/${range?.maxValue?.invoke()}"
+                    }
+            interaction.performScrollTo()
+            val afterSecondScroll = interaction.fetchSemanticsNode()
+            val scrollTarget =
+                generateSequence(afterSecondScroll.parent) { it.parent }
+                    .firstOrNull { hasScrollAction().matches(it) }
+            val scrollByRet =
+                scrollTarget?.let { sNode ->
+                    var ret: Boolean? = null
+                    composeTestRule.runOnUiThread {
+                        ret =
+                            sNode.config
+                                .getOrNull(SemanticsActions.ScrollBy)
+                                ?.action
+                                ?.invoke(0f, 100f)
+                    }
+                    ret
+                }
+            composeTestRule.waitForIdle()
+            val afterManual = interaction.fetchSemanticsNode()
+            val manualRange = scrollTarget?.config?.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
             throw AssertionError(
                 "selected_habit_row not displayed!\n" +
-                    "node.boundsInRoot=${node.boundsInRoot} node.boundsInWindow=${node.boundsInWindow} " +
-                    "node.posInRoot=${node.positionInRoot} node.size=${node.size}\n" +
-                    "ancestor chain:\n$chain\n" +
+                    "posBefore=$posBefore posAfter2nd=${afterSecondScroll.positionInRoot} " +
+                    "scrollByRet=$scrollByRet posAfterManual=${afterManual.positionInRoot} " +
+                    "manualRange=${manualRange?.value?.invoke()}/${manualRange?.maxValue?.invoke()}\n" +
+                    "scrollAncestors:\n$scrollAncestors\n" +
+                    "allScrollables:\n$allScrollables\n" +
                     "node tree:\n${interaction.printToString()}",
                 error,
             )
