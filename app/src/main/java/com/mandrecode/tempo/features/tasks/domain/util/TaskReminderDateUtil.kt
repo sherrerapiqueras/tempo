@@ -11,6 +11,7 @@ import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.minus
+import kotlinx.datetime.number
 import kotlinx.datetime.plus
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
@@ -369,7 +370,7 @@ object TaskReminderDateUtil {
             }
 
             MonthDayOption.LAST_DAY -> {
-                val lastOfMonth = lastDayOfMonth(nextMonth.year, nextMonth.monthNumber)
+                val lastOfMonth = lastDayOfMonth(nextMonth.year, nextMonth.month.number)
                 LocalDateTime(lastOfMonth, from.time)
                     .toInstant(zone)
                     .toLocalDateTime(zone)
@@ -388,7 +389,7 @@ object TaskReminderDateUtil {
         now: LocalDateTime,
     ): LocalDateTime {
         // Jump ahead in whole-interval steps when [from] is far in the past to avoid O(n) stepping.
-        val monthsGap = (now.year - from.year) * MONTHS_PER_YEAR + (now.monthNumber - from.monthNumber)
+        val monthsGap = (now.year - from.year) * MONTHS_PER_YEAR + (now.month.number - from.month.number)
         val jumpIntervals = if (monthsGap > interval) (monthsGap / interval) - 1 else 0
         var candidate =
             if (jumpIntervals > 0) {

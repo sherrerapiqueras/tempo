@@ -1861,14 +1861,14 @@ class TasksViewModelTest {
     fun `activeTaskGroups groups tasks by reminderDate when sorted by date`() =
         runTest {
             val today =
-                kotlinx.datetime.Clock.System.todayIn(
+                kotlin.time.Clock.System.todayIn(
                     kotlinx.datetime.TimeZone.currentSystemDefault(),
                 )
             val todayDateTime =
                 LocalDateTime(
                     today.year,
-                    today.monthNumber,
-                    today.dayOfMonth,
+                    today.month,
+                    today.day,
                     9,
                     0,
                 )
@@ -1876,8 +1876,8 @@ class TasksViewModelTest {
             val tomorrowDateTime =
                 LocalDateTime(
                     tomorrow.year,
-                    tomorrow.monthNumber,
-                    tomorrow.dayOfMonth,
+                    tomorrow.month,
+                    tomorrow.day,
                     14,
                     0,
                 )
@@ -1885,8 +1885,8 @@ class TasksViewModelTest {
             val nextWeekDateTime =
                 LocalDateTime(
                     nextWeek.year,
-                    nextWeek.monthNumber,
-                    nextWeek.dayOfMonth,
+                    nextWeek.month,
+                    nextWeek.day,
                     10,
                     0,
                 )
@@ -1907,8 +1907,8 @@ class TasksViewModelTest {
                     reminderDate =
                         LocalDateTime(
                             today.year,
-                            today.monthNumber,
-                            today.dayOfMonth,
+                            today.month,
+                            today.day,
                             14,
                             0,
                         ),
@@ -1973,7 +1973,7 @@ class TasksViewModelTest {
     fun `activeTaskGroups buckets past dates into single Overdue group`() =
         runTest {
             val today =
-                kotlinx.datetime.Clock.System.todayIn(
+                kotlin.time.Clock.System.todayIn(
                     kotlinx.datetime.TimeZone.currentSystemDefault(),
                 )
             val yesterday = today.minus(1, kotlinx.datetime.DateTimeUnit.DAY)
@@ -1981,8 +1981,8 @@ class TasksViewModelTest {
             val todayDateTime =
                 LocalDateTime(
                     today.year,
-                    today.monthNumber,
-                    today.dayOfMonth,
+                    today.month,
+                    today.day,
                     9,
                     0,
                 )
@@ -1995,8 +1995,8 @@ class TasksViewModelTest {
                     reminderDate =
                         LocalDateTime(
                             yesterday.year,
-                            yesterday.monthNumber,
-                            yesterday.dayOfMonth,
+                            yesterday.month,
+                            yesterday.day,
                             10,
                             0,
                         ),
@@ -2010,8 +2010,8 @@ class TasksViewModelTest {
                     reminderDate =
                         LocalDateTime(
                             twoDaysAgo.year,
-                            twoDaysAgo.monthNumber,
-                            twoDaysAgo.dayOfMonth,
+                            twoDaysAgo.month,
+                            twoDaysAgo.day,
                             8,
                             0,
                         ),
@@ -2130,7 +2130,7 @@ class TasksViewModelTest {
             id = 1,
             title = "Due",
             description = "",
-            reminderDate = LocalDateTime(day.year, day.monthNumber, day.dayOfMonth, 9, 0),
+            reminderDate = LocalDateTime(day.year, day.month, day.day, 9, 0),
             categoryId = TEST_INBOX_CATEGORY.id,
         )
 
