@@ -61,7 +61,6 @@ internal data class HabitBottomSheetBodyState(
     val vacationPeriods: List<VacationPeriod> = emptyList(),
     val isVacationModeActive: Boolean = false,
     val chainMembers: List<RoutinesContract.ChainMemberRef> = emptyList(),
-    val pickerResetKey: Any = Unit,
 )
 
 internal data class HabitBottomSheetBodyActions(

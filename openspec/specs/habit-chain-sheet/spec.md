@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Centralizes habit-chain member management inside the habit chain editor sheet with full-width connected rows, a collapsible add picker for existing and new habits, Option B horizontal slide navigation with predictive-back peeking, and in-memory draft habits during chain creation.
+Centralizes habit-chain member management inside the habit chain editor sheet with full-width connected rows, unified icon avatars across create and edit modes (dashed borders for drafts), an Option B slide-in add-habit picker for existing and new habits, Option B horizontal slide navigation with predictive-back peeking, and in-memory draft habits during chain creation.
 
 ## Requirements
 
 ### Requirement: Full-width Habits section in the chain editor sheet
-The habit chain editor sheet SHALL display its Habits section above Reminder and History, spanning the sheet's full content width without the 48dp left property gutter. When populated, its header SHALL align with adjacent editor property rows (icon, title, `completed/total` badge, and `+ Add` button).
+The habit chain editor sheet SHALL display its Habits section above Reminder and History, spanning the sheet's full content width without the 48dp left property gutter. When populated, its header SHALL align with adjacent editor property rows (icon, title, count badge, and `+ Add` button), displaying `completed/total` on persisted chains and total count only while creating a new chain. Every member row SHALL use the same 48dp leading slot with a 36dp circular tinted icon avatar across both create and edit modes; draft habits SHALL use a soft dashed circle border, existing members in create mode SHALL use a solid non-toggleable border, and persisted-chain members SHALL expose a completion checkbox.
 
 #### Scenario: New chain with zero habits
 - **WHEN** the user opens the habit chain editor with zero selected habits
@@ -15,7 +15,11 @@ The habit chain editor sheet SHALL display its Habits section above Reminder and
 
 #### Scenario: Chain with one or more habits
 - **WHEN** the user opens a habit chain editor that has at least one member habit
-- **THEN** the sheet shows an aligned header (icon, title, count badge, and `+ Add` button) above full-width connected habit rows
+- **THEN** the sheet shows an aligned header (icon, title, count badge, and `+ Add` button) above full-width connected habit rows with unified 36dp circular icon avatars
+
+#### Scenario: Creating a chain with existing and draft habits
+- **WHEN** the user creates a new unsaved chain containing existing and draft habits
+- **THEN** the header badge displays only the total member count, existing rows show a solid non-toggleable icon avatar, and draft rows show a soft dashed icon avatar alongside the draft badge
 
 #### Scenario: Drag handle shown only when reorderable
 - **WHEN** the habit chain editor lists exactly one member habit
@@ -25,20 +29,20 @@ The habit chain editor sheet SHALL display its Habits section above Reminder and
 - **WHEN** a chain has two or more habits and the user long-press drags a habit row to a new position
 - **THEN** the member order updates in place (persisted via autosave on saved chains or updated in draft order on unsaved chains)
 
-### Requirement: Collapsible add picker for existing and new habits
-Tapping `+ Add` inside the habit chain editor SHALL expand an inline tonal panel offering available `BUILD` habits as quick-add chips alongside a `+ Create new habit` action. When no existing `BUILD` habits are available, tapping `+ Add` SHALL slide directly to the new habit creation form.
+### Requirement: Slide-in add-habit picker for existing and new habits
+Tapping `+ Add` inside the habit chain editor SHALL slide horizontally to a dedicated add-habit picker pane using the shared Option B header when unassigned `BUILD` habits exist, presenting a prominent `+ Create new habit` card above connected multi-select rows for candidate existing `BUILD` habits and a pinned `Done` button. When no existing `BUILD` habits are available, tapping `+ Add` SHALL slide directly to the new habit creation form.
 
-#### Scenario: Expand inline picker with available BUILD habits
+#### Scenario: Slide to add-habit picker with available BUILD habits
 - **WHEN** the user taps `+ Add` and at least one unassigned `BUILD` habit exists
-- **THEN** an inline tonal panel expands below the header showing quick-add chips for available `BUILD` habits and a `+ Create new habit` button
+- **THEN** the sheet slides horizontally to the add-habit picker pane showing the Option B back header, a `+ Create new habit` card, connected rows for available `BUILD` habits (with a reminder-cleared hint when applicable), and a `Done` button
 
-#### Scenario: Add an existing BUILD habit without a reminder
-- **WHEN** the user taps an available `BUILD` habit chip that has no individual reminder
-- **THEN** the habit is appended to the chain's member list immediately
+#### Scenario: Toggle existing BUILD habits in place for multi-selection
+- **WHEN** the user taps an available `BUILD` habit row inside the add-habit picker pane
+- **THEN** the row remains in place and toggles between unlinked (`+`) and linked (`Added`), adding or removing the habit from the chain immediately
 
 #### Scenario: Add an existing BUILD habit with an individual reminder
-- **WHEN** the user taps an available `BUILD` habit chip that currently has an individual reminder
-- **THEN** the clear-reminders confirmation dialog is shown before adding the habit and clearing its reminder
+- **WHEN** the user taps an available `BUILD` habit row that currently has an individual reminder
+- **THEN** the row displays a reminder-cleared hint and the clear-reminders confirmation dialog is shown before adding the habit and clearing its reminder
 
 #### Scenario: No existing BUILD habits available
 - **WHEN** the user taps `+ Add` and no unassigned `BUILD` habits exist

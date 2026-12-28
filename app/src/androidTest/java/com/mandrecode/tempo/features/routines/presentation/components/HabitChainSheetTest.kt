@@ -1,5 +1,9 @@
 package com.mandrecode.tempo.features.routines.presentation.components
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -21,6 +25,7 @@ import com.mandrecode.tempo.features.routines.presentation.RoutinesContract.Chai
 import com.mandrecode.tempo.features.routines.presentation.RoutinesContract.HabitDraftItem
 import com.mandrecode.tempo.features.routines.presentation.RoutinesContract.HabitSheetTab
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toPersistentList
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import org.junit.Rule
@@ -90,16 +95,141 @@ class HabitChainSheetTest {
         }
 
         composeTestRule.onNodeWithTag(CHAIN_ADD_HABIT_BUTTON_TEST_TAG).performScrollTo().performClick()
-        composeTestRule
-            .onNodeWithTag(CHAIN_ADD_PICKER_CARD_TEST_TAG, useUnmergedTree = true)
-            .performScrollTo()
-            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(CHAIN_ADD_PICKER_PANE_TEST_TAG).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Stretch").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Quit sugar").assertDoesNotExist()
         composeTestRule.onNodeWithTag(CHAIN_CREATE_NEW_HABIT_BUTTON_TEST_TAG).performScrollTo().assertIsDisplayed()
 
         composeTestRule.onNodeWithText("Stretch").performScrollTo().performClick()
         composeTestRule.runOnIdle { assertThat(addedId).isEqualTo(1L) }
+    }
+
+    @Test
+    fun pickerSlide_togglesInPlace_showsReminderHint_andReturnsViaBackOrDone() {
+        val reminderHabit = habit(1L, "Meditate").copy(reminderDate = LocalDateTime(2026, 12, 28, 7, 30))
+        val plainHabit = habit(2L, "Stretch")
+        composeTestRule.setContent {
+            TempoTheme {
+                var formState by remember {
+                    mutableStateOf(
+                        RoutinesContract.HabitFormState(selectedTab = HabitSheetTab.HABIT_CHAIN),
+                    )
+                }
+                HabitBottomSheet(
+                    formState = formState,
+                    selectedDate = selectedDate,
+                    habits = listOf(reminderHabit, plainHabit),
+                    habitChains = emptyList(),
+                    onSelectTab = {},
+                    onSetHabitType = {},
+                    onSetReminder = { _, _, _, _, _ -> },
+                    onClearReminder = {},
+                    onSetColorKey = {},
+                    onClearColor = {},
+                    onSetIcon = {},
+                    onClearIcon = {},
+                    onDismiss = {},
+                    onClearErrors = {},
+                    onConfirmHabit = { _, _ -> },
+                    onConfirmHabitChain = { _, _, _ -> },
+                    chainHostActions =
+                        hostActions(
+                            onAddExisting = { id, _, _ ->
+                                val next = (formState.chainMembers + ChainMemberRef.Existing(id)).toPersistentList()
+                                formState = formState.copy(chainMembers = next)
+                            },
+                            onRemove = { member, _, _ ->
+                                val next = formState.chainMembers.filterNot { it == member }.toPersistentList()
+                                formState = formState.copy(chainMembers = next)
+                            },
+                        ),
+                )
+            }
+        }
+
+        // Open picker slide and verify reminder hint + multi-select toggle staying in place.
+        composeTestRule.onNodeWithTag(CHAIN_ADD_HABIT_BUTTON_TEST_TAG).performScrollTo().performClick()
+        composeTestRule.onNodeWithTag(CHAIN_ADD_PICKER_PANE_TEST_TAG).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Meditate").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Stretch").performScrollTo().assertIsDisplayed()
+        val hintSuffix = string(R.string.chain_habit_reminder_cleared_hint, "").trim()
+        assertThat(composeTestRule.onNodeWithText(hintSuffix, substring = true).fetchSemanticsNode()).isNotNull()
+
+        composeTestRule.onNodeWithText("Stretch").performScrollTo().performClick()
+        composeTestRule.onNodeWithText(string(R.string.chain_habit_added_label), useUnmergedTree = true).assertIsDisplayed()
+        // Toggle off keeps row in place.
+        composeTestRule.onNodeWithText("Stretch").performScrollTo().performClick()
+        composeTestRule.onNodeWithText(string(R.string.chain_habit_added_label), useUnmergedTree = true).assertDoesNotExist()
+        // Re-add and return via Done.
+        composeTestRule.onNodeWithText("Stretch").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag(CHAIN_PICKER_DONE_BUTTON_TEST_TAG).assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag(SELECTED_HABIT_ROW_TEST_TAG).performScrollTo().assertIsDisplayed()
+
+        // Re-open picker and return via header back button.
+        composeTestRule.onNodeWithTag(CHAIN_ADD_HABIT_BUTTON_TEST_TAG).performScrollTo().performClick()
+        composeTestRule.onNodeWithTag(HABIT_SHEET_PARENT_PILL_TEST_TAG).assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag(SELECTED_HABIT_ROW_TEST_TAG).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun headerBadge_showsTotalOnlyWhenCreating_andProgressWhenEditing() {
+        composeTestRule.setContent {
+            TempoTheme {
+                HabitChainMembersSection(
+                    state =
+                        HabitChainMembersState(
+                            habits = listOf(habit(1L, "Read")),
+                            members = listOf(ChainMemberRef.Existing(1L), ChainMemberRef.Draft(99L)),
+                            draftHabits = listOf(HabitDraftItem(99L, "Warm up")),
+                            selectedDate = selectedDate,
+                            isPersistedChain = false,
+                            chainColorKey = "blue",
+                        ),
+                    actions =
+                        HabitChainMembersActions(
+                            onAddClick = {},
+                            onOpenHabit = {},
+                            onOpenDraftHabit = {},
+                            onRemoveMember = {},
+                            onReorderMembers = { _, _ -> },
+                        ),
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("2", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("0/2", useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(CHAIN_HABIT_COMPLETION_CHECKBOX_TEST_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun headerBadge_showsProgressCount_whenEditingPersistedChain() {
+        composeTestRule.setContent {
+            TempoTheme {
+                HabitChainMembersSection(
+                    state =
+                        HabitChainMembersState(
+                            habits = listOf(habit(1L, "Read")),
+                            members = listOf(ChainMemberRef.Existing(1L)),
+                            draftHabits = emptyList(),
+                            selectedDate = selectedDate,
+                            isPersistedChain = true,
+                            chainColorKey = "blue",
+                        ),
+                    actions =
+                        HabitChainMembersActions(
+                            onAddClick = {},
+                            onOpenHabit = {},
+                            onOpenDraftHabit = {},
+                            onRemoveMember = {},
+                            onReorderMembers = { _, _ -> },
+                            onToggleHabitCompletion = { _, _ -> },
+                        ),
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("0/1", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
@@ -150,8 +280,7 @@ class HabitChainSheetTest {
                         ),
                     actions =
                         HabitChainMembersActions(
-                            onAddExistingHabit = {},
-                            onCreateNewHabit = {},
+                            onAddClick = {},
                             onOpenHabit = {},
                             onOpenDraftHabit = {},
                             onRemoveMember = {},
@@ -183,8 +312,7 @@ class HabitChainSheetTest {
                         ),
                     actions =
                         HabitChainMembersActions(
-                            onAddExistingHabit = {},
-                            onCreateNewHabit = {},
+                            onAddClick = {},
                             onOpenHabit = {},
                             onOpenDraftHabit = {},
                             onRemoveMember = { removedMember = it },

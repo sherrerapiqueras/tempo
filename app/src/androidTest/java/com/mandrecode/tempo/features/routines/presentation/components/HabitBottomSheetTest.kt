@@ -728,7 +728,7 @@ class HabitBottomSheetTest {
     }
 
     @Test
-    fun emptyChainAddRow_expandsInlinePicker_whenAvailableBuildHabitsExist() {
+    fun emptyChainAddRow_opensAddPickerSlide_whenAvailableBuildHabitsExist() {
         renderNewHabitChainSheet(habits = listOf(habitInChain(), secondHabitInChain()))
 
         composeTestRule
@@ -737,7 +737,7 @@ class HabitBottomSheetTest {
             .performClick()
 
         composeTestRule
-            .onNodeWithTag(CHAIN_ADD_PICKER_CARD_TEST_TAG, useUnmergedTree = true)
+            .onNodeWithTag(CHAIN_ADD_PICKER_PANE_TEST_TAG)
             .performScrollTo()
             .assertIsDisplayed()
         composeTestRule
@@ -1030,13 +1030,13 @@ class HabitBottomSheetTest {
             }
         }
 
-        // Expand Option 2 inline picker, scroll it fully into view, and select an available habit.
+        // Slide to the Option B add-habit picker, select an available habit, and return via Done.
         composeTestRule
             .onNodeWithTag(CHAIN_ADD_HABIT_BUTTON_TEST_TAG)
             .performScrollTo()
             .performClick()
         composeTestRule
-            .onNodeWithTag(CHAIN_ADD_PICKER_CARD_TEST_TAG, useUnmergedTree = true)
+            .onNodeWithTag(CHAIN_ADD_PICKER_PANE_TEST_TAG)
             .performScrollTo()
             .assertIsDisplayed()
         composeTestRule
@@ -1044,8 +1044,12 @@ class HabitBottomSheetTest {
             .performScrollTo()
             .assertIsDisplayed()
         composeTestRule
-            .onNodeWithTag(AVAILABLE_HABIT_CHIP_TEST_TAG)
+            .onNodeWithTag(CHAIN_PICKER_HABIT_ROW_TEST_TAG)
             .performScrollTo()
+            .performClick()
+        composeTestRule
+            .onNodeWithTag(CHAIN_PICKER_DONE_BUTTON_TEST_TAG)
+            .assertIsDisplayed()
             .performClick()
         composeTestRule
             .onNodeWithTag(SELECTED_HABIT_ROW_TEST_TAG)
@@ -1289,13 +1293,13 @@ class HabitBottomSheetTest {
             }
         }
 
-        // Expand Option 2 inline picker, scroll it fully into view, and select the habit.
+        // Slide to the Option B add-habit picker, select the habit, and return via Done.
         composeTestRule
             .onNodeWithTag(CHAIN_ADD_HABIT_BUTTON_TEST_TAG)
             .performScrollTo()
             .performClick()
         composeTestRule
-            .onNodeWithTag(CHAIN_ADD_PICKER_CARD_TEST_TAG, useUnmergedTree = true)
+            .onNodeWithTag(CHAIN_ADD_PICKER_PANE_TEST_TAG)
             .performScrollTo()
             .assertIsDisplayed()
         composeTestRule
@@ -1303,8 +1307,12 @@ class HabitBottomSheetTest {
             .performScrollTo()
             .assertIsDisplayed()
         composeTestRule
-            .onNodeWithTag(AVAILABLE_HABIT_CHIP_TEST_TAG)
+            .onNodeWithTag(CHAIN_PICKER_HABIT_ROW_TEST_TAG)
             .performScrollTo()
+            .performClick()
+        composeTestRule
+            .onNodeWithTag(CHAIN_PICKER_DONE_BUTTON_TEST_TAG)
+            .assertIsDisplayed()
             .performClick()
         composeTestRule
             .onNodeWithTag(SELECTED_HABIT_ROW_TEST_TAG)

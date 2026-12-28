@@ -1,16 +1,13 @@
 package com.mandrecode.tempo.features.routines.presentation.components
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -35,11 +32,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -73,7 +68,6 @@ import com.mandrecode.tempo.core.ui.theme.resolveColor
 import com.mandrecode.tempo.core.ui.util.rememberPressableIconButtonAnimation
 import com.mandrecode.tempo.features.routines.domain.model.Habit
 import com.mandrecode.tempo.features.routines.domain.model.HabitChain
-import com.mandrecode.tempo.features.routines.domain.model.HabitType
 import com.mandrecode.tempo.features.routines.presentation.RoutinesContract.ChainMemberRef
 import com.mandrecode.tempo.features.routines.presentation.RoutinesContract.HabitDraftItem
 import com.mandrecode.tempo.util.CompletionHistoryUtil
@@ -87,7 +81,6 @@ import kotlinx.datetime.todayIn
 import kotlin.math.roundToInt
 import kotlin.time.Clock
 
-private const val CHAIN_DOT_CORNER_PERCENT = 50
 private val ChainHabitFallbackItemHeight = 64.dp
 private val ChainRowOuterRadius = 20.dp
 private val UnlinkButtonTouchSize = 48.dp
@@ -98,9 +91,10 @@ private const val DRAG_TARGET_ALPHA = 0.5f
 internal const val CHAIN_HABITS_SECTION_TEST_TAG = "chain_habits_section"
 internal const val CHAIN_ADD_HABIT_BUTTON_TEST_TAG = "chain_add_habit_button"
 internal const val CHAIN_HABIT_COUNT_BADGE_TEST_TAG = "chain_habit_count_badge"
-internal const val CHAIN_ADD_PICKER_CARD_TEST_TAG = "chain_add_picker_card"
+internal const val CHAIN_ADD_PICKER_PANE_TEST_TAG = "chain_add_picker_pane"
 internal const val CHAIN_CREATE_NEW_HABIT_BUTTON_TEST_TAG = "chain_create_new_habit_button"
-internal const val AVAILABLE_HABIT_CHIP_TEST_TAG = "available_habit_chip"
+internal const val CHAIN_PICKER_HABIT_ROW_TEST_TAG = "chain_picker_habit_row"
+internal const val CHAIN_PICKER_DONE_BUTTON_TEST_TAG = "chain_picker_done_button"
 internal const val SELECTED_HABIT_ROW_TEST_TAG = "selected_habit_row"
 internal const val CHAIN_UNLINK_BUTTON_TEST_TAG = "chain_unlink_button"
 
@@ -111,12 +105,10 @@ internal data class HabitChainMembersState(
     val selectedDate: LocalDate,
     val isPersistedChain: Boolean,
     val chainColorKey: String?,
-    val pickerResetKey: Any = Unit,
 )
 
 internal data class HabitChainMembersActions(
-    val onAddExistingHabit: (Long) -> Unit,
-    val onCreateNewHabit: () -> Unit,
+    val onAddClick: () -> Unit,
     val onOpenHabit: (Habit) -> Unit,
     val onOpenDraftHabit: (Long) -> Unit,
     val onRemoveMember: (ChainMemberRef) -> Unit,
@@ -141,9 +133,11 @@ private data class ChainMemberRowEntry(
  * Full-width connected-group Habits section inside the HabitChain bottom sheet (#661).
  *
  * - Empty: compact [HabitChainEmptyAddRow] aligned with other editor rows.
- * - Populated: aligned header (`Habits [completed/total]` + `+ Add`) over connected Option 2A rows.
- * - Single collapsible Option 2 inline picker expands between header and rows when unassigned
- *   `BUILD` habits exist; otherwise tapping `+ Add` invokes [HabitChainMembersActions.onCreateNewHabit].
+ * - Populated: aligned header (`Habits [completed/total]` when persisted or `[total]` when
+ *   creating, plus `+ Add`) over connected Option 2A rows.
+ * - Tapping `+ Add` triggers [HabitChainMembersActions.onAddClick], which slides to the
+ *   dedicated add-habit picker pane when unassigned `BUILD` habits exist or directly to the
+ *   new habit form otherwise.
  */
 @Composable
 internal fun HabitChainMembersSection(
@@ -152,25 +146,6 @@ internal fun HabitChainMembersSection(
     modifier: Modifier = Modifier,
 ) {
     val entries = rememberChainMemberEntries(state, actions)
-    val selectedExistingIds =
-        remember(state.members) {
-            state.members.mapNotNull { (it as? ChainMemberRef.Existing)?.habitId }.toSet()
-        }
-    val availableBuildHabits =
-        remember(state.habits, selectedExistingIds) {
-            state.habits.filter { it.habitType == HabitType.BUILD && it.id !in selectedExistingIds }
-        }
-    var isAddPickerExpanded by remember(state.pickerResetKey) { mutableStateOf(false) }
-    LaunchedEffect(availableBuildHabits.isEmpty()) {
-        if (availableBuildHabits.isEmpty()) isAddPickerExpanded = false
-    }
-    val onAddTrigger: () -> Unit = {
-        if (availableBuildHabits.isNotEmpty()) {
-            isAddPickerExpanded = !isAddPickerExpanded
-        } else {
-            actions.onCreateNewHabit()
-        }
-    }
 
     Column(
         modifier = modifier.fillMaxWidth().testTag(CHAIN_HABITS_SECTION_TEST_TAG),
@@ -178,23 +153,9 @@ internal fun HabitChainMembersSection(
     ) {
         ChainMembersHeaderContent(
             entries = entries,
-            onAddClick = onAddTrigger,
+            isPersistedChain = state.isPersistedChain,
+            onAddClick = actions.onAddClick,
         )
-        AnimatedVisibility(
-            visible = isAddPickerExpanded && availableBuildHabits.isNotEmpty(),
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut(),
-        ) {
-            HabitChainInlineAddPicker(
-                availableHabits = availableBuildHabits,
-                onPickHabit = actions.onAddExistingHabit,
-                onCreateNewHabit = {
-                    isAddPickerExpanded = false
-                    actions.onCreateNewHabit()
-                },
-                onClose = { isAddPickerExpanded = false },
-            )
-        }
         if (entries.isNotEmpty()) {
             ChainMembersReorderableList(
                 entries = entries,
@@ -209,6 +170,7 @@ internal fun HabitChainMembersSection(
 @Composable
 private fun ChainMembersHeaderContent(
     entries: List<ChainMemberRowEntry>,
+    isPersistedChain: Boolean,
     onAddClick: () -> Unit,
 ) {
     AnimatedContent(
@@ -220,6 +182,7 @@ private fun ChainMembersHeaderContent(
             HabitChainSectionHeader(
                 completedCount = entries.count { it.isCompleted },
                 totalCount = entries.size,
+                isPersistedChain = isPersistedChain,
                 onAddClick = onAddClick,
             )
         } else {
@@ -469,12 +432,13 @@ private fun ChainMemberRow(
             showCheckbox = entry.showCheckbox,
             isCompleted = entry.isCompleted,
             canToggle = entry.canToggle,
+            isDraft = entry.isDraft,
             checkboxRadius = checkboxRadius,
             accentColor = accentColor,
             iconName = entry.icon,
             onToggle = entry.onToggle,
         )
-        Spacer(modifier = Modifier.width(if (entry.showCheckbox) 8.dp else 12.dp))
+        Spacer(modifier = Modifier.width(8.dp))
         ChainMemberTitleAndBadge(entry.title, entry.isCompleted, entry.isDraft, Modifier.weight(1f))
         ChainMemberUnlinkButton(title = entry.title, onClick = onRemove)
     }
@@ -572,6 +536,7 @@ private fun ChainHabitLeadingIndicator(
     showCheckbox: Boolean,
     isCompleted: Boolean,
     canToggle: Boolean,
+    isDraft: Boolean,
     checkboxRadius: Dp,
     accentColor: Color,
     iconName: String?,
@@ -587,12 +552,10 @@ private fun ChainHabitLeadingIndicator(
             onToggle = onToggle,
         )
     } else {
-        Box(
-            modifier =
-                Modifier
-                    .size(12.dp)
-                    .clip(RoundedCornerShape(CHAIN_DOT_CORNER_PERCENT))
-                    .background(accentColor),
+        ChainHabitStaticAvatar(
+            accentColor = accentColor,
+            iconName = iconName,
+            isDraft = isDraft,
         )
     }
 }

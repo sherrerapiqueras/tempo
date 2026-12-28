@@ -1,5 +1,14 @@
 package com.mandrecode.tempo.features.routines.presentation.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -154,8 +163,26 @@ internal fun HabitBottomSheetContent(
     val effectiveExistingIds: List<Long> =
         effectiveChainMembers.mapNotNull { (it as? ChainMemberRef.Existing)?.habitId }
 
-    // Nested chained habit slide state (frozen while sliding back so exit never blanks).
+    // Nested chain slide state (picker or chained habit; frozen while sliding back so exit never blanks).
     val chainHabitEditor = formState.chainHabitEditor
+    var isAddHabitPickerVisible by remember(editorKey) { mutableStateOf(false) }
+    var pickerCandidateIds by remember(editorKey) { mutableStateOf<List<Long>>(emptyList()) }
+    LaunchedEffect(chainHabitEditor != null) {
+        if (chainHabitEditor != null) {
+            isAddHabitPickerVisible = false
+        }
+    }
+    val activeDetailPane =
+        when {
+            chainHabitEditor != null -> ChainDetailPane.HABIT_EDITOR
+            isAddHabitPickerVisible -> ChainDetailPane.PICKER
+            else -> null
+        }
+    var lastDetailPane by remember(editorKey) { mutableStateOf(activeDetailPane) }
+    if (activeDetailPane != null) {
+        lastDetailPane = activeDetailPane
+    }
+    val displayDetailPane = activeDetailPane ?: lastDetailPane
     var lastChainHabitEditor by remember(editorKey) { mutableStateOf(chainHabitEditor) }
     if (chainHabitEditor != null) {
         lastChainHabitEditor = chainHabitEditor
@@ -415,7 +442,7 @@ internal fun HabitBottomSheetContent(
     val canAutosaveParent =
         (isEditingHabit && onAutoSaveHabit != null) ||
             (isEditingHabitChain && onAutoSaveHabitChain != null)
-    val parentAutoSaveEnabled = canAutosaveParent && chainHabitEditor == null
+    val parentAutoSaveEnabled = canAutosaveParent && activeDetailPane == null
     val isEditingChild =
         chainHabitEditor != null &&
             (chainHabitEditor.editingHabit != null || chainHabitEditor.editingDraftTempId != null)
@@ -522,8 +549,12 @@ internal fun HabitBottomSheetContent(
     )
 
     val onReturnToParentChain: () -> Unit = {
-        flushChildAutosave()
-        chainHostActions?.onReturnToParentChain()
+        if (chainHabitEditor != null) {
+            flushChildAutosave()
+            chainHostActions?.onReturnToParentChain()
+        } else {
+            isAddHabitPickerVisible = false
+        }
     }
     val onSheetDismissRequest: () -> Unit = {
         if (chainHabitEditor != null) {
@@ -550,7 +581,7 @@ internal fun HabitBottomSheetContent(
         onDismissRequest = onSheetDismissRequest,
         modifier =
             modifier.onPreviewKeyEvent { keyEvent ->
-                if (chainHabitEditor != null && isReturnShortcut(keyEvent)) {
+                if (activeDetailPane != null && isReturnShortcut(keyEvent)) {
                     onReturnToParentChain()
                     true
                 } else {
@@ -565,18 +596,35 @@ internal fun HabitBottomSheetContent(
         val focusManager = LocalFocusManager.current
         val isDockedPane = (placement ?: rememberSheetPlacement()) == SheetPlacement.DockedPane
 
+        val addExistingHabit: (Long) -> Unit = { habitId ->
+            if (chainHostActions != null) {
+                chainHostActions.onAddExistingHabitToChain(habitId, title, descriptionState.value.text)
+            } else if (habitId !in selectedHabitIds) {
+                selectedHabitIds = selectedHabitIds + habitId
+            }
+        }
+        val removeMember: (ChainMemberRef) -> Unit = { member ->
+            if (chainHostActions != null) {
+                chainHostActions.onRemoveChainMember(member, title, descriptionState.value.text)
+            } else if (member is ChainMemberRef.Existing) {
+                selectedHabitIds = selectedHabitIds - member.habitId
+            }
+        }
+        val openNewChainHabit: () -> Unit = {
+            flushParentAutosave()
+            chainHostActions?.onOpenNewChainHabit(title, descriptionState.value.text)
+        }
         val membersActions =
             HabitChainMembersActions(
-                onAddExistingHabit = { habitId ->
-                    if (chainHostActions != null) {
-                        chainHostActions.onAddExistingHabitToChain(habitId, title, descriptionState.value.text)
-                    } else if (habitId !in selectedHabitIds) {
-                        selectedHabitIds = selectedHabitIds + habitId
+                onAddClick = {
+                    val availableBuildHabits =
+                        habits.filter { it.habitType == HabitType.BUILD && it.id !in effectiveExistingIds }
+                    if (availableBuildHabits.isNotEmpty()) {
+                        pickerCandidateIds = availableBuildHabits.map { it.id }
+                        isAddHabitPickerVisible = true
+                    } else {
+                        openNewChainHabit()
                     }
-                },
-                onCreateNewHabit = {
-                    flushParentAutosave()
-                    chainHostActions?.onOpenNewChainHabit(title, descriptionState.value.text)
                 },
                 onOpenHabit = { habit ->
                     flushParentAutosave()
@@ -585,13 +633,7 @@ internal fun HabitBottomSheetContent(
                 onOpenDraftHabit = { tempId ->
                     chainHostActions?.onOpenDraftHabit(tempId, title, descriptionState.value.text)
                 },
-                onRemoveMember = { member ->
-                    if (chainHostActions != null) {
-                        chainHostActions.onRemoveChainMember(member, title, descriptionState.value.text)
-                    } else if (member is ChainMemberRef.Existing) {
-                        selectedHabitIds = selectedHabitIds - member.habitId
-                    }
-                },
+                onRemoveMember = removeMember,
                 onReorderMembers = { from, to ->
                     if (chainHostActions != null) {
                         chainHostActions.onReorderChainMembers(from, to, title, descriptionState.value.text)
@@ -603,10 +645,16 @@ internal fun HabitBottomSheetContent(
                 },
                 onToggleHabitCompletion = onToggleHabitCompletion,
             )
+        val pickerCandidateHabits =
+            remember(habits, pickerCandidateIds) {
+                val habitsById = habits.associateBy { it.id }
+                pickerCandidateIds.mapNotNull { id -> habitsById[id] }
+            }
 
         EditorSlideContainer(
-            isDetailVisible = chainHabitEditor != null,
-            predictiveBackEnabled = chainHabitEditor != null && chainHabitEditor.enteredFromChain,
+            isDetailVisible = activeDetailPane != null,
+            predictiveBackEnabled =
+                (chainHabitEditor != null && chainHabitEditor.enteredFromChain) || isAddHabitPickerVisible,
             isDockedPane = isDockedPane,
             onReturnToParent = onReturnToParentChain,
             modifier = Modifier.weight(1f, fill = isDockedPane),
@@ -662,7 +710,6 @@ internal fun HabitBottomSheetContent(
                                 vacationPeriods = vacationPeriods,
                                 isVacationModeActive = isVacationModeActive,
                                 chainMembers = effectiveChainMembers,
-                                pickerResetKey = editorKey,
                             ),
                         actions =
                             HabitBottomSheetBodyActions(
@@ -703,84 +750,143 @@ internal fun HabitBottomSheetContent(
                 }
             },
             detailContent = {
-                val activeEditor = displayChainHabitEditor ?: return@EditorSlideContainer
-                val onChildDelete: (() -> Unit)? =
-                    when {
-                        activeEditor.editingHabit != null && chainHostActions != null -> {
-                            { chainHostActions.onDeleteChainHabit(activeEditor.editingHabit) }
-                        }
+                val detailPaneModifier =
+                    Modifier.fillMaxWidth().then(if (isDockedPane) Modifier.fillMaxHeight() else Modifier)
+                val parentChainLabel = title.ifBlank { formState.editingHabitChain?.title.orEmpty() }
+                val effectiveColorKey = formState.selectedColorKey ?: formState.editingHabitChain?.colorKey
+                AnimatedContent(
+                    targetState = displayDetailPane,
+                    transitionSpec = {
+                        slideInHorizontally(
+                            tween(CHAIN_DETAIL_TRANSITION_MS, easing = FastOutSlowInEasing),
+                        ) { it } togetherWith
+                            slideOutHorizontally(
+                                tween(CHAIN_DETAIL_TRANSITION_MS, easing = FastOutSlowInEasing),
+                            ) { -it }
+                    },
+                    modifier = detailPaneModifier,
+                    label = "chain_detail_pane_switch",
+                ) { pane ->
+                    Column(modifier = detailPaneModifier) {
+                        when (pane) {
+                            ChainDetailPane.PICKER -> {
+                                HabitChainAddPickerPane(
+                                    state =
+                                        ChainAddPickerState(
+                                            parentChainTitle = parentChainLabel,
+                                            candidateHabits = pickerCandidateHabits,
+                                            linkedHabitIds = effectiveExistingIds.toSet(),
+                                            chainColorKey = effectiveColorKey,
+                                            isPersistedChain = isEditingHabitChain,
+                                            colorScheme = colorScheme,
+                                            isDarkTheme = isDarkTheme,
+                                            placement = placement,
+                                        ),
+                                    actions =
+                                        ChainAddPickerActions(
+                                            onBack = { isAddHabitPickerVisible = false },
+                                            onCreateNewHabit = openNewChainHabit,
+                                            onToggleHabit = { habitId, isLinked ->
+                                                if (isLinked) {
+                                                    removeMember(ChainMemberRef.Existing(habitId))
+                                                } else {
+                                                    addExistingHabit(habitId)
+                                                }
+                                            },
+                                        ),
+                                )
+                            }
 
-                        activeEditor.editingDraftTempId != null && chainHostActions != null -> {
-                            { chainHostActions.onDeleteDraftHabit(activeEditor.editingDraftTempId) }
-                        }
+                            ChainDetailPane.HABIT_EDITOR -> {
+                                val activeEditor = displayChainHabitEditor ?: return@Column
+                                val onChildDelete: (() -> Unit)? =
+                                    when {
+                                        activeEditor.editingHabit != null && chainHostActions != null -> {
+                                            { chainHostActions.onDeleteChainHabit(activeEditor.editingHabit) }
+                                        }
 
-                        else -> {
-                            null
+                                        activeEditor.editingDraftTempId != null && chainHostActions != null -> {
+                                            { chainHostActions.onDeleteDraftHabit(activeEditor.editingDraftTempId) }
+                                        }
+
+                                        else -> {
+                                            null
+                                        }
+                                    }
+                                val onFooterDismissClick: () -> Unit = {
+                                    if (activeEditor.enteredFromChain) onReturnToParentChain() else onRequestDismiss()
+                                }
+                                ChainHabitDetailPane(
+                                    state =
+                                        ChainHabitPaneState(
+                                            editor = activeEditor,
+                                            parentChainTitle = parentChainLabel,
+                                            chainColorKey = effectiveColorKey,
+                                            title = childTitle,
+                                            descriptionState = childDescriptionState,
+                                            isTitleError = isChildTitleError,
+                                            hasUnsavedChanges = hasChildUnsavedChanges,
+                                            selectedDate = selectedDate,
+                                            vacationPeriods = vacationPeriods,
+                                            colorScheme = colorScheme,
+                                            isDarkTheme = isDarkTheme,
+                                            placement = placement,
+                                        ),
+                                    actions =
+                                        ChainHabitPaneActions(
+                                            onHeaderBackClick = onReturnToParentChain,
+                                            onFooterDismissClick = onFooterDismissClick,
+                                            onTitleChanged = { newValue ->
+                                                val edited = resolveEditorTitleEdit(newValue, childTitle)
+                                                if (edited == null) {
+                                                    focusManager.clearFocus()
+                                                } else {
+                                                    childTitle = edited
+                                                    isChildTitleError = edited.isBlank()
+                                                    onClearErrors()
+                                                }
+                                            },
+                                            onDescriptionChanged = {
+                                                updateChildDescription(it)
+                                                isChildDescriptionDirty =
+                                                    childDescriptionState.value.text != initialChildDescription
+                                                onClearErrors()
+                                            },
+                                            onSetIcon = onSetIcon,
+                                            onClearIcon = onClearIcon,
+                                            onConfirm = {
+                                                isChildTitleError = childTitle.isBlank()
+                                                if (!isChildTitleError) {
+                                                    chainHostActions?.onSaveChainHabit(
+                                                        childTitle,
+                                                        childDescriptionState.value.text,
+                                                        false,
+                                                    )
+                                                }
+                                            },
+                                            onDelete = onChildDelete,
+                                            onToggleHabitCompletion = onToggleHabitCompletion,
+                                            clearFocus = { focusManager.clearFocus() },
+                                        ),
+                                    titleFocusRequester = childFocusRequester,
+                                    focusState = childFocusState,
+                                )
+                            }
+
+                            null -> {}
                         }
                     }
-                val onFooterDismissClick: () -> Unit = {
-                    if (activeEditor.enteredFromChain) onReturnToParentChain() else onRequestDismiss()
                 }
-                ChainHabitDetailPane(
-                    state =
-                        ChainHabitPaneState(
-                            editor = activeEditor,
-                            parentChainTitle = title.ifBlank { formState.editingHabitChain?.title.orEmpty() },
-                            chainColorKey = formState.selectedColorKey ?: formState.editingHabitChain?.colorKey,
-                            title = childTitle,
-                            descriptionState = childDescriptionState,
-                            isTitleError = isChildTitleError,
-                            hasUnsavedChanges = hasChildUnsavedChanges,
-                            selectedDate = selectedDate,
-                            vacationPeriods = vacationPeriods,
-                            colorScheme = colorScheme,
-                            isDarkTheme = isDarkTheme,
-                            placement = placement,
-                        ),
-                    actions =
-                        ChainHabitPaneActions(
-                            onHeaderBackClick = onReturnToParentChain,
-                            onFooterDismissClick = onFooterDismissClick,
-                            onTitleChanged = { newValue ->
-                                val edited = resolveEditorTitleEdit(newValue, childTitle)
-                                if (edited == null) {
-                                    focusManager.clearFocus()
-                                } else {
-                                    childTitle = edited
-                                    isChildTitleError = edited.isBlank()
-                                    onClearErrors()
-                                }
-                            },
-                            onDescriptionChanged = {
-                                updateChildDescription(it)
-                                isChildDescriptionDirty = childDescriptionState.value.text != initialChildDescription
-                                onClearErrors()
-                            },
-                            onSetIcon = onSetIcon,
-                            onClearIcon = onClearIcon,
-                            onConfirm = {
-                                isChildTitleError = childTitle.isBlank()
-                                if (!isChildTitleError) {
-                                    chainHostActions?.onSaveChainHabit(
-                                        childTitle,
-                                        childDescriptionState.value.text,
-                                        false,
-                                    )
-                                }
-                            },
-                            onDelete = onChildDelete,
-                            onToggleHabitCompletion = onToggleHabitCompletion,
-                            clearFocus = { focusManager.clearFocus() },
-                        ),
-                    titleFocusRequester = childFocusRequester,
-                    focusState = childFocusState,
-                )
             },
         )
         // Registered after EditorSlideContainer so it runs first and closes IME before peeking back.
         EditorBackHandler(focusState = activeFocusState)
     }
 }
+
+private enum class ChainDetailPane { PICKER, HABIT_EDITOR }
+
+private const val CHAIN_DETAIL_TRANSITION_MS = 280
 
 private fun isReturnShortcut(keyEvent: KeyEvent): Boolean =
     keyEvent.type == KeyEventType.KeyDown &&

@@ -1,12 +1,15 @@
 package com.mandrecode.tempo.features.routines.presentation.components
 
 import android.content.res.Configuration
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.mandrecode.tempo.core.ui.theme.LocalIsDarkTheme
 import com.mandrecode.tempo.core.ui.theme.TempoTheme
 import com.mandrecode.tempo.features.routines.domain.model.Habit
 import com.mandrecode.tempo.features.routines.domain.model.HabitType
@@ -20,16 +23,43 @@ private val PREVIEW_CREATED = LocalDateTime(2026, 1, 1, 8, 0)
 
 private val previewHabits =
     listOf(
-        Habit(id = 1L, title = "Drink water", description = "", createdDate = PREVIEW_CREATED, colorKey = "blue"),
-        Habit(id = 2L, title = "Stretch 5m", description = "", createdDate = PREVIEW_CREATED, colorKey = "blue"),
-        Habit(id = 3L, title = "Read 10 pages", description = "", createdDate = PREVIEW_CREATED, colorKey = "green"),
-        Habit(id = 4L, title = "No caffeine", description = "", createdDate = PREVIEW_CREATED, habitType = HabitType.QUIT),
+        Habit(
+            id = 1L,
+            title = "Drink water",
+            description = "",
+            icon = "water_drop",
+            createdDate = PREVIEW_CREATED,
+            colorKey = "blue",
+        ),
+        Habit(
+            id = 2L,
+            title = "Stretch 5m",
+            description = "",
+            icon = "self_improvement",
+            createdDate = PREVIEW_CREATED,
+            colorKey = "blue",
+            reminderDate = LocalDateTime(2026, 12, 28, 7, 30),
+        ),
+        Habit(
+            id = 3L,
+            title = "Read 10 pages",
+            description = "",
+            icon = "book",
+            createdDate = PREVIEW_CREATED,
+            colorKey = "green",
+        ),
+        Habit(
+            id = 4L,
+            title = "No caffeine",
+            description = "",
+            createdDate = PREVIEW_CREATED,
+            habitType = HabitType.QUIT,
+        ),
     )
 
 private val previewNoOpActions =
     HabitChainMembersActions(
-        onAddExistingHabit = {},
-        onCreateNewHabit = {},
+        onAddClick = {},
         onOpenHabit = {},
         onOpenDraftHabit = {},
         onRemoveMember = {},
@@ -98,7 +128,7 @@ private fun HabitChainMembersDraftPreview() {
                                 ChainMemberRef.Draft(1L),
                                 ChainMemberRef.Existing(2L),
                             ),
-                        draftHabits = listOf(HabitDraftItem(tempId = 1L, title = "Warm up")),
+                        draftHabits = listOf(HabitDraftItem(tempId = 1L, title = "Warm up", icon = "fitness_center")),
                         selectedDate = PREVIEW_DATE,
                         isPersistedChain = false,
                         chainColorKey = "blue",
@@ -110,18 +140,33 @@ private fun HabitChainMembersDraftPreview() {
     }
 }
 
-@Preview(name = "Inline Picker", showBackground = true)
+@Preview(name = "Add Picker Slide", showBackground = true)
+@Preview(name = "Add Picker Slide Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
-private fun HabitChainInlinePickerPreview() {
+private fun HabitChainAddPickerPanePreview() {
     TempoTheme {
         Surface {
-            HabitChainInlineAddPicker(
-                availableHabits = previewHabits.filter { it.habitType == HabitType.BUILD },
-                onPickHabit = {},
-                onCreateNewHabit = {},
-                onClose = {},
-                modifier = Modifier.padding(16.dp),
-            )
+            Column(modifier = Modifier.padding(16.dp)) {
+                HabitChainAddPickerPane(
+                    state =
+                        ChainAddPickerState(
+                            parentChainTitle = "Morning Routine",
+                            candidateHabits = previewHabits.filter { it.habitType == HabitType.BUILD },
+                            linkedHabitIds = setOf(1L),
+                            chainColorKey = "blue",
+                            isPersistedChain = false,
+                            colorScheme = MaterialTheme.colorScheme,
+                            isDarkTheme = LocalIsDarkTheme.current,
+                            placement = null,
+                        ),
+                    actions =
+                        ChainAddPickerActions(
+                            onBack = {},
+                            onCreateNewHabit = {},
+                            onToggleHabit = { _, _ -> },
+                        ),
+                )
+            }
         }
     }
 }

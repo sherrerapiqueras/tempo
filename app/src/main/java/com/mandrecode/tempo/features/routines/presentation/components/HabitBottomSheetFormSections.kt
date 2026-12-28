@@ -146,7 +146,6 @@ internal fun HabitBottomSheetBody(
                             selectedDate = state.selectedDate,
                             isPersistedChain = editingHabitChain != null,
                             chainColorKey = state.formState.selectedColorKey ?: editingHabitChain?.colorKey,
-                            pickerResetKey = state.pickerResetKey,
                         ),
                     actions = memberActions,
                 )
