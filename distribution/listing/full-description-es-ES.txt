@@ -20,7 +20,7 @@ Anota lo que tienes que hacer en segundos y ordénalo con categorías, secciones
 Basado en Material You, con animaciones expresivas. Empieza con la paleta característica de Tempo o adapta la app al fondo de pantalla en dispositivos compatibles, en modo claro u oscuro.
 
 🛡️ <b>Privado y sin conexión</b>
-Tempo funciona completamente sin conexión y cifra tus datos en el dispositivo, incluidas las copias de seguridad que exportes. Tus datos nunca salen de tu dispositivo. Sin cuentas, sin sincronización en la nube, sin anuncios, sin rastreo.
+Tempo funciona completamente sin conexión y guarda tus datos en el dispositivo, protegidos por el cifrado de Android, con copia de seguridad automática cifrada de extremo a extremo y exportación/importación manual en JSON. Sin cuentas, sin anuncios, sin rastreo.
 
 <b>⭐ ¿POR QUÉ TEMPO?</b>
 🎯 <b>Primero, hoy</b>: solo lo que toca ahora, nada más
@@ -28,6 +28,6 @@ Tempo funciona completamente sin conexión y cifra tus datos en el dispositivo, 
 🗓️ <b>Flexible</b>: rutinas para días concretos de la semana
 🔥 <b>Rachas</b>: mira cómo crece tu constancia, día a día
 🔔 <b>Recordatorios amables</b>: avisos que ayudan, no que agobian
-🔐 <b>Cifrado y privado</b>: una app de hábitos y productividad que funciona de verdad sin conexión
+🔐 <b>Privado por diseño</b>: una app de hábitos y productividad que funciona de verdad sin conexión
 
 Empieza poco a poco, crea cadenas y encuentra tu ritmo con Tempo: tu temporizador de enfoque, app de hábitos, creador de rutinas y lista de tareas, todo en uno.
