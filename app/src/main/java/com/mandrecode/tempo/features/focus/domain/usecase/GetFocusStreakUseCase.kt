@@ -4,6 +4,7 @@ import com.mandrecode.tempo.core.domain.model.VacationPeriod
 import com.mandrecode.tempo.core.domain.repository.DailyFocusActivityRepository
 import com.mandrecode.tempo.core.domain.repository.VacationModeRepository
 import jakarta.inject.Inject
+import kotlinx.coroutines.flow.first
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
@@ -33,33 +34,81 @@ class GetFocusStreakUseCase
         private val vacationModeRepository: VacationModeRepository,
     ) {
         suspend operator fun invoke(today: LocalDate): Int {
-            val byDate = repository.getAll().associateBy { it.date }
             val vacationPeriods = vacationModeRepository.periods.value
-            val earliestRecorded = byDate.keys.minOrNull()
-
             var streak = 0
             var cursor = today
+            var windowEnd = today
             var isToday = true
             var broken = false
 
-            while (earliestRecorded != null && !broken && cursor >= earliestRecorded) {
-                val day = byDate[cursor]
-                when {
-                    day != null && day.hasActivity -> streak++
+            while (!broken) {
+                val windowStart = windowEnd.minus(STREAK_WINDOW_DAYS - 1, DateTimeUnit.DAY)
+                val byDate = repository.observeRange(windowStart, windowEnd).first().associateBy { it.date }
 
-                    day != null && day.isUnscheduled -> Unit
+                while (!broken && cursor >= windowStart) {
+                    val day = byDate[cursor]
+                    when {
+                        day != null && day.hasActivity -> streak++
 
-                    isToday -> Unit
+                        day != null && day.isUnscheduled -> Unit
 
-                    // Read after activity, never before it: a day away that you worked anyway is
-                    // credited by the first branch rather than quietly skipped by this one.
-                    VacationPeriod.activeOn(vacationPeriods, cursor) != null -> Unit
+                        isToday -> Unit
 
-                    else -> broken = true
+                        // Read after activity, never before it: a day away that you worked anyway is
+                        // credited by the first branch rather than quietly skipped by this one.
+                        VacationPeriod.activeOn(vacationPeriods, cursor) != null -> Unit
+
+                        else -> broken = true
+                    }
+                    isToday = false
+                    cursor = cursor.minus(1, DateTimeUnit.DAY)
                 }
-                isToday = false
-                cursor = cursor.minus(1, DateTimeUnit.DAY)
+
+                if (!broken && byDate.isEmpty()) {
+                    val skipped = skipEmptyVacationSpan(vacationPeriods, cursor)
+                    if (skipped == null) {
+                        // Nothing recorded in the window and no vacation covering the boundary.
+                        broken = true
+                    } else {
+                        streak += skipped.second
+                        cursor = skipped.first
+                    }
+                }
+
+                windowEnd = cursor
             }
             return streak
+        }
+
+        /**
+         * Walks backward across a long/open-ended vacation span in one bounded query instead of
+         * issuing empty 90-day queries. Returns `(nextCursor, creditedDays)` or null when no
+         * vacation covers [startCursor].
+         */
+        private suspend fun skipEmptyVacationSpan(
+            vacationPeriods: List<VacationPeriod>,
+            startCursor: LocalDate,
+        ): Pair<LocalDate, Int>? {
+            val covering = VacationPeriod.activeOn(vacationPeriods, startCursor) ?: return null
+            return if (covering.start >= startCursor) {
+                startCursor to 0
+            } else {
+                val vacationByDate =
+                    repository
+                        .observeRange(covering.start, startCursor)
+                        .first()
+                        .associateBy { it.date }
+                var cursor = startCursor
+                var credited = 0
+                while (cursor >= covering.start) {
+                    if (vacationByDate[cursor]?.hasActivity == true) credited++
+                    cursor = cursor.minus(1, DateTimeUnit.DAY)
+                }
+                cursor to credited
+            }
+        }
+
+        private companion object {
+            const val STREAK_WINDOW_DAYS = 90
         }
     }

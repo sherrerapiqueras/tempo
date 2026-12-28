@@ -2,6 +2,7 @@ package com.mandrecode.tempo.features.routines.presentation
 
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
+import com.mandrecode.tempo.core.di.DefaultDispatcher
 import com.mandrecode.tempo.core.domain.repository.VacationModeRepository
 import com.mandrecode.tempo.features.routines.domain.repository.HabitChainRepository
 import com.mandrecode.tempo.features.routines.domain.repository.HabitRepository
@@ -17,6 +18,7 @@ import com.mandrecode.tempo.features.routines.domain.usecase.UpdateHabitUseCase
 import com.mandrecode.tempo.features.routines.presentation.RoutinesContract.UiEvent
 import com.mandrecode.tempo.infrastructure.permissions.PermissionChecker
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,6 +48,7 @@ class RoutinesViewModel
         internal val restoreDeletedHabitUseCase: RestoreDeletedHabitUseCase,
         internal val restoreDeletedHabitChainUseCase: RestoreDeletedHabitChainUseCase,
         internal val vacationModeRepository: VacationModeRepository,
+        @DefaultDispatcher internal val defaultDispatcher: CoroutineDispatcher,
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(RoutinesContract.UiState())
         internal val mutableUiState: MutableStateFlow<RoutinesContract.UiState>

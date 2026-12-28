@@ -148,6 +148,7 @@ class RoutinesViewModelTest {
             restoreDeletedHabitUseCase,
             restoreDeletedHabitChainUseCase,
             vacationModeRepository,
+            testDispatcher,
         )
 
     // --- Loading ---

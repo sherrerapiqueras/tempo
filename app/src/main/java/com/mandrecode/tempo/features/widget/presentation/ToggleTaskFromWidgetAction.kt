@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.glance.GlanceId
 import androidx.glance.action.ActionParameters
 import androidx.glance.appwidget.action.ActionCallback
-import androidx.glance.appwidget.updateAll
 
 /**
  * A row's check: completes the task, or reopens a completed one, through the same use case as a tap
@@ -25,9 +24,10 @@ class ToggleTaskFromWidgetAction : ActionCallback {
         val task = graph.taskRepository().getTaskById(taskId)
         if (task != null && task.isCompleted == expectedCompleted) {
             graph.toggleTaskCompletion()(task)
+            // The updater redraws placed widgets on the DB change too; refresh just the tapped
+            // instance immediately so feedback is snappy without rebuilding every widget twice.
+            TodayWidget().update(context, glanceId)
         }
-        // The updater redraws on the change too; this makes the tapped widget answer at once.
-        TodayWidget().updateAll(context)
     }
 
     companion object {

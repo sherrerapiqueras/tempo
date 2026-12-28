@@ -332,4 +332,38 @@ class FocusViewModelTest : FocusViewModelHarness() {
             advanceUntilIdle()
             coVerify(exactly = 0) { focusSessionUseCases.start(any(), any(), any()) }
         }
+
+    @Test
+    fun `calling onTabShown repeatedly with unchanged counts skips redundant recount`() =
+        runTest {
+            stubDay(agendaOf(todayItems = listOf(FocusAgendaItem.TaskEntry(task(1)))))
+
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+
+            viewModel.onTabShown()
+            advanceUntilIdle()
+            viewModel.onTabShown()
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { recordDailyActivity(clockToday()) }
+        }
+
+    @Test
+    fun `agenda change with unchanged history and vacation periods reuses cached streak`() =
+        runTest {
+            val agenda = MutableStateFlow(agendaOf(todayItems = listOf(FocusAgendaItem.TaskEntry(task(1, "Old")))))
+            every { getFocusAgenda(any()) } returns agenda
+            every { getFocusHistory(any(), any()) } returns flowOf(emptyList())
+            coEvery { getFocusStreak(any()) } returns 5
+
+            createViewModel()
+            advanceUntilIdle()
+            coVerify(exactly = 1) { getFocusStreak(any()) }
+
+            agenda.value = agendaOf(todayItems = listOf(FocusAgendaItem.TaskEntry(task(1, "Renamed"))))
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { getFocusStreak(any()) }
+        }
 }

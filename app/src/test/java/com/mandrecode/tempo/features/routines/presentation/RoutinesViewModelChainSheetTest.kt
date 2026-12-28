@@ -109,6 +109,7 @@ class RoutinesViewModelChainSheetTest {
             restoreDeletedHabitUseCase = restoreDeletedHabitUseCase,
             restoreDeletedHabitChainUseCase = restoreDeletedHabitChainUseCase,
             vacationModeRepository = vacationModeRepository,
+            defaultDispatcher = testDispatcher,
         )
 
     @Test

@@ -5,10 +5,11 @@ import com.mandrecode.tempo.core.domain.model.DailyFocusActivity
 import com.mandrecode.tempo.core.domain.model.VacationPeriod
 import com.mandrecode.tempo.core.domain.repository.DailyFocusActivityRepository
 import com.mandrecode.tempo.core.domain.repository.VacationModeRepository
-import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -32,7 +33,12 @@ class GetFocusStreakUseCaseTest {
     ) = DailyFocusActivity(date = daysAgo(n), scheduledCount = scheduled, completedCount = completed)
 
     private suspend fun streakOf(vararg days: DailyFocusActivity): Int {
-        coEvery { repository.getAll() } returns days.toList()
+        val list = days.toList()
+        every { repository.observeRange(any(), any()) } answers {
+            val from = firstArg<LocalDate>()
+            val to = secondArg<LocalDate>()
+            flowOf(list.filter { it.date in from..to })
+        }
         return useCase(today)
     }
 
@@ -199,5 +205,50 @@ class GetFocusStreakUseCaseTest {
                 )
 
             assertThat(streak).isEqualTo(2)
+        }
+
+    @Test
+    fun `streak spanning beyond one 90-day window continues across chunks`() =
+        runTest {
+            val days = (0 until 105).map { day(it, scheduled = 1, completed = 1) }.toTypedArray()
+
+            assertThat(streakOf(*days)).isEqualTo(105)
+            verify(exactly = 2) { repository.observeRange(any(), any()) }
+        }
+
+    @Test
+    fun `short streak only queries the first bounded window`() =
+        runTest {
+            val days =
+                listOf(
+                    day(0, scheduled = 1, completed = 1),
+                    day(1, scheduled = 1, completed = 1),
+                    day(2, scheduled = 1, completed = 0),
+                    day(200, scheduled = 1, completed = 1),
+                ).toTypedArray()
+
+            assertThat(streakOf(*days)).isEqualTo(2)
+            verify(exactly = 1) { repository.observeRange(any(), any()) }
+        }
+
+    @Test
+    fun `empty history with ancient open-ended vacation terminates in bounded queries`() =
+        runTest {
+            vacationPeriods.value = listOf(VacationPeriod(start = LocalDate(2000, 1, 1)))
+
+            assertThat(streakOf()).isEqualTo(0)
+            // 1 initial 90-day window + 1 bounded jump across the empty vacation span + 1 boundary check.
+            verify(atMost = 3) { repository.observeRange(any(), any()) }
+        }
+
+    @Test
+    fun `work before an ancient open-ended vacation still counts`() =
+        runTest {
+            vacationPeriods.value = listOf(VacationPeriod(start = LocalDate(2000, 1, 1)))
+            val beforeVacation =
+                DailyFocusActivity(date = LocalDate(1999, 12, 31), scheduledCount = 1, completedCount = 1)
+
+            assertThat(streakOf(beforeVacation)).isEqualTo(1)
+            verify(atMost = 3) { repository.observeRange(any(), any()) }
         }
 }

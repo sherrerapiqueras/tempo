@@ -3,6 +3,7 @@ package com.mandrecode.tempo.features.widget.presentation
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.text.format.DateFormat
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
@@ -37,11 +38,11 @@ import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.semantics.contentDescription
 import androidx.glance.semantics.semantics
-import androidx.glance.unit.ColorProvider
 import com.mandrecode.tempo.MainActivity
 import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.ui.components.CardGroupPosition
 import com.mandrecode.tempo.infrastructure.reminders.receivers.TaskReminderReceiver
+import java.util.Locale
 
 /**
  * The Today widget in Tempo's visual language, within what RemoteViews can draw:
@@ -81,11 +82,23 @@ internal fun TodayWidgetContent(day: WidgetDay) {
 
 @Composable
 private fun TaskGroup(day: WidgetDay) {
+    // Hoisted out of LazyColumn items to avoid per-row CompositionLocal lookups and IPC.
+    val context = LocalContext.current
+    val locale = context.widgetLocale()
+    val is24Hour = DateFormat.is24HourFormat(context)
+    val overdueLabel = context.getString(R.string.active_overdue)
     LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
         itemsIndexed(day.rows, itemId = { _, row -> row.taskId }) { index, row ->
             Column(modifier = GlanceModifier.fillMaxWidth()) {
                 if (index > 0) Spacer(GlanceModifier.height(ConnectedGap))
-                TaskCard(row, CardGroupPosition.of(index, day.rows.size))
+                TaskCard(
+                    row = row,
+                    position = CardGroupPosition.of(index, day.rows.size),
+                    context = context,
+                    locale = locale,
+                    is24Hour = is24Hour,
+                    overdueLabel = overdueLabel,
+                )
             }
         }
     }
@@ -95,6 +108,10 @@ private fun TaskGroup(day: WidgetDay) {
 private fun TaskCard(
     row: WidgetTaskRow,
     position: CardGroupPosition,
+    context: Context,
+    locale: Locale,
+    is24Hour: Boolean,
+    overdueLabel: String,
 ) {
     Row(
         modifier =
@@ -106,27 +123,35 @@ private fun TaskCard(
                 ).padding(end = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TaskCheck(row)
+        TaskCheck(row = row, context = context)
         Column(
             modifier =
                 GlanceModifier
                     .defaultWeight()
                     .padding(vertical = 10.dp)
-                    .clickable(openTaskAction(LocalContext.current, row.taskId)),
+                    .clickable(openTaskAction(context, row.taskId)),
         ) {
             WidgetText(
                 text = row.title,
                 style = WidgetTextStyle.Task,
                 color = if (row.isCompleted) GlanceTheme.colors.onSurfaceVariant else GlanceTheme.colors.onSurface,
             )
-            Metadata(row)
+            Metadata(
+                row = row,
+                context = context,
+                locale = locale,
+                is24Hour = is24Hour,
+                overdueLabel = overdueLabel,
+            )
         }
     }
 }
 
 @Composable
-private fun TaskCheck(row: WidgetTaskRow) {
-    val context = LocalContext.current
+private fun TaskCheck(
+    row: WidgetTaskRow,
+    context: Context,
+) {
     val description =
         context.getString(
             if (row.isCompleted) R.string.widget_reopen_task else R.string.widget_complete_task,
@@ -162,16 +187,22 @@ private fun TaskCheck(row: WidgetTaskRow) {
  * order the app's own task cards read their metadata in. Nothing when there is none of it.
  */
 @Composable
-private fun Metadata(row: WidgetTaskRow) {
-    val context = LocalContext.current
-    val lead: Pair<String, ColorProvider>? =
+private fun Metadata(
+    row: WidgetTaskRow,
+    context: Context,
+    locale: Locale,
+    is24Hour: Boolean,
+    overdueLabel: String,
+) {
+    val leadText =
         when {
-            row.isOverdue -> context.getString(R.string.active_overdue) to GlanceTheme.colors.error
-            row.dueTime != null -> widgetTimeLabel(row.dueTime, context) to GlanceTheme.colors.onSurfaceVariant
+            row.isOverdue -> overdueLabel
+            row.dueTime != null -> widgetTimeLabel(row.dueTime, locale, is24Hour)
             else -> null
         }
-    val details = listOfNotNull(lead?.first, row.categoryName)
-    if (row.priority == null && details.isEmpty()) return
+    val hasDetails = leadText != null || row.categoryName != null
+    if (row.priority == null && !hasDetails) return
+    val leadColor = if (row.isOverdue) GlanceTheme.colors.error else GlanceTheme.colors.onSurfaceVariant
     Row(modifier = GlanceModifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         row.priority?.let { priority ->
             Image(
@@ -179,12 +210,14 @@ private fun Metadata(row: WidgetTaskRow) {
                 contentDescription = context.getString(priority.label()),
                 modifier = GlanceModifier.size(14.dp),
             )
-            if (details.isNotEmpty()) Spacer(GlanceModifier.width(4.dp))
+            if (hasDetails) Spacer(GlanceModifier.width(4.dp))
         }
-        lead?.let { (text, color) -> WidgetText(text = text, style = WidgetTextStyle.Meta, color = color) }
+        if (leadText != null) {
+            WidgetText(text = leadText, style = WidgetTextStyle.Meta, color = leadColor)
+        }
         row.categoryName?.let { category ->
             WidgetText(
-                text = if (lead != null) " · $category" else category,
+                text = if (leadText != null) " · $category" else category,
                 style = WidgetTextStyle.Meta,
                 color = GlanceTheme.colors.onSurfaceVariant,
             )
