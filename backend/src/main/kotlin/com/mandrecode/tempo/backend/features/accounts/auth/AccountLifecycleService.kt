@@ -151,8 +151,18 @@ class AccountLifecycleService(
         )
 
     suspend fun deleteAccount(principal: DevicePrincipal) {
-        requireActiveCallerDevice(principal)
-        val deleted = deleteAccountById(principal.accountId)
+        val deleted =
+            stores.databaseClient.inAccountTransaction(principal.accountId) {
+                stores.devices.findById(
+                    scope = this,
+                    deviceId = principal.deviceId,
+                ) ?: throw UnauthorizedException(detail = SESSION_REVOKED_DETAIL)
+                stores.accounts.deleteWithCleanup(this) { scope ->
+                    hooks.deletionParticipants.forEach { participant ->
+                        participant.onAccountDeleting(scope)
+                    }
+                }
+            }
         if (!deleted) {
             throw UnauthorizedException(detail = SESSION_REVOKED_DETAIL)
         }
@@ -202,13 +212,6 @@ class AccountLifecycleService(
                 participant.onAccountDeleting(scope)
             }
         }
-
-    private suspend fun requireActiveCallerDevice(principal: DevicePrincipal) {
-        stores.devices.findById(
-            accountId = principal.accountId,
-            deviceId = principal.deviceId,
-        ) ?: throw UnauthorizedException(detail = SESSION_REVOKED_DETAIL)
-    }
 
     private fun formatLocalDateTime(instant: Instant): String = instant.toLocalDateTime(TimeZone.UTC).toString()
 

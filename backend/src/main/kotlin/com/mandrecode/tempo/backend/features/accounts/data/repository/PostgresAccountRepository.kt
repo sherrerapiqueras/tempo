@@ -9,10 +9,9 @@ import com.mandrecode.tempo.backend.features.accounts.domain.model.Device
 import com.mandrecode.tempo.backend.features.accounts.domain.repository.AccountRepository
 import com.mandrecode.tempo.backend.features.accounts.domain.repository.CreatedAccountWithDevice
 import org.jetbrains.exposed.v1.core.ResultRow
-import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
-import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.insertReturning
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.util.UUID
 import kotlin.time.Instant
@@ -34,15 +33,12 @@ class PostgresAccountRepository(
     ): Account =
         databaseClient.inSystemTransaction {
             withNewAccountContext(id) {
-                AccountsTable.insert { row ->
-                    row[AccountsTable.id] = id
-                    row[createdAt] = now
-                    row[updatedAt] = now
-                }
                 AccountsTable
-                    .selectAll()
-                    .where { AccountsTable.id eq id }
-                    .single()
+                    .insertReturning { row ->
+                        row[AccountsTable.id] = id
+                        row[createdAt] = now
+                        row[updatedAt] = now
+                    }.single()
                     .toAccount()
             }
         }
@@ -58,30 +54,24 @@ class PostgresAccountRepository(
         }
         return databaseClient.inSystemTransaction {
             withNewAccountContext(accountId) {
-                AccountsTable.insert { row ->
-                    row[id] = accountId
-                    row[createdAt] = now
-                    row[updatedAt] = now
-                }
-                DevicesTable.insert { row ->
-                    row[id] = deviceId
-                    row[DevicesTable.accountId] = accountId
-                    row[DevicesTable.refreshTokenHash] = refreshTokenHash
-                    row[lastSeenAt] = now
-                    row[createdAt] = now
-                    row[updatedAt] = now
-                }
                 val account =
                     AccountsTable
-                        .selectAll()
-                        .where { AccountsTable.id eq accountId }
-                        .single()
+                        .insertReturning { row ->
+                            row[id] = accountId
+                            row[createdAt] = now
+                            row[updatedAt] = now
+                        }.single()
                         .toAccount()
                 val device =
                     DevicesTable
-                        .selectAll()
-                        .where { (DevicesTable.accountId eq accountId) and (DevicesTable.id eq deviceId) }
-                        .single()
+                        .insertReturning { row ->
+                            row[id] = deviceId
+                            row[DevicesTable.accountId] = accountId
+                            row[DevicesTable.refreshTokenHash] = refreshTokenHash
+                            row[lastSeenAt] = now
+                            row[createdAt] = now
+                            row[updatedAt] = now
+                        }.single()
                         .toDevice()
                 CreatedAccountWithDevice(account = account, device = device)
             }
@@ -102,9 +92,16 @@ class PostgresAccountRepository(
         cleanup: (AccountTransactionScope) -> Unit,
     ): Boolean =
         databaseClient.inAccountTransaction(accountId) {
-            cleanup(this)
-            AccountsTable.deleteWhere { AccountsTable.id eq accountId } > 0
+            deleteWithCleanup(this, cleanup)
         }
+
+    override fun deleteWithCleanup(
+        scope: AccountTransactionScope,
+        cleanup: (AccountTransactionScope) -> Unit,
+    ): Boolean {
+        cleanup(scope)
+        return AccountsTable.deleteWhere { AccountsTable.id eq scope.accountId } > 0
+    }
 
     private fun selectAccount(accountId: UUID): Account? =
         AccountsTable

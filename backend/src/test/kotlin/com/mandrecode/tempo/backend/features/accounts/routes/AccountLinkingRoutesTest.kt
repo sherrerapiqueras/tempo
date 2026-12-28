@@ -67,10 +67,27 @@ class AccountLinkingRoutesTest {
     private val config = AppConfig.localDefaults()
 
     private class FakeDatabaseClient : DatabaseClient {
+        var accountTxCount: Int = 0
+        var snapshotTxCount: Int = 0
+
         override suspend fun <T> inAccountTransaction(
             accountId: UUID,
             block: AccountTransactionScope.() -> T,
-        ): T = AccountTransactionScope(accountId, mockk<JdbcTransaction>(relaxed = true)).block()
+        ): T {
+            accountTxCount++
+            return AccountTransactionScope(accountId, mockk<JdbcTransaction>(relaxed = true)).block()
+        }
+
+        override suspend fun <T> inAccountTransaction(
+            accountId: UUID,
+            readOnlySnapshot: Boolean,
+            block: AccountTransactionScope.() -> T,
+        ): T {
+            if (readOnlySnapshot) {
+                snapshotTxCount++
+            }
+            return inAccountTransaction(accountId, block)
+        }
 
         override suspend fun <T> inSystemTransaction(block: SystemTransactionScope.() -> T): T =
             SystemTransactionScope(mockk<JdbcTransaction>(relaxed = true)).block()
@@ -87,6 +104,7 @@ class AccountLinkingRoutesTest {
         val accounts = mutableMapOf<UUID, Account>()
         val devices = mutableMapOf<UUID, Device>()
         val identities = mutableListOf<LinkedIdentity>()
+        var countForAccountCalls: Int = 0
         var failNextLinkWithSqlState: String? = null
         var failNextRegisterWithSqlState: String? = null
         var failNextMergeWithSqlException: SQLException? = null
@@ -121,6 +139,16 @@ class AccountLinkingRoutesTest {
             devices.entries.removeIf { it.value.accountId == accountId }
             identities.removeAll { it.accountId == accountId }
             return accounts.remove(accountId) != null
+        }
+
+        override fun deleteWithCleanup(
+            scope: AccountTransactionScope,
+            cleanup: (AccountTransactionScope) -> Unit,
+        ): Boolean {
+            cleanup(scope)
+            devices.entries.removeIf { it.value.accountId == scope.accountId }
+            identities.removeAll { it.accountId == scope.accountId }
+            return accounts.remove(scope.accountId) != null
         }
 
         override suspend fun register(
@@ -158,6 +186,11 @@ class AccountLinkingRoutesTest {
 
         override fun listForAccount(scope: AccountTransactionScope): List<Device> =
             devices.values.filter { it.accountId == scope.accountId }.sortedBy { it.createdAt }
+
+        override fun countForAccount(scope: AccountTransactionScope): Int {
+            countForAccountCalls++
+            return devices.values.count { it.accountId == scope.accountId }
+        }
 
         override suspend fun updateRefreshTokenAndLastSeen(
             accountId: UUID,
@@ -222,6 +255,15 @@ class AccountLinkingRoutesTest {
             deviceId: UUID,
         ): Boolean {
             val existing = findById(accountId, deviceId) ?: return false
+            devices.remove(existing.id)
+            return true
+        }
+
+        override fun delete(
+            scope: AccountTransactionScope,
+            deviceId: UUID,
+        ): Boolean {
+            val existing = findById(scope, deviceId) ?: return false
             devices.remove(existing.id)
             return true
         }
@@ -381,15 +423,16 @@ class AccountLinkingRoutesTest {
         includeLinkingService: Boolean = true,
         mergeParticipant: FakeMergeParticipant = FakeMergeParticipant(),
         googleVerifier: FakeGoogleVerifier = FakeGoogleVerifier(subjectsByToken),
+        dbClient: FakeDatabaseClient = FakeDatabaseClient(),
     ): Triple<AppDependencies, InMemoryLinkingStore, FakeMergeParticipant> {
         val store = InMemoryLinkingStore()
         val now = Instant.parse("2026-06-01T12:00:00Z")
         val tokenService = TokenService.fromConfig(config, clock = { now })
-        val authService = AccountAuthService(store, store, tokenService, clock = { now })
+        val authService = AccountAuthService(dbClient, store, store, tokenService, clock = { now })
         val linkingService =
             if (includeLinkingService) {
                 AccountLinkingService(
-                    stores = AccountLinkingStores(FakeDatabaseClient(), store, store, store),
+                    stores = AccountLinkingStores(dbClient, store, store, store),
                     tokenService = tokenService,
                     verifiers =
                         mapOf(
@@ -411,6 +454,40 @@ class AccountLinkingRoutesTest {
             )
         return Triple(deps, store, mergeParticipant)
     }
+
+    @Test
+    fun `GET account and ALREADY_LINKED consolidate into single read-only snapshot transaction`() =
+        testApplication {
+            val dbClient = FakeDatabaseClient()
+            val (deps, store, _) =
+                testDependencies(
+                    subjectsByToken = mapOf("tok-google-1" to "sub-google-1"),
+                    dbClient = dbClient,
+                )
+            application { module(deps) }
+
+            val created = createAccount(client, deps.json)
+            val txBeforeSummary = dbClient.accountTxCount
+            val snapshotBeforeSummary = dbClient.snapshotTxCount
+            val countCallsBefore = store.countForAccountCalls
+            val summary = getAccount(client, created.accessToken)
+            assertThat(summary.status).isEqualTo(HttpStatusCode.OK)
+            assertThat(dbClient.accountTxCount - txBeforeSummary).isEqualTo(1)
+            assertThat(dbClient.snapshotTxCount - snapshotBeforeSummary).isEqualTo(1)
+            assertThat(store.countForAccountCalls - countCallsBefore).isEqualTo(1)
+
+            assertThat(postLink(client, deps.json, created.accessToken, "google", "tok-google-1").status)
+                .isEqualTo(HttpStatusCode.OK)
+
+            val txBeforeRepeat = dbClient.accountTxCount
+            val snapshotBeforeRepeat = dbClient.snapshotTxCount
+            val repeat = postLink(client, deps.json, created.accessToken, "google", "tok-google-1")
+            assertThat(repeat.status).isEqualTo(HttpStatusCode.OK)
+            assertThat(dbClient.accountTxCount - txBeforeRepeat).isEqualTo(1)
+            assertThat(dbClient.snapshotTxCount - snapshotBeforeRepeat).isEqualTo(1)
+            assertThat(deps.json.decodeFromString<AccountLinkResponse>(repeat.bodyAsText()).outcome)
+                .isEqualTo(AccountLinkOutcome.ALREADY_LINKED)
+        }
 
     @Test
     fun `GET account, LINKED, ALREADY_LINKED, and fresh-device sign-in follow OpenSpec wire contract`() =

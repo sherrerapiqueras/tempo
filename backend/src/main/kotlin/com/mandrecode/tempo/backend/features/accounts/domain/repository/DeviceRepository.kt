@@ -59,6 +59,8 @@ interface DeviceRepository {
 
     fun listForAccount(scope: AccountTransactionScope): List<Device>
 
+    fun countForAccount(scope: AccountTransactionScope): Int
+
     suspend fun updateRefreshTokenAndLastSeen(
         accountId: UUID,
         deviceId: UUID,
@@ -79,6 +81,11 @@ interface DeviceRepository {
 
     suspend fun delete(
         accountId: UUID,
+        deviceId: UUID,
+    ): Boolean
+
+    fun delete(
+        scope: AccountTransactionScope,
         deviceId: UUID,
     ): Boolean
 }

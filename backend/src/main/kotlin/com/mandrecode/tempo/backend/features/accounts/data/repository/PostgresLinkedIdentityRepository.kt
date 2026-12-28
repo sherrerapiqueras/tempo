@@ -9,11 +9,10 @@ import com.mandrecode.tempo.backend.features.accounts.domain.repository.LinkedId
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.VarCharColumnType
-import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.statements.StatementType
 import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
-import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.insertReturning
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.util.UUID
 import kotlin.time.Instant
@@ -148,22 +147,16 @@ class PostgresLinkedIdentityRepository(
         providerSubject: String,
         id: UUID,
         now: Instant,
-    ): LinkedIdentity {
-        LinkedIdentitiesTable.insert { row ->
-            row[LinkedIdentitiesTable.id] = id
-            row[LinkedIdentitiesTable.accountId] = accountId
-            row[LinkedIdentitiesTable.provider] = provider.wireName
-            row[LinkedIdentitiesTable.providerSubject] = providerSubject
-            row[createdAt] = now
-        }
-        return LinkedIdentitiesTable
-            .selectAll()
-            .where {
-                (LinkedIdentitiesTable.accountId eq accountId) and
-                    (LinkedIdentitiesTable.id eq id)
+    ): LinkedIdentity =
+        LinkedIdentitiesTable
+            .insertReturning { row ->
+                row[LinkedIdentitiesTable.id] = id
+                row[LinkedIdentitiesTable.accountId] = accountId
+                row[LinkedIdentitiesTable.provider] = provider.wireName
+                row[LinkedIdentitiesTable.providerSubject] = providerSubject
+                row[createdAt] = now
             }.single()
             .toLinkedIdentity()
-    }
 
     private fun selectProviders(accountId: UUID): List<IdentityProvider> =
         LinkedIdentitiesTable

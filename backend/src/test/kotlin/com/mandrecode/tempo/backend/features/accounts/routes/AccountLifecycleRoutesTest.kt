@@ -140,11 +140,13 @@ class AccountLifecycleRoutesTest {
             val created = createLifecycleAccount(client, harness.deps.json)
             linkGoogleAccount(client, harness.deps.json, created.accessToken, "valid-google-token")
 
+            val txBeforeDelete = harness.dbClient.accountTxCount
             val deleteRes =
                 client.delete("/v1/account") {
                     header(HttpHeaders.Authorization, "Bearer ${created.accessToken}")
                 }
             assertThat(deleteRes.status).isEqualTo(HttpStatusCode.NoContent)
+            assertThat(harness.dbClient.accountTxCount - txBeforeDelete).isEqualTo(1)
             assertThat(participantInvoked).isTrue()
             assertThat(harness.store.accounts).isEmpty()
             assertThat(harness.store.devices).isEmpty()

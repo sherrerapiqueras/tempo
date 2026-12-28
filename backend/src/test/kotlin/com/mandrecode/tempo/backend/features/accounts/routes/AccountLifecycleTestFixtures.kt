@@ -89,7 +89,7 @@ internal fun buildLifecycleHarness(
     val store = InMemoryAccountStore()
     val dbClient = RecordingDatabaseClient()
     val tokenService = TokenService.fromConfig(config, clock = { LIFECYCLE_FIXED_NOW })
-    val authService = AccountAuthService(store, store, tokenService, clock = { LIFECYCLE_FIXED_NOW })
+    val authService = AccountAuthService(dbClient, store, store, tokenService, clock = { LIFECYCLE_FIXED_NOW })
     val linkingService =
         AccountLinkingService(
             stores = AccountLinkingStores(dbClient, store, store, store),
@@ -183,6 +183,20 @@ internal class InMemoryAccountStore :
         return true
     }
 
+    override fun deleteWithCleanup(
+        scope: AccountTransactionScope,
+        cleanup: (AccountTransactionScope) -> Unit,
+    ): Boolean {
+        if (!accounts.containsKey(scope.accountId)) {
+            return false
+        }
+        cleanup(scope)
+        devices.entries.removeIf { it.value.accountId == scope.accountId }
+        identities.removeAll { it.accountId == scope.accountId }
+        accounts.remove(scope.accountId)
+        return true
+    }
+
     override suspend fun register(
         accountId: UUID,
         refreshTokenHash: String,
@@ -214,6 +228,11 @@ internal class InMemoryAccountStore :
     override fun listForAccount(scope: AccountTransactionScope): List<Device> =
         devices.values.filter { it.accountId == scope.accountId }.sortedBy { it.createdAt }
 
+    override fun countForAccount(scope: AccountTransactionScope): Int {
+        val accountId = scope.accountId
+        return devices.values.count { it.accountId == accountId }
+    }
+
     override suspend fun updateRefreshTokenAndLastSeen(
         accountId: UUID,
         deviceId: UUID,
@@ -237,6 +256,11 @@ internal class InMemoryAccountStore :
         accountId: UUID,
         deviceId: UUID,
     ): Boolean = devices.remove(deviceId)?.accountId == accountId
+
+    override fun delete(
+        scope: AccountTransactionScope,
+        deviceId: UUID,
+    ): Boolean = devices[deviceId]?.accountId == scope.accountId && devices.remove(deviceId) != null
 
     override suspend fun link(
         accountId: UUID,

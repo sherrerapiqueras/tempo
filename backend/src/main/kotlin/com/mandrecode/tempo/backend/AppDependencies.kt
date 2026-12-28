@@ -106,6 +106,7 @@ data class AppDependencies(
             val (verifiers, webVerifiers) = buildOidcVerifierMaps(config)
             val accountAuthService =
                 AccountAuthService(
+                    databaseClient = databaseClient,
                     accountRepository = accountRepository,
                     deviceRepository = deviceRepository,
                     tokenService = tokenService,
