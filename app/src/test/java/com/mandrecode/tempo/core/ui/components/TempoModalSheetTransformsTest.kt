@@ -68,6 +68,138 @@ class TempoModalSheetTransformsTest {
     }
 
     @Test
+    fun dismissThresholdPx_usesFractionForShortSheetsAndCapsTallSheets() {
+        val maxThresholdPx = 300f
+
+        assertThat(dismissThresholdPx(sheetExtentPx = 600f, maxDismissThresholdPx = maxThresholdPx))
+            .isWithin(0.01f)
+            .of(180f)
+        assertThat(dismissThresholdPx(sheetExtentPx = 2_000f, maxDismissThresholdPx = maxThresholdPx))
+            .isWithin(0.01f)
+            .of(300f)
+    }
+
+    @Test
+    fun shouldDismiss_neverDismissesAtRestEvenWithHighVelocity() {
+        assertThat(
+            TempoModalSheetDirection.Bottom.shouldDismiss(
+                offset = 0f,
+                sheetExtentPx = 800f,
+                velocityPxPerSec = 5_000f,
+                maxDismissThresholdPx = 300f,
+                flingVelocityThresholdPx = 1_000f,
+            ),
+        ).isFalse()
+        assertThat(
+            TempoModalSheetDirection.Top.shouldDismiss(
+                offset = 0f,
+                sheetExtentPx = 800f,
+                velocityPxPerSec = -5_000f,
+                maxDismissThresholdPx = 300f,
+                flingVelocityThresholdPx = 1_000f,
+            ),
+        ).isFalse()
+        assertThat(
+            TempoModalSheetDirection.End.shouldDismiss(
+                offset = 0f,
+                sheetExtentPx = 800f,
+                velocityPxPerSec = 5_000f,
+                maxDismissThresholdPx = 300f,
+                flingVelocityThresholdPx = 1_000f,
+            ),
+        ).isFalse()
+    }
+
+    @Test
+    fun shouldDismiss_respectsDismissAndCancelFlingVelocities() {
+        assertThat(
+            TempoModalSheetDirection.Bottom.shouldDismiss(
+                offset = 20f,
+                sheetExtentPx = 800f,
+                velocityPxPerSec = 1_200f,
+                maxDismissThresholdPx = 300f,
+                flingVelocityThresholdPx = 1_000f,
+            ),
+        ).isTrue()
+        assertThat(
+            TempoModalSheetDirection.Bottom.shouldDismiss(
+                offset = 400f,
+                sheetExtentPx = 800f,
+                velocityPxPerSec = -1_200f,
+                maxDismissThresholdPx = 300f,
+                flingVelocityThresholdPx = 1_000f,
+            ),
+        ).isFalse()
+        assertThat(
+            TempoModalSheetDirection.Top.shouldDismiss(
+                offset = -20f,
+                sheetExtentPx = 800f,
+                velocityPxPerSec = -1_200f,
+                maxDismissThresholdPx = 300f,
+                flingVelocityThresholdPx = 1_000f,
+            ),
+        ).isTrue()
+        assertThat(
+            TempoModalSheetDirection.Top.shouldDismiss(
+                offset = -400f,
+                sheetExtentPx = 800f,
+                velocityPxPerSec = 1_200f,
+                maxDismissThresholdPx = 300f,
+                flingVelocityThresholdPx = 1_000f,
+            ),
+        ).isFalse()
+        assertThat(
+            TempoModalSheetDirection.End.shouldDismiss(
+                offset = 20f,
+                sheetExtentPx = 800f,
+                velocityPxPerSec = 1_200f,
+                maxDismissThresholdPx = 300f,
+                flingVelocityThresholdPx = 1_000f,
+            ),
+        ).isTrue()
+        assertThat(
+            TempoModalSheetDirection.End.shouldDismiss(
+                offset = 400f,
+                sheetExtentPx = 800f,
+                velocityPxPerSec = -1_200f,
+                maxDismissThresholdPx = 300f,
+                flingVelocityThresholdPx = 1_000f,
+            ),
+        ).isFalse()
+    }
+
+    @Test
+    fun shouldDismiss_usesCappedDistanceThresholdOnSlowRelease() {
+        assertThat(
+            TempoModalSheetDirection.Bottom.shouldDismiss(
+                offset = 301f,
+                sheetExtentPx = 2_000f,
+                velocityPxPerSec = 200f,
+                maxDismissThresholdPx = 300f,
+                flingVelocityThresholdPx = 1_000f,
+            ),
+        ).isTrue()
+        assertThat(
+            TempoModalSheetDirection.Bottom.shouldDismiss(
+                offset = 299f,
+                sheetExtentPx = 2_000f,
+                velocityPxPerSec = 200f,
+                maxDismissThresholdPx = 300f,
+                flingVelocityThresholdPx = 1_000f,
+            ),
+        ).isFalse()
+        assertThat(
+            TempoModalSheetDirection.Bottom.shouldDismiss(
+                offset = 190f,
+                sheetExtentPx = 600f,
+                velocityPxPerSec = 0f,
+                maxDismissThresholdPx = 300f,
+                flingVelocityThresholdPx = 1_000f,
+            ),
+        ).isTrue()
+    }
+
+    @Test
     fun endDirection_alignsToEndAndRunsHorizontally() {
         assertThat(TempoModalSheetDirection.End.alignment).isEqualTo(Alignment.CenterEnd)
         assertThat(TempoModalSheetDirection.End.isHorizontal).isTrue()

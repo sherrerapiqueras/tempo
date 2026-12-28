@@ -3,7 +3,6 @@ package com.mandrecode.tempo.core.ui.components
 import android.os.Build
 import androidx.activity.ExperimentalActivityApi
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -37,13 +36,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -66,16 +66,11 @@ import com.mandrecode.tempo.core.ui.glass.glassPanel
 import com.mandrecode.tempo.core.ui.glass.rememberBackdropBlur
 import com.mandrecode.tempo.core.ui.theme.LocalIsDarkTheme
 import com.mandrecode.tempo.core.ui.theme.LocalTempoGlass
-import com.mandrecode.tempo.core.ui.theme.TempoMotionTokens
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Box as LayoutBox
 
-internal const val DISMISS_THRESHOLD_FRACTION = 0.3f
 private const val SHEET_SCRIM_ALPHA = 0.32f
 private val SHEET_SHADOW_ELEVATION = 1.dp
 
@@ -118,8 +113,8 @@ internal fun TempoModalSheet(
         )
     }
 
-    LaunchedEffect(state.offset) {
-        state.offset.animateTo(0f, animationSpec = tween(TempoMotionTokens.DURATION_SHEET_MILLIS))
+    LaunchedEffect(state) {
+        state.startEntranceAnimation()
     }
 
     Dialog(
@@ -230,7 +225,7 @@ private fun TempoModalSheetDialogContent(
 ) {
     TempoModalSheetPredictiveBackHandler(
         onProgress = state::handlePredictiveBackProgress,
-        onRestore = state::restore,
+        onRestore = state::animateRestore,
         onDismiss = state.onRequestDismiss,
     )
     TempoModalSheetWindowEffects()
@@ -292,11 +287,13 @@ private fun BoxScope.TempoModalSheetSurface(
             Modifier
                 .then(state.sizeModifier())
                 .onSizeChanged { size ->
+                    state.sheetExtentPx.floatValue =
+                        if (state.direction.isHorizontal) size.width.toFloat() else size.height.toFloat()
                     state.isExpandedToStatusBar.value =
                         !state.direction.isHorizontal &&
                         size.height >= state.dismissAxisSizePx.roundToInt()
                 }.align(state.direction.alignment)
-                .offset { state.direction.translationOffset(state.offset.value.roundToInt(), layoutFactor) }
+                .offset { state.direction.translationOffset(state.offsetPx.floatValue.roundToInt(), layoutFactor) }
                 // Consume unconsumed background taps without merging descendants (clickable merges
                 // inner scroll semantics onto the full sheet bounds, breaking performScrollTo()).
                 .pointerInput(Unit) { detectTapGestures {} }
@@ -334,8 +331,28 @@ private fun TempoModalSheetColumn(
     state: TempoModalSheetState,
     content: @Composable ColumnScope.(onRequestDismiss: () -> Unit) -> Unit,
 ) {
+    val layoutFactor = currentLayoutFactor()
+    val hasActiveTouchPointer = remember { mutableStateOf(false) }
+    val nestedScrollConnection =
+        remember(state, layoutFactor) {
+            createTempoModalSheetNestedScrollConnection(
+                direction = state.direction,
+                layoutFactor = layoutFactor,
+                isOpening = { state.isOpening.value },
+                isDismissing = { state.dismissing.value },
+                isDraggedFromRest = { state.isDraggedFromRest },
+                hasActiveTouchPointer = { hasActiveTouchPointer.value },
+                onDragDelta = state::dispatchDragDelta,
+                onSettle = state::settle,
+            )
+        }
     LayoutBox(
-        modifier = Modifier.fillMaxWidth(),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .trackActiveTouchPointer(hasActiveTouchPointer)
+                .nestedScroll(nestedScrollConnection)
+                .tempoModalSheetDrag(state, layoutFactor),
     ) {
         Column(
             modifier =
@@ -412,45 +429,6 @@ private val TempoModalSheetState.horizontalContentPaddingModifier: Modifier
 @Composable
 private fun currentLayoutFactor(): Int = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
 
-private fun Modifier.pointerInputForSheetDrag(
-    state: TempoModalSheetState,
-    scope: CoroutineScope,
-    layoutFactor: Int,
-): Modifier =
-    pointerInput(state.direction, state.dismissAxisSizePx, layoutFactor) {
-        var snapJob: Job? = null
-        detectSheetDragGestures(
-            direction = state.direction,
-            layoutFactor = layoutFactor,
-            onDragEnd = {
-                snapJob?.cancel()
-                if (
-                    state.direction.shouldDismiss(
-                        offset = state.offset.value,
-                        axisSizePx = state.dismissAxisSizePx,
-                    )
-                ) {
-                    state.onRequestDismiss()
-                } else {
-                    snapJob = scope.launch { state.restore() }
-                }
-            },
-            onDragCancel = {
-                snapJob?.cancel()
-                snapJob = scope.launch { state.restore() }
-            },
-            onDrag = { dragAmount ->
-                val newOffset =
-                    state.direction.coerceDragOffset(
-                        offset = state.offset.value + dragAmount,
-                        axisSizePx = state.dismissAxisSizePx,
-                    )
-                snapJob?.cancel()
-                snapJob = scope.launch { state.offset.snapTo(newOffset) }
-            },
-        )
-    }
-
 @Composable
 private fun TempoModalSheetWindowEffects() {
     val isDarkTheme = LocalIsDarkTheme.current
@@ -476,7 +454,6 @@ private fun TempoModalSheetDragHandle(
     state: TempoModalSheetState,
     modifier: Modifier = Modifier,
 ) {
-    val scope = rememberCoroutineScope()
     val layoutFactor = currentLayoutFactor()
     val dismissSheetLabel = stringResource(R.string.dismiss_sheet)
     val horizontal = state.direction.isHorizontal
@@ -499,7 +476,7 @@ private fun TempoModalSheetDragHandle(
                         state.onRequestDismiss()
                         true
                     }
-                }.pointerInputForSheetDrag(state, scope, layoutFactor),
+                }.tempoModalSheetDrag(state, layoutFactor),
         contentAlignment =
             when (state.direction) {
                 TempoModalSheetDirection.Bottom -> Alignment.TopCenter
@@ -529,12 +506,10 @@ private fun TempoModalSheetDragHandle(
 @OptIn(ExperimentalActivityApi::class)
 @Composable
 private fun TempoModalSheetPredictiveBackHandler(
-    onProgress: suspend (Float) -> Unit,
-    onRestore: suspend () -> Unit,
+    onProgress: (Float) -> Unit,
+    onRestore: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-
     PredictiveBackHandler {
         try {
             it.collect { backEvent ->
@@ -542,7 +517,7 @@ private fun TempoModalSheetPredictiveBackHandler(
             }
             onDismiss()
         } catch (exception: CancellationException) {
-            scope.launch { onRestore() }
+            onRestore()
             throw exception
         }
     }
