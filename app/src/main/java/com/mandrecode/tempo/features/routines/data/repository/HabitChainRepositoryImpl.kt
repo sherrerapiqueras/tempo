@@ -8,6 +8,7 @@ import com.mandrecode.tempo.core.data.local.TempoDatabase
 import com.mandrecode.tempo.core.data.local.dao.HabitChainDao
 import com.mandrecode.tempo.core.data.local.dao.HabitChainMemberDao
 import com.mandrecode.tempo.core.data.local.dao.HabitDao
+import com.mandrecode.tempo.core.data.local.dao.chunkedFlatMap
 import com.mandrecode.tempo.core.di.IoDispatcher
 import com.mandrecode.tempo.features.routines.data.mapper.toDomain
 import com.mandrecode.tempo.features.routines.data.mapper.toEntity
@@ -144,7 +145,11 @@ private suspend fun restoreHabitsForChain(
 ) {
     if (snapshot.habitsBeforeDeletion.isEmpty()) return
     val habitEntities = snapshot.habitsBeforeDeletion.map { it.toEntity() }
-    val existingHabits = habitDao.getHabitsByIds(habitEntities.map { it.id }).associateBy { it.id }
+    val existingHabits =
+        habitEntities
+            .map { it.id }
+            .chunkedFlatMap { ids -> habitDao.getHabitsByIds(ids) }
+            .associateBy { it.id }
     val habitsToInsert = mutableListOf<HabitEntity>()
     if (snapshot.deletedHabits) {
         habitEntities.forEach { entity ->
@@ -176,8 +181,9 @@ private suspend fun restoreAffectedChains(
     if (chains.isEmpty()) return
     val chainEntities = chains.map { it.toEntity() }
     val existingChains =
-        habitChainDao
-            .getHabitChainsByIds(chainEntities.map { it.id })
+        chainEntities
+            .map { it.id }
+            .chunkedFlatMap { ids -> habitChainDao.getHabitChainsByIds(ids) }
             .associateBy { it.id }
     val chainsToInsert = mutableListOf<HabitChainEntity>()
     chainEntities.forEach { entity ->

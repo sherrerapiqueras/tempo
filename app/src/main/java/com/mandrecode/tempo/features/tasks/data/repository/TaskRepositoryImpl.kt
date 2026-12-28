@@ -5,6 +5,7 @@ import com.mandrecode.tempo.core.data.RestoreConflictException
 import com.mandrecode.tempo.core.data.entity.TaskEntity
 import com.mandrecode.tempo.core.data.local.TempoDatabase
 import com.mandrecode.tempo.core.data.local.dao.TaskDao
+import com.mandrecode.tempo.core.data.local.dao.chunkedFlatMap
 import com.mandrecode.tempo.core.di.IoDispatcher
 import com.mandrecode.tempo.features.tasks.data.mapper.toDomain
 import com.mandrecode.tempo.features.tasks.data.mapper.toEntity
@@ -119,7 +120,11 @@ class TaskRepositoryImpl
             if (snapshot.tasks.isEmpty()) return
             database.withTransaction {
                 val sortedEntities = snapshot.tasks.sortedParentFirst().map { it.toEntity() }
-                val existingById = taskDao.getTasksByIds(sortedEntities.map { it.id }).associateBy { it.id }
+                val existingById =
+                    sortedEntities
+                        .map { it.id }
+                        .chunkedFlatMap { ids -> taskDao.getTasksByIds(ids) }
+                        .associateBy { it.id }
                 val toInsert = mutableListOf<TaskEntity>()
                 sortedEntities.forEach { entity ->
                     val existing = existingById[entity.id]

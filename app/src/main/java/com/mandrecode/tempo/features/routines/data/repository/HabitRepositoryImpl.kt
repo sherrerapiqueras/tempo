@@ -9,6 +9,7 @@ import com.mandrecode.tempo.core.data.local.TempoDatabase
 import com.mandrecode.tempo.core.data.local.dao.HabitChainDao
 import com.mandrecode.tempo.core.data.local.dao.HabitChainMemberDao
 import com.mandrecode.tempo.core.data.local.dao.HabitDao
+import com.mandrecode.tempo.core.data.local.dao.chunkedFlatMap
 import com.mandrecode.tempo.core.di.IoDispatcher
 import com.mandrecode.tempo.features.routines.data.mapper.toDomain
 import com.mandrecode.tempo.features.routines.data.mapper.toEntity
@@ -95,8 +96,9 @@ class HabitRepositoryImpl
                 if (snapshot.affectedChains.isNotEmpty()) {
                     val chainEntities = snapshot.affectedChains.map { it.toEntity() }
                     val existingChains =
-                        habitChainDao
-                            .getHabitChainsByIds(chainEntities.map { it.id })
+                        chainEntities
+                            .map { it.id }
+                            .chunkedFlatMap { ids -> habitChainDao.getHabitChainsByIds(ids) }
                             .associateBy { it.id }
                     val chainsToInsert = mutableListOf<HabitChainEntity>()
                     chainEntities.forEach { chainEntity ->
@@ -176,18 +178,20 @@ class HabitRepositoryImpl
                             }
 
                         if (chainIdsForUpdate.isNotEmpty()) {
-                            val chainsWithMembers = habitChainDao.getHabitChainsWithMembersByIds(chainIdsForUpdate)
+                            val chainsWithMembers =
+                                chainIdsForUpdate.chunkedFlatMap { ids ->
+                                    habitChainDao.getHabitChainsWithMembersByIds(ids)
+                                }
                             val allHabitIds =
                                 chainsWithMembers
                                     .flatMap { chain -> chain.members.map { it.habitId } }
                                     .toSet()
 
                             val habitsMap =
-                                if (allHabitIds.isEmpty()) {
-                                    emptyMap()
-                                } else {
-                                    habitDao.getHabitsByIds(allHabitIds.toList()).associateBy { it.id }
-                                }
+                                allHabitIds
+                                    .toList()
+                                    .chunkedFlatMap { ids -> habitDao.getHabitsByIds(ids) }
+                                    .associateBy { it.id }
 
                             for (chainWithMembers in chainsWithMembers) {
                                 val chainHabitIds =

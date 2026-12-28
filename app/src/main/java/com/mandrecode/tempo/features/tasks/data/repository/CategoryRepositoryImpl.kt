@@ -9,6 +9,7 @@ import com.mandrecode.tempo.core.data.local.TempoDatabase
 import com.mandrecode.tempo.core.data.local.dao.CategoryDao
 import com.mandrecode.tempo.core.data.local.dao.TaskDao
 import com.mandrecode.tempo.core.data.local.dao.TaskSectionDao
+import com.mandrecode.tempo.core.data.local.dao.chunkedFlatMap
 import com.mandrecode.tempo.core.di.IoDispatcher
 import com.mandrecode.tempo.features.tasks.data.mapper.toDomain
 import com.mandrecode.tempo.features.tasks.data.mapper.toEntity
@@ -81,8 +82,9 @@ class CategoryRepositoryImpl
                 if (snapshot.sections.isNotEmpty()) {
                     val sectionEntities = snapshot.sections.map { it.toEntity() }
                     val existingSections =
-                        sectionDao
-                            .getSectionsByIds(sectionEntities.map { it.id })
+                        sectionEntities
+                            .map { it.id }
+                            .chunkedFlatMap { ids -> sectionDao.getSectionsByIds(ids) }
                             .associateBy { it.id }
                     val sectionsToInsert = mutableListOf<TaskSectionEntity>()
                     sectionEntities.forEach { entity ->
@@ -98,7 +100,11 @@ class CategoryRepositoryImpl
                 }
                 if (snapshot.tasks.isNotEmpty()) {
                     val taskEntities = snapshot.tasks.sortedParentFirst().map { it.toEntity() }
-                    val existingTasks = taskDao.getTasksByIds(taskEntities.map { it.id }).associateBy { it.id }
+                    val existingTasks =
+                        taskEntities
+                            .map { it.id }
+                            .chunkedFlatMap { ids -> taskDao.getTasksByIds(ids) }
+                            .associateBy { it.id }
                     val tasksToInsert = mutableListOf<TaskEntity>()
                     taskEntities.forEach { entity ->
                         val existing = existingTasks[entity.id]

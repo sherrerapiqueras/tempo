@@ -166,6 +166,21 @@ class TaskRepositoryTest {
         }
 
     @Test
+    fun `restoreDeletedTasks chunks IN lookup when snapshot exceeds SQLite bind limit`() =
+        runTest {
+            val tasks = (1L..950L).map { id -> Task(id = id, title = "Task $id", description = "") }
+            val capturedChunks = mutableListOf<List<Long>>()
+            coEvery { taskDao.getTasksByIds(capture(capturedChunks)) } returns emptyList()
+
+            repository.restoreDeletedTasks(
+                TaskDeletionSnapshot.TaskTree(rootTaskId = 1L, tasks = tasks),
+            )
+
+            assertThat(capturedChunks.map { it.size }).containsExactly(900, 50).inOrder()
+            coVerify(exactly = 1) { taskDao.insertTasks(match { it.size == 950 }) }
+        }
+
+    @Test
     fun `deleteCompletedTasksByCategoryId deletes top level tasks and subtasks`() =
         runTest {
             val categoryId = 1L
