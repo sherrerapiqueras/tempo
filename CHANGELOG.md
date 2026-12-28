@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.26.0](https://github.com/sherrerapiqueras/tempo/compare/v1.25.0...v1.26.0) (2026-12-28)
+
+
+### Features
+
+* **#661:** manage habit chain items inside HabitChain bottom sheet ([#665](https://github.com/sherrerapiqueras/tempo/issues/665)) ([a926a2c](https://github.com/sherrerapiqueras/tempo/commit/a926a2ccb8a869e068fe39d6f9b511ed69a84e61)), refs [#661](https://github.com/sherrerapiqueras/tempo/issues/661)
+
 ## [1.25.0](https://github.com/sherrerapiqueras/tempo/compare/v1.24.0...v1.25.0) (2026-12-28)
 
 
