@@ -1030,13 +1030,21 @@ class HabitBottomSheetTest {
             }
         }
 
-        // Expand Option 2 inline picker and select an available habit.
+        // Expand Option 2 inline picker, scroll it fully into view, and select an available habit.
         composeTestRule
             .onNodeWithTag(CHAIN_ADD_HABIT_BUTTON_TEST_TAG)
             .performScrollTo()
             .performClick()
         composeTestRule
-            .onNodeWithText("Push-ups")
+            .onNodeWithTag(CHAIN_ADD_PICKER_CARD_TEST_TAG, useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule
+            .onNodeWithTag(CHAIN_CREATE_NEW_HABIT_BUTTON_TEST_TAG)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule
+            .onNodeWithTag(AVAILABLE_HABIT_CHIP_TEST_TAG)
             .performScrollTo()
             .performClick()
         composeTestRule
@@ -1281,12 +1289,23 @@ class HabitBottomSheetTest {
             }
         }
 
-        // Expand Option 2 inline picker and select the habit so it shows up in the chain list.
+        // Expand Option 2 inline picker, scroll it fully into view, and select the habit.
         composeTestRule
             .onNodeWithTag(CHAIN_ADD_HABIT_BUTTON_TEST_TAG)
             .performScrollTo()
             .performClick()
-        composeTestRule.onNodeWithText("Push-ups").performScrollTo().performClick()
+        composeTestRule
+            .onNodeWithTag(CHAIN_CREATE_NEW_HABIT_BUTTON_TEST_TAG)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule
+            .onNodeWithTag(AVAILABLE_HABIT_CHIP_TEST_TAG)
+            .performScrollTo()
+            .performClick()
+        composeTestRule
+            .onNodeWithTag(SELECTED_HABIT_ROW_TEST_TAG)
+            .performScrollTo()
+            .assertIsDisplayed()
 
         // No editing chain → no checkbox in the row.
         composeTestRule.onNodeWithTag(CHAIN_HABIT_COMPLETION_CHECKBOX_TEST_TAG).assertDoesNotExist()
