@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.25.0](https://github.com/sherrerapiqueras/tempo/compare/v1.24.0...v1.25.0) (2026-12-28)
+
+
+### Features
+
+* **#633:** manage subtasks inside task bottom sheet ([#662](https://github.com/sherrerapiqueras/tempo/issues/662)) ([2feff80](https://github.com/sherrerapiqueras/tempo/commit/2feff80ff09daa1e17bd5aae2fc0316e58011234)), refs [#633](https://github.com/sherrerapiqueras/tempo/issues/633)
+
 ## [1.24.0](https://github.com/sherrerapiqueras/tempo/compare/v1.23.0...v1.24.0) (2026-12-24)
 
 
