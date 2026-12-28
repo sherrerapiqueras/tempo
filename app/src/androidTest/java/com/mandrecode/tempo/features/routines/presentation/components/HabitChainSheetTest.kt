@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -95,6 +97,7 @@ class HabitChainSheetTest {
             }
         }
 
+        composeTestRule.onNodeWithText(string(R.string.chain_add_habits_empty)).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag(CHAIN_ADD_HABIT_BUTTON_TEST_TAG).performScrollTo().performClick()
         composeTestRule
             .onNodeWithTag(CHAIN_ADD_PICKER_PANE_TEST_TAG, useUnmergedTree = true)
@@ -152,6 +155,7 @@ class HabitChainSheetTest {
         }
 
         // Open picker slide and verify reminder hint + multi-select toggle staying in place.
+        composeTestRule.onNodeWithText(string(R.string.chain_add_habits_empty)).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag(CHAIN_ADD_HABIT_BUTTON_TEST_TAG).performScrollTo().performClick()
         composeTestRule
             .onNodeWithTag(CHAIN_ADD_PICKER_PANE_TEST_TAG, useUnmergedTree = true)
@@ -163,12 +167,13 @@ class HabitChainSheetTest {
         assertThat(composeTestRule.onNodeWithText(hintSuffix, substring = true).fetchSemanticsNode()).isNotNull()
 
         composeTestRule.onNodeWithText("Stretch").performScrollTo().performClick()
-        composeTestRule.onNodeWithText(string(R.string.chain_habit_added_label), useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Stretch").assertIsSelected()
         // Toggle off keeps row in place.
         composeTestRule.onNodeWithText("Stretch").performScrollTo().performClick()
-        composeTestRule.onNodeWithText(string(R.string.chain_habit_added_label), useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithText("Stretch").assertIsNotSelected()
         // Re-add and return via Done.
         composeTestRule.onNodeWithText("Stretch").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Stretch").assertIsSelected()
         composeTestRule.onNodeWithTag(CHAIN_PICKER_DONE_BUTTON_TEST_TAG).assertIsDisplayed().performClick()
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
             composeTestRule
@@ -177,8 +182,10 @@ class HabitChainSheetTest {
                 .isEmpty()
         }
         composeTestRule.onNodeWithTag(SELECTED_HABIT_ROW_TEST_TAG).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(string(R.string.chain_add_habit_short)).performScrollTo().assertIsDisplayed()
 
         // Re-open picker and return via header back button.
+        composeTestRule.onNodeWithText(string(R.string.chain_add_habits_empty)).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag(CHAIN_ADD_HABIT_BUTTON_TEST_TAG).performScrollTo().performClick()
         composeTestRule.onNodeWithTag(HABIT_SHEET_PARENT_PILL_TEST_TAG).assertIsDisplayed().performClick()
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
@@ -278,6 +285,7 @@ class HabitChainSheetTest {
             }
         }
 
+        composeTestRule.onNodeWithText(string(R.string.chain_add_habits_empty)).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag(CHAIN_ADD_HABIT_BUTTON_TEST_TAG).performScrollTo().performClick()
         composeTestRule.runOnIdle { assertThat(created).isTrue() }
     }

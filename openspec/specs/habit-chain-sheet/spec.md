@@ -11,7 +11,7 @@ The habit chain editor sheet SHALL display its Habits section above Reminder and
 
 #### Scenario: New chain with zero habits
 - **WHEN** the user opens the habit chain editor with zero selected habits
-- **THEN** the sheet shows a single property row with the habits icon and a tonal `+ Add` button
+- **THEN** the sheet shows a single property row with the habits icon and a tonal `+ Add habits` button
 
 #### Scenario: Chain with one or more habits
 - **WHEN** the user opens a habit chain editor that has at least one member habit
@@ -38,7 +38,7 @@ Tapping `+ Add` inside the habit chain editor SHALL slide horizontally to a dedi
 
 #### Scenario: Toggle existing BUILD habits in place for multi-selection
 - **WHEN** the user taps an available `BUILD` habit row inside the add-habit picker pane
-- **THEN** the row remains in place and toggles between unlinked (`+`) and linked (`Added`), adding or removing the habit from the chain immediately
+- **THEN** the row remains in place and toggles between unlinked (connected shape, neutral surface, circular `+` button) and linked (rounded-pill Material 3 Expressive shape, selected container color, circular checkmark button without text labels), adding or removing the habit from the chain immediately
 
 #### Scenario: Add an existing BUILD habit with an individual reminder
 - **WHEN** the user taps an available `BUILD` habit row that currently has an individual reminder

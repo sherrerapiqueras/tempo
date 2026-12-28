@@ -47,7 +47,7 @@ internal fun HabitChainEmptyAddRow(
         modifier = modifier,
     ) {
         EditorAddButton(
-            label = stringResource(R.string.chain_add_habit_short),
+            label = stringResource(R.string.chain_add_habits_empty),
             onClick = onAddClick,
             modifier =
                 Modifier

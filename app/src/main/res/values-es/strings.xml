@@ -883,13 +883,12 @@
     <string name="delete_subtask">Eliminar subtarea</string>
     <string name="chain_habits_section_title">Hábitos</string>
     <string name="chain_add_habit_short">Añadir</string>
+    <string name="chain_add_habits_empty">Añadir hábitos</string>
     <string name="chain_add_habit_pane_label">Añadir hábito</string>
     <string name="chain_create_new_habit">Crear hábito nuevo</string>
     <string name="chain_create_new_habit_subtitle_create">Añade un borrador personalizado</string>
     <string name="chain_create_new_habit_subtitle_edit">Crea un hábito para esta cadena</string>
     <string name="chain_existing_habits_section_title">Hábitos existentes</string>
-    <string name="chain_picker_multi_select_hint">Multi-selección</string>
-    <string name="chain_habit_added_label">Añadido</string>
     <string name="chain_habit_add_action">Añadir %1$s a la cadena</string>
     <string name="chain_habit_reminder_cleared_hint">%1$s · se quitará al vincular</string>
     <string name="chain_picker_done">Listo</string>

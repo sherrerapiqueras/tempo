@@ -858,13 +858,12 @@
     <string name="delete_subtask">Delete subtask</string>
     <string name="chain_habits_section_title">Habits</string>
     <string name="chain_add_habit_short">Add</string>
+    <string name="chain_add_habits_empty">Add habits</string>
     <string name="chain_add_habit_pane_label">Add habit</string>
     <string name="chain_create_new_habit">Create new habit</string>
     <string name="chain_create_new_habit_subtitle_create">Add a custom draft habit</string>
     <string name="chain_create_new_habit_subtitle_edit">Create a habit for this chain</string>
     <string name="chain_existing_habits_section_title">Existing habits</string>
-    <string name="chain_picker_multi_select_hint">Multi-select</string>
-    <string name="chain_habit_added_label">Added</string>
     <string name="chain_habit_add_action">Add %1$s to chain</string>
     <string name="chain_habit_reminder_cleared_hint">%1$s · cleared when linked</string>
     <string name="chain_picker_done">Done</string>
