@@ -1295,6 +1295,10 @@ class HabitBottomSheetTest {
             .performScrollTo()
             .performClick()
         composeTestRule
+            .onNodeWithTag(CHAIN_ADD_PICKER_CARD_TEST_TAG, useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule
             .onNodeWithTag(CHAIN_CREATE_NEW_HABIT_BUTTON_TEST_TAG)
             .performScrollTo()
             .assertIsDisplayed()
