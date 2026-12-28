@@ -1,5 +1,6 @@
 package com.mandrecode.tempo.benchmark
 
+import androidx.benchmark.macro.BaselineProfileMode
 import androidx.benchmark.macro.CompilationMode
 import androidx.benchmark.macro.FrameTimingMetric
 import androidx.benchmark.macro.MacrobenchmarkScope
@@ -17,27 +18,17 @@ class StartupBenchmark {
     val benchmarkRule = MacrobenchmarkRule()
 
     @Test
-    fun coldFirstRunStartup() {
-        benchmarkRule.measureRepeated(
-            packageName = TARGET_PACKAGE,
-            metrics = listOf(StartupTimingMetric()),
-            compilationMode = CompilationMode.None(),
-            startupMode = StartupMode.COLD,
-            iterations = 10,
-            setupBlock = {
-                resetAppState()
-            },
-        ) {
-            startActivityAndWait()
-        }
-    }
+    fun coldStartupNoCompilation() = coldStartup(CompilationMode.None())
+
+    @Test
+    fun coldStartupBaselineProfile() = coldStartup(CompilationMode.Partial(BaselineProfileMode.Require))
 
     @Test
     fun coldFirstRunStartupFirstTabSwitch() {
         benchmarkRule.measureRepeated(
             packageName = TARGET_PACKAGE,
             metrics = listOf(StartupTimingMetric(), FrameTimingMetric()),
-            compilationMode = CompilationMode.None(),
+            compilationMode = CompilationMode.Partial(BaselineProfileMode.Require),
             startupMode = StartupMode.COLD,
             iterations = 10,
             setupBlock = {
@@ -46,6 +37,21 @@ class StartupBenchmark {
         ) {
             startActivityAndWait()
             tapTasksTab()
+        }
+    }
+
+    private fun coldStartup(compilationMode: CompilationMode) {
+        benchmarkRule.measureRepeated(
+            packageName = TARGET_PACKAGE,
+            metrics = listOf(StartupTimingMetric()),
+            compilationMode = compilationMode,
+            startupMode = StartupMode.COLD,
+            iterations = 10,
+            setupBlock = {
+                resetAppState()
+            },
+        ) {
+            startActivityAndWait()
         }
     }
 
@@ -71,7 +77,7 @@ class StartupBenchmark {
     }
 
     private companion object {
-        const val TARGET_PACKAGE = "com.mandrecode.tempo.debug"
+        const val TARGET_PACKAGE = "com.mandrecode.tempo"
         const val TASKS_TAB_X_PERCENT = 75
         const val BOTTOM_NAV_Y_PERCENT = 94
         const val PERCENT_MAX = 100
