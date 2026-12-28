@@ -13,14 +13,18 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -57,10 +61,7 @@ private const val DEFAULT_ITEMS_PER_ROW = 6
 // Ceiling: one row slot per icon category (+1 for the trigger) - beyond this, extra slots would
 // only add a second icon from a category already represented, which doesn't add more variety.
 private val MAX_ITEMS_PER_ROW = IconCategory.entries.size + 1
-
-// Same ceiling rationale as MAX_ITEMS_PER_ROW, but without the +1: the modal's per-category
-// rows have no trailing trigger, so there's nothing to reserve a slot for.
-private val MAX_MODAL_ITEMS_PER_ROW = IconCategory.entries.size
+private val IconOptionBorderShape = RoundedCornerShape(16.dp)
 
 /**
  * How many 48dp icon slots (including the trailing trigger) to show, based on how many fit
@@ -223,6 +224,7 @@ private fun IconOption(
     isSelected: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
     val containerSize = 48.dp
@@ -234,13 +236,15 @@ private fun IconOption(
     // we use a 12dp radius for the 40dp box (16dp outer - 4dp padding = 12dp inner).
     // This creates perfectly parallel/concentric curves. Shares the same reactive
     // press-morph convention as CategoryChipRow/ExpressiveChip.
-    val animatedCornerRadius by rememberPressableChipAnimation(
-        isSelected = isSelected,
-        interactionSource = interactionSource,
-        selectedRadius = 12.dp,
-        unselectedRadius = 16.dp,
-        pressedRadius = 8.dp,
-    )
+    val animatedCornerRadius =
+        rememberPressableChipAnimation(
+            isSelected = isSelected,
+            interactionSource = interactionSource,
+            selectedRadius = 12.dp,
+            unselectedRadius = 16.dp,
+            pressedRadius = 8.dp,
+        )
+    val innerShape = remember(animatedCornerRadius) { AnimatedRoundedCornerShape({ animatedCornerRadius.value }) }
 
     val containerColor by animateColorAsState(
         targetValue =
@@ -264,15 +268,16 @@ private fun IconOption(
         label = "icon_content_color",
     )
 
-    val borderAlpha by animateFloatAsState(
-        targetValue = if (isSelected) 1f else 0f,
-        animationSpec = tween(300),
-        label = "border_alpha",
-    )
+    val borderAlpha =
+        animateFloatAsState(
+            targetValue = if (isSelected) 1f else 0f,
+            animationSpec = tween(300),
+            label = "border_alpha",
+        )
 
     Box(
         modifier =
-            Modifier
+            modifier
                 .size(containerSize)
                 .clickable(
                     interactionSource = interactionSource,
@@ -290,11 +295,11 @@ private fun IconOption(
             modifier =
                 Modifier
                     .matchParentSize()
-                    .graphicsLayer { alpha = borderAlpha }
+                    .graphicsLayer { alpha = borderAlpha.value }
                     .border(
                         width = 2.dp,
                         color = MaterialTheme.colorScheme.primary,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = IconOptionBorderShape,
                     ),
         )
 
@@ -302,7 +307,7 @@ private fun IconOption(
             modifier =
                 Modifier
                     .size(iconBoxSize)
-                    .clip(RoundedCornerShape(animatedCornerRadius))
+                    .clip(innerShape)
                     .background(
                         color =
                             if (enabled) {
@@ -362,11 +367,13 @@ private fun BrowseCategoriesButton(
         label = "browse_categories_content_color",
     )
 
+    val buttonShape = remember(cornerRadius) { AnimatedRoundedCornerShape({ cornerRadius.value }) }
+
     Box(
         modifier =
             Modifier
                 .size(size)
-                .clip(RoundedCornerShape(cornerRadius.value))
+                .clip(buttonShape)
                 .background(containerColor)
                 .clickable(
                     interactionSource = interactionSource,
@@ -389,11 +396,9 @@ private fun BrowseCategoriesButton(
 }
 
 /**
- * Modal listing every [TempoIcon], grouped and headed by its [IconCategory]. Reuses the same
- * adaptive row-sizing the collapsed row and [ColorPicker] use, so every category's icons line
- * up on the same column grid instead of each row wrapping independently.
+ * Modal listing every [TempoIcon], grouped and headed by its [IconCategory]. Uses a lazy
+ * adaptive grid so only visible icon options are composed when the modal opens.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun IconCategoryModal(
     allIcons: List<TempoIcon>,
@@ -406,54 +411,57 @@ private fun IconCategoryModal(
     val horizontalMargin = adaptiveHorizontalMargin()
 
     TempoModalBottomSheet(onDismissRequest = onDismissRequest) {
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val itemsPerRow =
-                calculateAdaptiveItemCount(
-                    availableWidth = maxWidth,
-                    itemSize = ICON_OPTION_SIZE,
-                    minGap = ROW_ITEM_MIN_GAP,
-                    horizontalPadding = horizontalMargin * 2,
-                    minCount = DEFAULT_ITEMS_PER_ROW,
-                    maxCount = MAX_MODAL_ITEMS_PER_ROW,
-                )
-
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = horizontalMargin)
-                        .padding(top = 12.dp, bottom = 32.dp),
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = ICON_OPTION_SIZE),
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding =
+                PaddingValues(
+                    start = horizontalMargin,
+                    end = horizontalMargin,
+                    top = 12.dp,
+                    bottom = 32.dp,
+                ),
+            horizontalArrangement = Arrangement.spacedBy(ROW_ITEM_MIN_GAP),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(
+                key = "title",
+                contentType = "title",
+                span = { GridItemSpan(maxLineSpan) },
             ) {
                 Text(
                     text = stringResource(R.string.icon_picker_all_icons_title),
                     style = MaterialTheme.typography.sheetTitle,
                 )
+            }
 
-                IconCategory.entries.forEach { category ->
-                    val categoryIcons = iconsByCategory[category].orEmpty()
-                    if (categoryIcons.isNotEmpty()) {
+            IconCategory.entries.forEach { category ->
+                val categoryIcons = iconsByCategory[category].orEmpty()
+                if (categoryIcons.isNotEmpty()) {
+                    item(
+                        key = "header_${category.name}",
+                        contentType = "header",
+                        span = { GridItemSpan(maxLineSpan) },
+                    ) {
                         Text(
                             text = stringResource(category.labelRes),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 20.dp, bottom = 8.dp),
+                            modifier = Modifier.padding(top = 8.dp),
                         )
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(ROW_ITEM_MIN_GAP),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            maxItemsInEachRow = itemsPerRow,
-                        ) {
-                            categoryIcons.forEach { tempoIcon ->
-                                IconOption(
-                                    tempoIcon = tempoIcon,
-                                    isSelected = selectedIconName == tempoIcon.iconName,
-                                    enabled = enabled,
-                                    onClick = { onSelectIcon(tempoIcon.iconName) },
-                                )
-                            }
-                        }
+                    }
+                    items(
+                        items = categoryIcons,
+                        key = { it.iconName },
+                        contentType = { "icon" },
+                    ) { tempoIcon ->
+                        IconOption(
+                            tempoIcon = tempoIcon,
+                            isSelected = selectedIconName == tempoIcon.iconName,
+                            enabled = enabled,
+                            onClick = { onSelectIcon(tempoIcon.iconName) },
+                            modifier = Modifier.wrapContentWidth(Alignment.CenterHorizontally),
+                        )
                     }
                 }
             }

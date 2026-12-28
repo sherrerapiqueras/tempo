@@ -17,7 +17,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -69,16 +68,17 @@ fun TempoLoadingIndicator(
                 verticalBias = TempoSpacing.CENTERED_CONTENT_VERTICAL_BIAS,
             ),
     ) {
-        val alpha by animateFloatAsState(
-            targetValue = if (revealed) 1f else 0f,
-            animationSpec = tween(LOADING_INDICATOR_FADE_IN_MILLIS),
-            label = "loadingIndicatorReveal",
-        )
+        val alpha =
+            animateFloatAsState(
+                targetValue = if (revealed) 1f else 0f,
+                animationSpec = tween(LOADING_INDICATOR_FADE_IN_MILLIS),
+                label = "loadingIndicatorReveal",
+            )
         LoadingIndicator(
             modifier =
                 Modifier
                     .size(96.dp)
-                    .alpha(alpha)
+                    .graphicsLayer { this.alpha = alpha.value }
                     .then(if (revealed) Modifier.semantics { contentDescription = message } else Modifier),
             color = MaterialTheme.colorScheme.primary,
         )

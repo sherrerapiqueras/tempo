@@ -11,17 +11,18 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -79,11 +80,13 @@ fun HabitCompletionCheckbox(
             if (isCompleted) R.string.mark_as_not_completed else R.string.mark_as_completed,
         )
 
-    val checkboxRadius by animateDpAsState(
-        targetValue = if (isCompleted) (size * COMPLETED_RADIUS_FRACTION) else (size * UNCOMPLETED_RADIUS_FRACTION),
-        animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium),
-        label = "checkbox_radius",
-    )
+    val checkboxRadius =
+        animateDpAsState(
+            targetValue = if (isCompleted) (size * COMPLETED_RADIUS_FRACTION) else (size * UNCOMPLETED_RADIUS_FRACTION),
+            animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium),
+            label = "checkbox_radius",
+        )
+    val checkboxShape = remember(checkboxRadius) { AnimatedRoundedCornerShape({ checkboxRadius.value }) }
     val checkboxScale by animateFloatAsState(
         targetValue = if (isCompleted) COMPLETED_SCALE else UNCOMPLETED_SCALE,
         animationSpec = spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium),
@@ -109,26 +112,15 @@ fun HabitCompletionCheckbox(
                     scaleX = checkboxScale
                     scaleY = checkboxScale
                     alpha = if (canToggle) ENABLED_ALPHA else DISABLED_ALPHA
-                }.clip(RoundedCornerShape(checkboxRadius))
+                }.clip(checkboxShape)
                 .clickable(enabled = canToggle) {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onToggle()
                 },
         contentAlignment = Alignment.Center,
     ) {
-        HabitCheckboxBackground(
-            size = size,
-            radius = checkboxRadius,
-            isCompleted = isCompleted,
-            isContainerCompleted = isContainerCompleted,
-            color = color,
-        )
-        HabitCheckboxIcon(
-            isCompleted = isCompleted,
-            iconName = iconName,
-            tint = iconTintColor,
-            size = size * ICON_FRACTION,
-        )
+        HabitCheckboxBackground(size, checkboxShape, isCompleted, isContainerCompleted, color)
+        HabitCheckboxIcon(isCompleted, iconName, iconTintColor, size * ICON_FRACTION)
         if (!canToggle) {
             DisabledHabitCheckboxOverlay(modifier = Modifier.matchParentSize())
         }
@@ -147,7 +139,7 @@ private fun DisabledHabitCheckboxOverlay(modifier: Modifier = Modifier) {
 @Composable
 private fun HabitCheckboxBackground(
     size: Dp,
-    radius: Dp,
+    shape: Shape,
     isCompleted: Boolean,
     isContainerCompleted: Boolean,
     color: Color?,
@@ -162,7 +154,6 @@ private fun HabitCheckboxBackground(
         animationSpec = tween(COLOR_TWEEN_DURATION_MS),
         label = "checkbox_bg_color",
     )
-    val shape = RoundedCornerShape(radius)
     Box(
         modifier =
             Modifier

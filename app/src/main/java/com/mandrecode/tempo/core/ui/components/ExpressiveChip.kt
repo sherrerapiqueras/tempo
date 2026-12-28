@@ -12,22 +12,25 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.core.ui.theme.filterChipSelected
 
@@ -80,29 +83,31 @@ fun ExpressiveChip(
     val connectedRadius = 4.dp
     val outerRadius = 16.dp
 
-    val startRadius by animateDpAsState(
-        targetValue =
-            when {
-                isPressed -> 10.dp
-                isSelected -> selectedRadius
-                isFirst -> outerRadius
-                else -> connectedRadius
-            },
-        animationSpec = tween(400),
-        label = "start_radius",
-    )
+    val startRadius =
+        animateDpAsState(
+            targetValue =
+                when {
+                    isPressed -> 10.dp
+                    isSelected -> selectedRadius
+                    isFirst -> outerRadius
+                    else -> connectedRadius
+                },
+            animationSpec = tween(400),
+            label = "start_radius",
+        )
 
-    val endRadius by animateDpAsState(
-        targetValue =
-            when {
-                isPressed -> 10.dp
-                isSelected -> selectedRadius
-                isLast -> outerRadius
-                else -> connectedRadius
-            },
-        animationSpec = tween(400),
-        label = "end_radius",
-    )
+    val endRadius =
+        animateDpAsState(
+            targetValue =
+                when {
+                    isPressed -> 10.dp
+                    isSelected -> selectedRadius
+                    isLast -> outerRadius
+                    else -> connectedRadius
+                },
+            animationSpec = tween(400),
+            label = "end_radius",
+        )
 
     val containerColor by animateColorAsState(
         targetValue =
@@ -127,60 +132,90 @@ fun ExpressiveChip(
     )
 
     val shape =
-        RoundedCornerShape(
-            topStart = startRadius,
-            bottomStart = startRadius,
-            topEnd = endRadius,
-            bottomEnd = endRadius,
-        )
-
-    CompositionLocalProvider(LocalContentColor provides contentColor) {
-        Surface(
-            modifier =
-                modifier
-                    .height(height)
-                    .padding(vertical = verticalInset)
-                    .clip(shape)
-                    .clickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                        enabled = enabled,
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onClick()
-                        },
-                    ),
-            shape = shape,
-            color = containerColor,
-            // The finish is for the neutral glass; a selected chip is a clean, solid colour.
-            border =
-                if (isSelected) {
-                    null
-                } else {
-                    null
-                },
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = horizontalPadding),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = horizontalArrangement,
-            ) {
-                if (icon != null) {
-                    icon()
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-
-                Text(
-                    text = label,
-                    style =
-                        if (isSelected) {
-                            MaterialTheme.typography.filterChipSelected
-                        } else {
-                            MaterialTheme.typography.labelLarge
-                        },
-                    color = contentColor,
-                )
-            }
+        remember(startRadius, endRadius) {
+            AnimatedRoundedCornerShape(
+                topStart = { startRadius.value },
+                topEnd = { endRadius.value },
+                bottomEnd = { endRadius.value },
+                bottomStart = { startRadius.value },
+            )
         }
+
+    Surface(
+        modifier =
+            modifier
+                .height(height)
+                .padding(vertical = verticalInset)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    enabled = enabled,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClick()
+                    },
+                ),
+        shape = shape,
+        color = containerColor,
+        contentColor = contentColor,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = horizontalPadding),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = horizontalArrangement,
+        ) {
+            if (icon != null) {
+                icon()
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+
+            Text(
+                text = label,
+                style =
+                    if (isSelected) {
+                        MaterialTheme.typography.filterChipSelected
+                    } else {
+                        MaterialTheme.typography.labelLarge
+                    },
+                color = contentColor,
+            )
+        }
+    }
+}
+
+/** Evaluates animated corner radii during draw without allocating a [RoundedCornerShape] per frame. */
+internal class AnimatedRoundedCornerShape(
+    private val topStart: () -> Dp,
+    private val topEnd: () -> Dp = topStart,
+    private val bottomEnd: () -> Dp = topStart,
+    private val bottomStart: () -> Dp = topStart,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val maxRadius = minOf(size.width, size.height) / 2f
+        val rtl = layoutDirection == LayoutDirection.Rtl
+        val ts = with(density) { topStart().toPx() }.coerceIn(0f, maxRadius)
+        val te = with(density) { topEnd().toPx() }.coerceIn(0f, maxRadius)
+        val be = with(density) { bottomEnd().toPx() }.coerceIn(0f, maxRadius)
+        val bs = with(density) { bottomStart().toPx() }.coerceIn(0f, maxRadius)
+        val topLeft = if (rtl) te else ts
+        val topRight = if (rtl) ts else te
+        val bottomRight = if (rtl) bs else be
+        val bottomLeft = if (rtl) be else bs
+        return Outline.Rounded(
+            RoundRect(
+                left = 0f,
+                top = 0f,
+                right = size.width,
+                bottom = size.height,
+                topLeftCornerRadius = CornerRadius(topLeft, topLeft),
+                topRightCornerRadius = CornerRadius(topRight, topRight),
+                bottomRightCornerRadius = CornerRadius(bottomRight, bottomRight),
+                bottomLeftCornerRadius = CornerRadius(bottomLeft, bottomLeft),
+            ),
+        )
     }
 }

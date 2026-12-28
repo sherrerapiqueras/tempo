@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -289,9 +290,6 @@ private fun BoxScope.TempoModalSheetSurface(
                 .onSizeChanged { size ->
                     state.sheetExtentPx.floatValue =
                         if (state.direction.isHorizontal) size.width.toFloat() else size.height.toFloat()
-                    state.isExpandedToStatusBar.value =
-                        !state.direction.isHorizontal &&
-                        size.height >= state.dismissAxisSizePx.roundToInt()
                 }.align(state.direction.alignment)
                 .offset { state.direction.translationOffset(state.offsetPx.floatValue.roundToInt(), layoutFactor) }
                 // Consume unconsumed background taps without merging descendants (clickable merges
@@ -387,10 +385,35 @@ private fun TempoModalSheetColumn(
 private val TempoModalSheetState.statusBarPaddingModifier: Modifier
     @Composable
     get() =
-        if (direction != TempoModalSheetDirection.Bottom || isExpandedToStatusBar.value) {
+        if (direction != TempoModalSheetDirection.Bottom) {
             Modifier.windowInsetsPadding(WindowInsets.statusBars)
         } else {
-            Modifier
+            val statusBarInsets = WindowInsets.statusBars
+            Modifier.layout { measurable, constraints ->
+                val axisSizePx = dismissAxisSizePx.roundToInt()
+                val canExpandToStatusBar = constraints.hasBoundedHeight && constraints.maxHeight >= axisSizePx
+                val maxTopInset = if (canExpandToStatusBar) statusBarInsets.getTop(this) else 0
+                val measureConstraints =
+                    if (maxTopInset > 0) {
+                        constraints.copy(
+                            minHeight = (constraints.minHeight - maxTopInset).coerceAtLeast(0),
+                            maxHeight = (constraints.maxHeight - maxTopInset).coerceAtLeast(0),
+                        )
+                    } else {
+                        constraints
+                    }
+                val placeable = measurable.measure(measureConstraints)
+                val topInset =
+                    if (maxTopInset > 0 && placeable.height + maxTopInset >= axisSizePx) {
+                        maxTopInset
+                    } else {
+                        0
+                    }
+                val height = (placeable.height + topInset).coerceIn(constraints.minHeight, constraints.maxHeight)
+                layout(placeable.width, height) {
+                    placeable.placeRelative(0, topInset)
+                }
+            }
         }
 
 private val TempoModalSheetState.navigationBarPaddingModifier: Modifier

@@ -37,13 +37,37 @@ private class AmbientBackgroundNode :
     Modifier.Node(),
     DrawModifierNode,
     CompositionLocalConsumerModifierNode {
+    private val glowCache = TopGlowCache()
+
     override fun ContentDrawScope.draw() {
         val ambient = currentValueOf(LocalTempoGlass).ambient
         drawRect(ambient.base)
         if (ambient.topGlow.alpha > 0f) {
-            drawRect(brush = topGlow(ambient.topGlow, TopGlowExtent.toPx()))
+            drawRect(brush = glowCache.brushFor(ambient.topGlow, TopGlowExtent.toPx()))
         }
         drawContent()
+    }
+}
+
+/** Caches a [topGlow] brush until its colour or pixel extent changes. */
+internal class TopGlowCache {
+    private var color = Color.Unspecified
+    private var extent = Float.NaN
+    private var brush: Brush? = null
+
+    fun brushFor(
+        color: Color,
+        extent: Float,
+    ): Brush {
+        val cached = brush
+        if (cached != null && this.color == color && this.extent == extent) {
+            return cached
+        }
+        return topGlow(color, extent).also {
+            this.color = color
+            this.extent = extent
+            brush = it
+        }
     }
 }
 

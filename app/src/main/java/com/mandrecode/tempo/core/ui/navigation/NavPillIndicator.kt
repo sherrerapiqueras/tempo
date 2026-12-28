@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -402,36 +403,62 @@ internal fun NavPillIndicatorContainer(
     modifier: Modifier = Modifier,
     content: @Composable (slotModifier: (index: Int) -> Modifier) -> Unit,
 ) {
+    val currentCornerRadius by rememberUpdatedState(cornerRadius)
+    NavPillIndicatorContainer(
+        selectedIndex = selectedIndex,
+        axis = axis,
+        indicatorColor = indicatorColor,
+        cornerRadiusProvider = { currentCornerRadius },
+        modifier = modifier,
+        content = content,
+    )
+}
+
+@Composable
+internal fun NavPillIndicatorContainer(
+    selectedIndex: Int,
+    axis: IndicatorAxis,
+    indicatorColor: Color,
+    cornerRadiusProvider: () -> Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable (slotModifier: (index: Int) -> Modifier) -> Unit,
+) {
     val state = remember(axis) { NavPillIndicatorState(selectedIndex) }
-    val targetRect = if (selectedIndex >= 0) state.slotBounds[selectedIndex] else null
-    val targetSpan = targetRect?.spanAlong(axis)
+    val currentSelectedIndex by rememberUpdatedState(selectedIndex)
 
     SideEffect {
-        state.updateTarget(selectedIndex = selectedIndex, targetSpan = targetSpan)
+        val targetRect = if (selectedIndex >= 0) state.slotBounds[selectedIndex] else null
+        state.updateTarget(selectedIndex = selectedIndex, targetSpan = targetRect?.spanAlong(axis))
     }
 
     LaunchedEffect(axis) {
         state.runAnimationLoop(axis)
     }
 
-    val slotModifier: (Int) -> Modifier = { index ->
-        Modifier.onPlaced { coordinates ->
-            val measured = Rect(offset = coordinates.positionInParent(), size = coordinates.size.toSize())
-            state.recordSlotBounds(index = index, bounds = measured)
+    val slotModifier: (Int) -> Modifier =
+        remember(state) {
+            { index ->
+                Modifier.onPlaced { coordinates ->
+                    val measured = Rect(offset = coordinates.positionInParent(), size = coordinates.size.toSize())
+                    state.recordSlotBounds(index = index, bounds = measured)
+                }
+            }
         }
-    }
 
     Box(
         modifier =
             modifier.drawBehind {
+                val activeIndex = currentSelectedIndex
+                val targetRect = if (activeIndex >= 0) state.slotBounds[activeIndex] else null
+                val targetSpan = targetRect?.spanAlong(axis)
                 drawIndicatorLayer(
                     state = state,
-                    selectedIndex = selectedIndex,
+                    selectedIndex = activeIndex,
                     axis = axis,
                     targetRect = targetRect,
                     targetSpan = targetSpan,
                     indicatorColor = indicatorColor,
-                    cornerRadiusPx = cornerRadius.toPx(),
+                    cornerRadiusPx = cornerRadiusProvider().toPx(),
                 )
             },
     ) {
@@ -462,48 +489,31 @@ private fun DrawScope.drawIndicatorLayer(
     val maxExtent = if (axis == IndicatorAxis.Horizontal) size.width else size.height
     val crossSpan = activeRect.crossSpanAlong(axis)
     val minPillLength = minOf(crossSpan.length, FloatingToolbarItemSize.toPx())
-    val clampedSpan = clampIndicatorSpan(rawSpan.start, rawSpan.end, maxExtent, minLength = minPillLength)
-    val drawnScale = if (isInitialDraw) VISIBLE_INDICATOR_SCALE else state.scaleAnim.value
+    val mainSpan = clampIndicatorSpan(rawSpan.start, rawSpan.end, maxExtent, minLength = minPillLength)
+    if (mainSpan.length > 0f && crossSpan.length > 0f) {
+        val drawnScale = if (isInitialDraw) VISIBLE_INDICATOR_SCALE else state.scaleAnim.value
+        val topLeft =
+            if (axis == IndicatorAxis.Horizontal) {
+                Offset(x = mainSpan.start, y = crossSpan.start)
+            } else {
+                Offset(x = crossSpan.start, y = mainSpan.start)
+            }
+        val rectSize =
+            if (axis == IndicatorAxis.Horizontal) {
+                Size(width = mainSpan.length, height = crossSpan.length)
+            } else {
+                Size(width = crossSpan.length, height = mainSpan.length)
+            }
+        val pivot = Offset(x = topLeft.x + rectSize.width / 2f, y = topLeft.y + rectSize.height / 2f)
+        val clampedRadius = cornerRadiusPx.coerceAtMost(minOf(rectSize.width, rectSize.height) / 2f)
 
-    drawNavPillIndicator(
-        axis = axis,
-        mainSpan = clampedSpan,
-        crossSpan = crossSpan,
-        color = indicatorColor.copy(alpha = indicatorColor.alpha * drawnAlpha),
-        cornerRadiusPx = cornerRadiusPx,
-        scaleFactor = drawnScale,
-    )
-}
-
-private fun DrawScope.drawNavPillIndicator(
-    axis: IndicatorAxis,
-    mainSpan: IndicatorSpan,
-    crossSpan: IndicatorSpan,
-    color: Color,
-    cornerRadiusPx: Float,
-    scaleFactor: Float,
-) {
-    if (mainSpan.length <= 0f || crossSpan.length <= 0f) return
-
-    val topLeft =
-        when (axis) {
-            IndicatorAxis.Horizontal -> Offset(x = mainSpan.start, y = crossSpan.start)
-            IndicatorAxis.Vertical -> Offset(x = crossSpan.start, y = mainSpan.start)
+        scale(scale = drawnScale, pivot = pivot) {
+            drawRoundRect(
+                color = indicatorColor.copy(alpha = indicatorColor.alpha * drawnAlpha),
+                topLeft = topLeft,
+                size = rectSize,
+                cornerRadius = CornerRadius(clampedRadius, clampedRadius),
+            )
         }
-    val rectSize =
-        when (axis) {
-            IndicatorAxis.Horizontal -> Size(width = mainSpan.length, height = crossSpan.length)
-            IndicatorAxis.Vertical -> Size(width = crossSpan.length, height = mainSpan.length)
-        }
-    val pivot = Offset(x = topLeft.x + rectSize.width / 2f, y = topLeft.y + rectSize.height / 2f)
-    val clampedRadius = cornerRadiusPx.coerceAtMost(minOf(rectSize.width, rectSize.height) / 2f)
-
-    scale(scale = scaleFactor, pivot = pivot) {
-        drawRoundRect(
-            color = color,
-            topLeft = topLeft,
-            size = rectSize,
-            cornerRadius = CornerRadius(clampedRadius, clampedRadius),
-        )
     }
 }

@@ -11,8 +11,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -23,20 +25,64 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
 import com.mandrecode.tempo.core.ui.theme.LocalTempoGlass
 import kotlinx.coroutines.flow.collectLatest
+import kotlin.math.roundToInt
 
 /**
  * How far each open modal wants the app behind it blurred, from 0 (not at all) to 1 (fully).
  *
  * A modal with no motion of its own (an alert) asks through [levels], and [shown] eases toward the
- * strongest of those. A sheet already moves smoothly, so it hands over its [followers] instead and
- * the blur layer reads them as it draws: the blur is then exactly as strong as the sheet is open on
- * that very frame, with no hop or easing in between to trail it while it is dragged.
+ * strongest of those. A sheet already moves smoothly, so it hands over its [followerList] instead
+ * and the blur layer reads them as it draws: the blur is then exactly as strong as the sheet is
+ * open on that very frame, with no hop or easing in between to trail it while it is dragged.
  */
 @Stable
 class BackdropBlur {
     internal val levels = mutableStateMapOf<Any, Float>()
-    internal val followers = mutableStateMapOf<Any, () -> Float>()
+    private val followersMap = LinkedHashMap<Any, () -> Float>()
+    internal var followerList: List<() -> Float> by mutableStateOf(emptyList())
+        private set
     internal val shown = Animatable(0f)
+
+    private var cachedBlurEffect: BlurEffect? = null
+    private var cachedRadiusPx: Int = -1
+
+    internal fun setFollower(
+        key: Any,
+        provider: () -> Float,
+    ) {
+        followersMap[key] = provider
+        followerList = followersMap.values.toList()
+    }
+
+    internal fun remove(key: Any) {
+        if (followersMap.remove(key) != null) {
+            followerList = followersMap.values.toList()
+        }
+        levels.remove(key)
+    }
+
+    /** Returns a cached [BlurEffect] quantized to whole pixels so animations avoid per-frame allocations. */
+    internal fun blurEffectFor(radiusPx: Float): BlurEffect? {
+        val quantizedPx = radiusPx.roundToInt()
+        val cached = cachedBlurEffect
+        return when {
+            quantizedPx <= 0 -> {
+                null
+            }
+
+            cached != null && cachedRadiusPx == quantizedPx -> {
+                cached
+            }
+
+            else -> {
+                val radius = quantizedPx.toFloat()
+                BlurEffect(radius, radius, TileMode.Clamp).also {
+                    cachedRadiusPx = quantizedPx
+                    cachedBlurEffect = it
+                }
+            }
+        }
+    }
 }
 
 internal val LocalBackdropBlur = staticCompositionLocalOf<BackdropBlur?> { null }
@@ -72,13 +118,15 @@ fun BackdropBlurHost(
                     val level =
                         if (glass.blurEnabled) {
                             var strongest = blur.shown.value
-                            blur.followers.values.forEach { strongest = maxOf(strongest, it().coerceIn(0f, 1f)) }
+                            val followers = blur.followerList
+                            for (i in followers.indices) {
+                                strongest = maxOf(strongest, followers[i]().coerceIn(0f, 1f))
+                            }
                             strongest
                         } else {
                             0f
                         }
-                    val px = glass.windowBlurRadius.toPx() * level
-                    renderEffect = if (px > 0f) BlurEffect(px, px, TileMode.Clamp) else null
+                    renderEffect = blur.blurEffectFor(glass.windowBlurRadius.toPx() * level)
                 },
         ) {
             content()
@@ -103,13 +151,12 @@ fun rememberBackdropBlur(progress: (() -> Float)? = null): Boolean {
     val currentProgress by rememberUpdatedState(progress)
     DisposableEffect(blur, key, progress != null) {
         if (progress != null) {
-            blur.followers[key] = { currentProgress?.invoke() ?: 0f }
+            blur.setFollower(key) { currentProgress?.invoke() ?: 0f }
         } else {
             blur.levels[key] = 1f
         }
         onDispose {
-            blur.followers.remove(key)
-            blur.levels.remove(key)
+            blur.remove(key)
         }
     }
     return true

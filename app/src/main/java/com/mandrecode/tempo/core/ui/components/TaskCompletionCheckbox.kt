@@ -9,16 +9,17 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -64,11 +65,16 @@ fun TaskCompletionCheckbox(
             if (isCompleted) R.string.mark_as_not_completed else R.string.mark_as_completed,
         )
 
-    val checkboxRadius by animateDpAsState(
-        targetValue = if (isCompleted) (size * COMPLETED_RADIUS_FRACTION) else (size * UNCOMPLETED_RADIUS_FRACTION),
-        animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium),
-        label = "checkbox_radius",
-    )
+    val checkboxRadius =
+        animateDpAsState(
+            targetValue = if (isCompleted) (size * COMPLETED_RADIUS_FRACTION) else (size * UNCOMPLETED_RADIUS_FRACTION),
+            animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium),
+            label = "checkbox_radius",
+        )
+    val checkboxShape =
+        remember(checkboxRadius) {
+            AnimatedRoundedCornerShape(topStart = { checkboxRadius.value })
+        }
     val checkboxScale by animateFloatAsState(
         targetValue = if (isCompleted) COMPLETED_SCALE else UNCOMPLETED_SCALE,
         animationSpec = spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium),
@@ -87,14 +93,14 @@ fun TaskCompletionCheckbox(
                 }.graphicsLayer {
                     scaleX = checkboxScale
                     scaleY = checkboxScale
-                }.clip(RoundedCornerShape(checkboxRadius))
+                }.clip(checkboxShape)
                 .clickable {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onToggle()
                 },
         contentAlignment = Alignment.Center,
     ) {
-        TaskCheckboxBackground(size = size, radius = checkboxRadius, isCompleted = isCompleted)
+        TaskCheckboxBackground(size = size, shape = checkboxShape, isCompleted = isCompleted)
         if (isCompleted) {
             Icon(
                 imageVector = Icons.Filled.Check,
@@ -109,7 +115,7 @@ fun TaskCompletionCheckbox(
 @Composable
 private fun TaskCheckboxBackground(
     size: Dp,
-    radius: Dp,
+    shape: Shape,
     isCompleted: Boolean,
 ) {
     val bgColor =
@@ -118,7 +124,6 @@ private fun TaskCheckboxBackground(
         } else {
             MaterialTheme.colorScheme.onSurface.copy(alpha = UNCOMPLETED_BG_ALPHA)
         }
-    val shape = RoundedCornerShape(radius)
     Box(
         modifier =
             Modifier

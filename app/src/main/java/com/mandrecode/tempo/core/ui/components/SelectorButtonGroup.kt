@@ -189,17 +189,21 @@ private fun labelsFit(
     val textMeasurer = rememberTextMeasurer()
     val style = MaterialTheme.typography.labelLarge
     val density = LocalDensity.current
-    val chrome = SelectorContentPadding * 2 + if (hasIcon) SelectorIconSize + SelectorIconGap else 0.dp
-    val widest =
-        labels.maxOfOrNull { text ->
-            with(density) {
-                textMeasurer
-                    .measure(text, style, maxLines = 1)
-                    .size.width
-                    .toDp()
-            }
-        } ?: 0.dp
-    return widest + chrome <= share
+    val requiredWidth =
+        remember(textMeasurer, labels, style, density, hasIcon) {
+            val chrome = SelectorContentPadding * 2 + if (hasIcon) SelectorIconSize + SelectorIconGap else 0.dp
+            val widest =
+                labels.maxOfOrNull { text ->
+                    with(density) {
+                        textMeasurer
+                            .measure(text, style, maxLines = 1)
+                            .size.width
+                            .toDp()
+                    }
+                } ?: 0.dp
+            widest + chrome
+        }
+    return requiredWidth <= share
 }
 
 /** The same connected buttons, each as wide as its label, in a row that scrolls. */

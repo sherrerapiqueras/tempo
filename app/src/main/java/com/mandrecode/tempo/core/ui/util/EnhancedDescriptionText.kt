@@ -10,10 +10,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -38,6 +35,10 @@ private val LINK_PATTERN =
                 """(?<![@/:])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}(?:/[^\s<>()]*)?)""",
     )
 
+private class TextLayoutResultHolder(
+    var value: TextLayoutResult? = null,
+)
+
 @Composable
 fun EnhancedDescriptionText(
     text: String,
@@ -54,7 +55,7 @@ fun EnhancedDescriptionText(
         remember(text, linkColor) {
             buildEnhancedDescriptionText(text = text, linkColor = linkColor)
         }
-    var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val textLayoutResult = remember { TextLayoutResultHolder() }
 
     Text(
         text = annotatedText,
@@ -63,7 +64,7 @@ fun EnhancedDescriptionText(
         maxLines = maxLines,
         overflow = overflow,
         onTextLayout = { layoutResult ->
-            textLayoutResult = layoutResult
+            textLayoutResult.value = layoutResult
             onTextLayout(layoutResult)
         },
         modifier =
@@ -71,7 +72,7 @@ fun EnhancedDescriptionText(
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     val up = waitForUpOrCancellation() ?: return@awaitEachGesture
-                    val layoutResult = textLayoutResult ?: return@awaitEachGesture
+                    val layoutResult = textLayoutResult.value ?: return@awaitEachGesture
                     val offset = layoutResult.getOffsetForPosition(up.position)
                     val uri =
                         annotatedText

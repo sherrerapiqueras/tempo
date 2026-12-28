@@ -45,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import com.mandrecode.tempo.core.domain.model.TempoTab
 import com.mandrecode.tempo.core.ui.adaptive.currentWindowWidthDp
+import com.mandrecode.tempo.core.ui.components.AnimatedRoundedCornerShape
 import com.mandrecode.tempo.core.ui.glass.glass
 import com.mandrecode.tempo.core.ui.outlinedIconRes
 import com.mandrecode.tempo.core.ui.selectedIconRes
@@ -175,13 +176,13 @@ private fun ExpandedRailPill(
     val selectedIndex = items.indexOfFirst { currentRoute == it.route }
     var isSelectedPressed by remember { mutableStateOf(false) }
     LaunchedEffect(selectedIndex) { isSelectedPressed = false }
-    val indicatorCornerRadius by rememberIndicatorCornerRadius(isSelectedPressed)
+    val indicatorCornerRadius = rememberIndicatorCornerRadius(isSelectedPressed)
 
     NavPillIndicatorContainer(
         selectedIndex = selectedIndex,
         axis = IndicatorAxis.Vertical,
         indicatorColor = MaterialTheme.colorScheme.primary,
-        cornerRadius = indicatorCornerRadius,
+        cornerRadiusProvider = { indicatorCornerRadius.value },
         modifier =
             Modifier
                 .width(FloatingRailExpandedSurfaceWidth)
@@ -218,13 +219,13 @@ private fun CompactRailPill(
     val selectedIndex = items.indexOfFirst { currentRoute == it.route }
     var isSelectedPressed by remember { mutableStateOf(false) }
     LaunchedEffect(selectedIndex) { isSelectedPressed = false }
-    val indicatorCornerRadius by rememberIndicatorCornerRadius(isSelectedPressed)
+    val indicatorCornerRadius = rememberIndicatorCornerRadius(isSelectedPressed)
 
     NavPillIndicatorContainer(
         selectedIndex = selectedIndex,
         axis = IndicatorAxis.Vertical,
         indicatorColor = MaterialTheme.colorScheme.primary,
-        cornerRadius = indicatorCornerRadius,
+        cornerRadiusProvider = { indicatorCornerRadius.value },
         modifier = Modifier.padding(horizontal = FloatingToolbarRailSurfacePadding, vertical = 12.dp),
     ) { slotModifier ->
         Column(
@@ -259,13 +260,13 @@ private fun BottomBarPill(
     val selectedIndex = items.indexOfFirst { currentRoute == it.route }
     var isSelectedPressed by remember { mutableStateOf(false) }
     LaunchedEffect(selectedIndex) { isSelectedPressed = false }
-    val indicatorCornerRadius by rememberIndicatorCornerRadius(isSelectedPressed)
+    val indicatorCornerRadius = rememberIndicatorCornerRadius(isSelectedPressed)
 
     NavPillIndicatorContainer(
         selectedIndex = selectedIndex,
         axis = IndicatorAxis.Horizontal,
         indicatorColor = MaterialTheme.colorScheme.primary,
-        cornerRadius = indicatorCornerRadius,
+        cornerRadiusProvider = { indicatorCornerRadius.value },
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
     ) { slotModifier ->
         Row(
@@ -334,12 +335,13 @@ private fun ToolbarNavigationButton(
 
     val contentColor = navigationItemContentColor(selected)
     val title = stringResource(item.titleRes)
+    val shape = remember(cornerRadius) { AnimatedRoundedCornerShape({ cornerRadius.value }) }
 
     Surface(
         onClick = onClick,
         modifier = modifier.height(FloatingToolbarItemSize).widthIn(min = FloatingToolbarItemSize),
         interactionSource = interactionSource,
-        shape = RoundedCornerShape(cornerRadius.value),
+        shape = shape,
         color = Color.Transparent,
         contentColor = contentColor,
     ) {
@@ -419,6 +421,7 @@ private fun ExpandedRailNavigationRow(
         if (selected) currentOnPressedChange(isPressed)
     }
     val contentColor = navigationItemContentColor(selected)
+    val shape = remember(cornerRadius) { AnimatedRoundedCornerShape({ cornerRadius.value }) }
 
     Surface(
         onClick = onClick,
@@ -427,7 +430,7 @@ private fun ExpandedRailNavigationRow(
                 .fillMaxWidth()
                 .height(FloatingToolbarItemSize),
         interactionSource = interactionSource,
-        shape = RoundedCornerShape(cornerRadius.value),
+        shape = shape,
         color = Color.Transparent,
         contentColor = contentColor,
     ) {

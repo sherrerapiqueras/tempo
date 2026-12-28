@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +27,7 @@ import kotlin.math.abs
 
 private val SIDE_SHEET_WIDTH = 412.dp
 
+@Stable
 internal class TempoModalSheetState(
     val direction: TempoModalSheetDirection,
     private val maxSheetHeightState: State<Dp>,
@@ -49,7 +51,6 @@ internal class TempoModalSheetState(
     val dismissing: MutableState<Boolean> = mutableStateOf(false)
     val showDiscardDialog: MutableState<Boolean> = mutableStateOf(false)
     val forceDismiss: MutableState<Boolean> = mutableStateOf(false)
-    val isExpandedToStatusBar: MutableState<Boolean> = mutableStateOf(false)
 
     private var animationJob: Job? = null
 
