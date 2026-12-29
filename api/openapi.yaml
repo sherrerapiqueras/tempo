@@ -31,7 +31,7 @@ info:
 
 servers:
   - url: https://api.tempo.mandrecode.com
-    description: Production API (EU, provisioned in #651)
+    description: "Production API (EU, provisioned in #651)"
   - url: https://tempo-backend-testing-igifxy6tfq-ew.a.run.app
     description: Testing API (EU Cloud Run europe-west1)
   - url: http://localhost:8080
