@@ -1,6 +1,7 @@
 package com.mandrecode.tempo.features.tasks.domain.usecase
 
 import com.mandrecode.tempo.core.domain.model.ScheduleResult
+import com.mandrecode.tempo.core.domain.repository.SyncProvenanceStore
 import com.mandrecode.tempo.core.domain.util.FractionalRank
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskAttachmentRepository
@@ -24,6 +25,7 @@ class RollOverduePeriodicTaskUseCase
         private val taskRepository: TaskRepository,
         private val taskReminderScheduler: TaskReminderScheduler,
         private val taskAttachmentRepository: TaskAttachmentRepository,
+        private val syncProvenanceStore: SyncProvenanceStore,
     ) {
         sealed class Result {
             data object NotApplicable : Result()
@@ -166,7 +168,12 @@ class RollOverduePeriodicTaskUseCase
             currentTask: Task,
             nextReminderDate: LocalDateTime,
         ): TransactionResult {
-            val target = resolveNextSpawnTarget(currentTask) { taskRepository.getTaskByUid(it) }
+            val target =
+                resolveNextSpawnTarget(
+                    sourceTask = currentTask,
+                    findByUid = { taskRepository.getTaskByUid(it) },
+                    isTombstoneSynced = { syncProvenanceStore.hasTombstoneSynced(it, TABLE_TASKS) },
+                )
             return when (target) {
                 is SpawnTarget.Reuse -> {
                     taskRepository.updateTaskNextInstanceId(currentTask.id, target.existing.id)
@@ -282,6 +289,10 @@ class RollOverduePeriodicTaskUseCase
             val result = taskReminderScheduler.schedule(task)
             if (result is ScheduleResult.Skipped) taskReminderScheduler.cancel(task)
             return result
+        }
+
+        private companion object {
+            const val TABLE_TASKS = "tasks"
         }
     }
 

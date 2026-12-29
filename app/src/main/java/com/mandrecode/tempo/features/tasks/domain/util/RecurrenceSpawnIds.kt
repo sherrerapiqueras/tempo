@@ -45,13 +45,14 @@ sealed interface SpawnTarget {
 /**
  * Resolves the next recurring spawn target starting from [sourceTask]'s current `spawnEpoch`.
  *
- * Skips any existing row at a candidate deterministic UUIDv5 that is no longer a reusable active
- * periodic parent (completed, non-periodic, or subtask) by advancing `epoch`, avoiding both
- * unintended reuse and `SQLiteConstraintException` on `index_tasks_uid`.
+ * Skips any candidate deterministic UUIDv5 that is already taken by a non-reusable task row
+ * (completed, non-periodic, or subtask) or by a synced deletion tombstone by advancing `epoch`,
+ * avoiding unintended reuse, `SQLiteConstraintException`, and server delete-wins resurrection.
  */
 suspend fun resolveNextSpawnTarget(
     sourceTask: Task,
     findByUid: suspend (String) -> Task?,
+    isTombstoneSynced: suspend (String) -> Boolean = { false },
 ): SpawnTarget {
     if (sourceTask.uid.isBlank()) {
         return SpawnTarget.CreateNew(uid = UNSET_UID, resolvedEpoch = sourceTask.spawnEpoch)
@@ -62,11 +63,14 @@ suspend fun resolveNextSpawnTarget(
         val candidateUid = RecurrenceSpawnIds.nextOccurrenceUid(sourceTask.uid, epoch)
         val existing = findByUid(candidateUid)
         when {
-            existing == null -> {
+            existing == null && !isTombstoneSynced(candidateUid) -> {
                 resolved = SpawnTarget.CreateNew(uid = candidateUid, resolvedEpoch = epoch)
             }
 
-            !existing.isCompleted && existing.parentTaskId == null && existing.periodicity != null -> {
+            existing != null &&
+                !existing.isCompleted &&
+                existing.parentTaskId == null &&
+                existing.periodicity != null -> {
                 resolved = SpawnTarget.Reuse(existing = existing, resolvedEpoch = epoch)
             }
 

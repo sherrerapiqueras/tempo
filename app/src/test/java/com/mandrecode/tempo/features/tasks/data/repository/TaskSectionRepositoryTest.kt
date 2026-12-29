@@ -89,6 +89,29 @@ class TaskSectionRepositoryTest {
         }
 
     @Test
+    fun `createSection after colliding section rebalances siblings before inserting once`() =
+        runTest {
+            coEvery { sectionDao.getSectionsByCategorySync(3L) } returns
+                listOf(
+                    TaskSectionEntity(id = 1L, categoryId = 3L, name = "S1", rank = "a0"),
+                    TaskSectionEntity(id = 2L, categoryId = 3L, name = "S2", rank = "a0"),
+                )
+            coEvery { sectionDao.insertSection(any()) } returns 12L
+
+            val id = repository.createSection(3L, "Middle", afterSectionId = 1L)
+
+            assertThat(id).isEqualTo(12L)
+            val insertedSlot = slot<TaskSectionEntity>()
+            coVerify(exactly = 1) { sectionDao.insertSection(capture(insertedSlot)) }
+            coVerify(exactly = 0) { sectionDao.getSectionById(12L) }
+            coVerify(exactly = 0) { sectionDao.updateRank(12L, any()) }
+            val rankSlot = slot<String>()
+            coVerify(exactly = 1) { sectionDao.updateRank(2L, capture(rankSlot)) }
+            assertThat(insertedSlot.captured.rank).isGreaterThan("a0")
+            assertThat(insertedSlot.captured.rank).isLessThan(rankSlot.captured)
+        }
+
+    @Test
     fun `createSection starts at first key in a category without sections`() =
         runTest {
             coEvery { sectionDao.getSectionsByCategorySync(3L) } returns emptyList()

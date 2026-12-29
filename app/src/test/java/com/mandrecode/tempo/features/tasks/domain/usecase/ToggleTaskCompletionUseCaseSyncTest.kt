@@ -160,4 +160,64 @@ class ToggleTaskCompletionUseCaseSyncTest {
             coVerify { taskRepository.updateTask(match { it.id == 1L && it.spawnEpoch == 1 }) }
             coVerify(exactly = 0) { taskReminderScheduler.schedule(match { it.id == 99L }) }
         }
+
+    @Test
+    fun `completing periodic task skips synced tombstone at epoch 0 and spawns epoch 1`() =
+        runTest {
+            val sourceUid = "550e8400-e29b-41d4-a716-446655440000"
+            val task =
+                Task(
+                    id = 1L,
+                    uid = sourceUid,
+                    spawnEpoch = 0,
+                    title = "Recurring",
+                    description = "",
+                    periodicity = Periodicity.DAILY,
+                    reminderDate = LocalDateTime(2030, 6, 15, 10, 0),
+                )
+            val epoch0Uid = RecurrenceSpawnIds.nextOccurrenceUid(sourceUid, spawnEpoch = 0)
+            val epoch1Uid = RecurrenceSpawnIds.nextOccurrenceUid(sourceUid, spawnEpoch = 1)
+            val parentSlot = slot<Task>()
+
+            coEvery { taskRepository.getSubtasksSync(1L) } returns emptyList()
+            coEvery { taskRepository.getTaskByUid(epoch0Uid) } returns null
+            coEvery { syncProvenanceStore.hasTombstoneSynced(epoch0Uid, "tasks") } returns true
+            coEvery { taskRepository.getTaskByUid(epoch1Uid) } returns null
+            coEvery { syncProvenanceStore.hasTombstoneSynced(epoch1Uid, "tasks") } returns false
+            coEvery { taskRepository.insertTask(capture(parentSlot)) } returns 10L
+
+            useCase(task)
+
+            assertThat(parentSlot.captured.uid).isEqualTo(epoch1Uid)
+            coVerify { taskRepository.updateTask(match { it.id == 1L && it.spawnEpoch == 1 }) }
+        }
+
+    @Test
+    fun `detaching periodic completion reads freshest task before incrementing spawnEpoch`() =
+        runTest {
+            val sourceUid = "550e8400-e29b-41d4-a716-446655440000"
+            val staleUiSnapshot =
+                Task(
+                    id = 1L,
+                    uid = sourceUid,
+                    spawnEpoch = 0,
+                    title = "Archived",
+                    description = "",
+                    isCompleted = true,
+                    completedAt = LocalDateTime(2024, 6, 15, 10, 0),
+                    nextInstanceId = 10L,
+                )
+            val persisted = staleUiSnapshot.copy(spawnEpoch = 2)
+            val epoch2Uid = RecurrenceSpawnIds.nextOccurrenceUid(sourceUid, spawnEpoch = 2)
+
+            coEvery { taskRepository.getTaskById(1L) } returns persisted
+            coEvery { taskRepository.getTaskById(10L) } returns
+                Task(id = 10L, uid = epoch2Uid, title = "Next", description = "")
+            coEvery { taskRepository.getSubtasksSync(1L) } returns emptyList()
+            coEvery { syncProvenanceStore.hasRecordSynced(epoch2Uid, "tasks") } returns true
+
+            useCase(staleUiSnapshot)
+
+            coVerify { taskRepository.updateTask(match { it.id == 1L && it.spawnEpoch == 3 }) }
+        }
 }

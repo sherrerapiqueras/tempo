@@ -59,25 +59,17 @@ class TaskSectionRepositoryImpl
                             TaskSectionEntity(categoryId = categoryId, name = name, rank = candidate),
                         )
                     }
-                    // Collision or length guard: insert then rebalance the category's sections.
-                    val newId =
-                        sectionDao.insertSection(
-                            TaskSectionEntity(
-                                categoryId = categoryId,
-                                name = name,
-                                rank = FractionalRank.after(existing.lastOrNull()?.rank),
-                            ),
-                        )
-                    val ordered = existing.toMutableList()
-                    val inserted = sectionDao.getSectionById(newId)
-                    if (inserted != null) {
-                        ordered.add(anchorIndex + 1, inserted)
-                        val ranks = FractionalRank.generateNKeys(ordered.size)
-                        ordered.zip(ranks).forEach { (section, rank) ->
-                            if (section.rank != rank) sectionDao.updateRank(section.id, rank)
-                        }
+                    // Collision or length guard: rebalance existing sections around the new slot
+                    // before inserting so the new section is written once with its final rank.
+                    val ranks = FractionalRank.generateNKeys(existing.size + 1)
+                    val insertSlot = anchorIndex + 1
+                    existing.forEachIndexed { index, section ->
+                        val targetRank = ranks[if (index < insertSlot) index else index + 1]
+                        if (section.rank != targetRank) sectionDao.updateRank(section.id, targetRank)
                     }
-                    newId
+                    sectionDao.insertSection(
+                        TaskSectionEntity(categoryId = categoryId, name = name, rank = ranks[insertSlot]),
+                    )
                 } else {
                     val nextRank = FractionalRank.after(existing.lastOrNull()?.rank)
                     sectionDao.insertSection(

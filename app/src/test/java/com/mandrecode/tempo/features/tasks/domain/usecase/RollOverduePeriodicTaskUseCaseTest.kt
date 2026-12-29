@@ -5,6 +5,7 @@ import com.mandrecode.tempo.core.domain.model.DayOfWeek
 import com.mandrecode.tempo.core.domain.model.MonthDayOption
 import com.mandrecode.tempo.core.domain.model.Periodicity
 import com.mandrecode.tempo.core.domain.model.ScheduleResult
+import com.mandrecode.tempo.core.domain.repository.SyncProvenanceStore
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskAttachmentRepository
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskRepository
@@ -22,6 +23,7 @@ import org.junit.Test
 
 class RollOverduePeriodicTaskUseCaseTest {
     private val taskAttachmentRepository = mockk<TaskAttachmentRepository>(relaxed = true)
+    private val syncProvenanceStore = mockk<SyncProvenanceStore>(relaxed = true)
     private lateinit var useCase: RollOverduePeriodicTaskUseCase
     private lateinit var taskRepository: TaskRepository
     private lateinit var taskReminderScheduler: TaskReminderScheduler
@@ -37,9 +39,16 @@ class RollOverduePeriodicTaskUseCaseTest {
         }
         coEvery { taskRepository.getTaskByUid(any()) } returns null
         coEvery { taskRepository.getMaxSubtaskRank(any()) } returns null
+        coEvery { syncProvenanceStore.hasTombstoneSynced(any(), any()) } returns false
         coEvery { taskRepository.insertTask(any()) } returns 10L
 
-        useCase = RollOverduePeriodicTaskUseCase(taskRepository, taskReminderScheduler, taskAttachmentRepository)
+        useCase =
+            RollOverduePeriodicTaskUseCase(
+                taskRepository,
+                taskReminderScheduler,
+                taskAttachmentRepository,
+                syncProvenanceStore,
+            )
     }
 
     @Test
@@ -500,6 +509,31 @@ class RollOverduePeriodicTaskUseCaseTest {
             coVerify { taskRepository.updateTask(capture(updatedOriginalSlot)) }
             assertThat(updatedOriginalSlot.captured.spawnEpoch).isEqualTo(1)
             coVerify(exactly = 0) { taskReminderScheduler.schedule(match { it.id == 77L }) }
+        }
+
+    @Test
+    fun `rollover skips synced tombstone at epoch 0 and advances spawnEpoch to 1`() =
+        runTest {
+            val now = LocalDateTime(2026, 4, 25, 10, 0)
+            val parentUid = "11111111-1111-4111-8111-111111111111"
+            val overdueTask = overdueTask().copy(uid = parentUid, spawnEpoch = 0)
+            val epoch0Uid = RecurrenceSpawnIds.nextOccurrenceUid(parentUid, 0)
+            val epoch1Uid = RecurrenceSpawnIds.nextOccurrenceUid(parentUid, 1)
+            val insertedParentSlot = slot<Task>()
+            val updatedOriginalSlot = slot<Task>()
+            coEvery { taskRepository.getTaskById(1L) } returns overdueTask
+            coEvery { taskRepository.getTaskByUid(epoch0Uid) } returns null
+            coEvery { syncProvenanceStore.hasTombstoneSynced(epoch0Uid, "tasks") } returns true
+            coEvery { taskRepository.getTaskByUid(epoch1Uid) } returns null
+            coEvery { taskRepository.getSubtasksSync(1L) } returns emptyList()
+            coEvery { taskRepository.insertTask(capture(insertedParentSlot)) } returns 10L
+
+            val result = useCase(overdueTask, now)
+
+            assertThat(result).isInstanceOf(RollOverduePeriodicTaskUseCase.Result.CreatedNextInstance::class.java)
+            assertThat(insertedParentSlot.captured.uid).isEqualTo(epoch1Uid)
+            coVerify { taskRepository.updateTask(capture(updatedOriginalSlot)) }
+            assertThat(updatedOriginalSlot.captured.spawnEpoch).isEqualTo(1)
         }
 
     private fun overdueTask(
