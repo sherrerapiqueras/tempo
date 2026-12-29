@@ -98,3 +98,24 @@ output "neon_migrator_password" {
   value       = neon_project.this.database_password
   sensitive   = true
 }
+
+output "eu_log_bucket_name" {
+  description = "Full resource name of the EU regional Cloud Logging bucket."
+  value       = google_logging_project_bucket_config.eu_logs.id
+}
+
+output "notification_channel_name" {
+  description = "Resource name of the maintainer email Cloud Monitoring notification channel."
+  value       = google_monitoring_notification_channel.maintainer_email.name
+}
+
+output "uptime_check_id" {
+  description = "ID of the Cloud Monitoring HTTP uptime check."
+  value       = google_monitoring_uptime_check_config.backend_health.uptime_check_id
+}
+
+output "billing_budget_name" {
+  description = "Resource name of the monthly GCP billing budget (embeds billing account ID)."
+  value       = google_billing_budget.monthly.name
+  sensitive   = true
+}

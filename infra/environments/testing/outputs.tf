@@ -78,3 +78,20 @@ output "neon_migrator_password" {
   value     = module.env.neon_migrator_password
   sensitive = true
 }
+
+output "eu_log_bucket_name" {
+  value = module.env.eu_log_bucket_name
+}
+
+output "notification_channel_name" {
+  value = module.env.notification_channel_name
+}
+
+output "uptime_check_id" {
+  value = module.env.uptime_check_id
+}
+
+output "billing_budget_name" {
+  value     = module.env.billing_budget_name
+  sensitive = true
+}

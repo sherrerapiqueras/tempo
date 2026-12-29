@@ -96,6 +96,8 @@ jobs:
       TF_VAR_state_bucket_name: ${{ vars.TOFU_STATE_BUCKET_TESTING }}
       TF_VAR_neon_org_id: ${{ vars.NEON_ORG_ID || '' }}
       TF_VAR_state_passphrase: ${{ secrets.TOFU_STATE_PASSPHRASE_TESTING }}
+      TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
+      TF_VAR_billing_account_id: ${{ secrets.GCP_BILLING_ACCOUNT_ID }}
       NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
       TOFU_STATE_BUCKET: ${{ vars.TOFU_STATE_BUCKET_TESTING }}
     steps:
@@ -105,8 +107,8 @@ jobs:
       - name: Verify required secrets are present
         run: |
           set -euo pipefail
-          if [[ -z "$TF_VAR_state_passphrase" || -z "$NEON_API_KEY" ]]; then
-            echo "::error::Missing TOFU_STATE_PASSPHRASE_TESTING or NEON_API_KEY secret"
+          if [[ -z "$TF_VAR_state_passphrase" || -z "$NEON_API_KEY" || -z "$TF_VAR_alert_email" || -z "$TF_VAR_billing_account_id" ]]; then
+            echo "::error::Missing TOFU_STATE_PASSPHRASE_TESTING, NEON_API_KEY, ALERT_EMAIL, or GCP_BILLING_ACCOUNT_ID secret"
             exit 1
           fi
 
@@ -164,6 +166,8 @@ jobs:
       TF_VAR_state_bucket_name: ${{ vars.TOFU_STATE_BUCKET_TESTING }}
       TF_VAR_neon_org_id: ${{ vars.NEON_ORG_ID || '' }}
       TF_VAR_state_passphrase: ${{ secrets.TOFU_STATE_PASSPHRASE_TESTING }}
+      TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
+      TF_VAR_billing_account_id: ${{ secrets.GCP_BILLING_ACCOUNT_ID }}
       NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
       TOFU_STATE_BUCKET: ${{ vars.TOFU_STATE_BUCKET_TESTING }}
     steps:
@@ -176,8 +180,8 @@ jobs:
           APPLY_SA: ${{ vars.GCP_INFRA_APPLY_SA }}
         run: |
           set -euo pipefail
-          if [[ -z "$WIF_PROVIDER" || -z "$APPLY_SA" || -z "$TF_VAR_state_passphrase" || -z "$NEON_API_KEY" ]]; then
-            echo "::error::Missing apply WIF variables or required secrets (TOFU_STATE_PASSPHRASE_TESTING / NEON_API_KEY)"
+          if [[ -z "$WIF_PROVIDER" || -z "$APPLY_SA" || -z "$TF_VAR_state_passphrase" || -z "$NEON_API_KEY" || -z "$TF_VAR_alert_email" || -z "$TF_VAR_billing_account_id" ]]; then
+            echo "::error::Missing apply WIF variables or required secrets (TOFU_STATE_PASSPHRASE_TESTING / NEON_API_KEY / ALERT_EMAIL / GCP_BILLING_ACCOUNT_ID)"
             exit 1
           fi
 

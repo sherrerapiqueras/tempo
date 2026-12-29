@@ -1,18 +1,22 @@
 locals {
   infra_apply_project_roles = toset([
     "roles/serviceusage.serviceUsageAdmin",
+    "roles/serviceusage.serviceUsageConsumer",
     "roles/iam.serviceAccountAdmin",
     "roles/iam.workloadIdentityPoolAdmin",
     "roles/resourcemanager.projectIamAdmin",
     "roles/artifactregistry.admin",
     "roles/run.admin",
     "roles/iam.roleAdmin",
+    "roles/logging.configWriter",
+    "roles/monitoring.admin",
   ])
 
   infra_plan_project_roles = toset([
     "roles/viewer",
     "roles/iam.securityReviewer",
     "roles/secretmanager.viewer",
+    "roles/serviceusage.serviceUsageConsumer",
   ])
 }
 
@@ -169,6 +173,9 @@ resource "google_service_account_iam_member" "infra_apply_act_as_migrator" {
 
 # Bucket-scoped admin strictly on the OpenTofu state bucket so CI apply can manage
 # both state objects and bucket-level IAM bindings without project-wide storage.admin.
+# Note: Billing Account IAM (roles/billing.viewer for github-infra-plan and
+# roles/billing.costsManager for github-infra-apply) must be granted once out-of-band
+# at the billing account scope (project-level IAM cannot grant billing account roles).
 resource "google_storage_bucket_iam_member" "infra_apply_state_admin" {
   bucket = var.state_bucket_name
   role   = "roles/storage.admin"
