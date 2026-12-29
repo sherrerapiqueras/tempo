@@ -5,6 +5,7 @@ import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.core.data.entity.TaskEntity
 import com.mandrecode.tempo.core.data.local.TempoDatabase
 import com.mandrecode.tempo.core.data.local.dao.TaskDao
+import com.mandrecode.tempo.core.domain.model.UNSET_TIMESTAMP
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.model.TaskDeletionSnapshot
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskRepository
@@ -338,8 +339,27 @@ class TaskRepositoryTest {
         runTest {
             val rootUid = "11111111-1111-4111-8111-111111111111"
             val childUid = "22222222-2222-4222-8222-222222222222"
-            val root = Task(id = 30L, title = "Root", description = "", uid = rootUid)
-            val child = Task(id = 31L, title = "Child", description = "", parentTaskId = 30L, uid = childUid)
+            val root =
+                Task(
+                    id = 30L,
+                    title = "Root",
+                    description = "",
+                    uid = rootUid,
+                    spawnEpoch = 3,
+                    createdAt = 1_000L,
+                    updatedAt = 2_000L,
+                )
+            val child =
+                Task(
+                    id = 31L,
+                    title = "Child",
+                    description = "",
+                    parentTaskId = 30L,
+                    uid = childUid,
+                    spawnEpoch = 1,
+                    createdAt = 1_100L,
+                    updatedAt = 2_100L,
+                )
             coEvery { taskDao.getTasksByIds(listOf(30L, 31L)) } returns emptyList()
             coEvery { database.tombstoneDao().isSynced(rootUid, "tasks") } returns true
             coEvery { database.tombstoneDao().isSynced(childUid, "tasks") } returns true
@@ -356,8 +376,14 @@ class TaskRepositoryTest {
                         val insertedChild = inserted.first { it.id == 31L }
                         insertedRoot.uid != rootUid &&
                             uuidV4.matches(insertedRoot.uid) &&
+                            insertedRoot.createdAt == UNSET_TIMESTAMP &&
+                            insertedRoot.updatedAt == UNSET_TIMESTAMP &&
+                            insertedRoot.spawnEpoch == 0 &&
                             insertedChild.uid != childUid &&
                             uuidV4.matches(insertedChild.uid) &&
+                            insertedChild.createdAt == UNSET_TIMESTAMP &&
+                            insertedChild.updatedAt == UNSET_TIMESTAMP &&
+                            insertedChild.spawnEpoch == 0 &&
                             insertedChild.parentTaskId == 30L
                     },
                 )

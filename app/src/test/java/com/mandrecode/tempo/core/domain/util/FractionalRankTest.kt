@@ -96,5 +96,39 @@ class FractionalRankTest {
         assertThat(FractionalRank.isValid("")).isFalse()
         assertThat(FractionalRank.isValid("a 0")).isFalse()
         assertThat(FractionalRank.isValid("a".repeat(FractionalRank.MAX_CONTRACT_LENGTH + 1))).isFalse()
+        assertThat(FractionalRank.isValid("1")).isFalse()
+        assertThat(FractionalRank.isValid("b0")).isFalse()
+        assertThat(FractionalRank.isValid("a00")).isFalse()
+        assertThat(FractionalRank.isValid("a-0")).isFalse()
+        assertThat(FractionalRank.isValid("A00000000000000000000000000")).isFalse()
+
+        assertThat(FractionalRank.isValid("a0")).isTrue()
+        assertThat(FractionalRank.isValid("Zz")).isTrue()
+        assertThat(FractionalRank.isValid("b00")).isTrue()
+        assertThat(FractionalRank.isValid("a0V")).isTrue()
+    }
+
+    @Test
+    fun givenBloatedOrCollidingSlice_whenRebalanceSliceCalled_thenShortensAndStaysBounded() {
+        val prev = "a0"
+        var bloated = "a1"
+        while (bloated.length <= FractionalRank.MAX_RANK_LENGTH) {
+            bloated = FractionalRank.between(prev, bloated)
+        }
+
+        val shortened = FractionalRank.rebalanceSlice(listOf("a0", bloated, "a5"), count = 3)
+        assertThat(shortened).hasSize(3)
+        assertThat(shortened.first()).isEqualTo("a0")
+        assertThat(shortened.last()).isEqualTo("a5")
+        assertThat(shortened[1]).isGreaterThan("a0")
+        assertThat(shortened[1]).isLessThan("a5")
+        assertThat(shortened.all { it.length <= FractionalRank.MAX_RANK_LENGTH }).isTrue()
+
+        val tied = FractionalRank.rebalanceSlice(listOf("a5", "a5", "a5"), count = 3)
+        assertThat(tied).hasSize(3)
+        assertThat(tied[0]).isEqualTo("a5")
+        assertThat(tied[0]).isLessThan(tied[1])
+        assertThat(tied[1]).isLessThan(tied[2])
+        assertThat(tied.last()).isLessThan("a6")
     }
 }

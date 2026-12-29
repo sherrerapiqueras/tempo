@@ -106,7 +106,7 @@ class MergePlanner
             val localByName = local.categories.associateBy { it.name }
             val localIdByUid = local.categories.idByUid({ it.uid }) { it.id }
             var lastRank = local.categories.maxOfOrNull { it.rank }
-            incoming.categories.sortedWith(compareBy({ it.rank }, { it.uid })).forEach { category ->
+            incoming.categories.sortedWith(compareBy({ it.rank }, { it.uid }, { it.id })).forEach { category ->
                 if (plan.matchedByIdentity(category.id, category.uid, localIdByUid)) return@forEach
                 val match = localByName[category.name]
                 when {
@@ -158,7 +158,7 @@ class MergePlanner
             val localByUid = local.sections.filter { it.uid != UNSET_UID }.associateBy { it.uid }
             val lastRankByCategory =
                 localByCategory.mapValues { (_, sections) -> sections.maxOf { it.rank } }.toMutableMap()
-            incoming.sections.sortedWith(compareBy({ it.rank }, { it.uid })).forEach { incomingSection ->
+            incoming.sections.sortedWith(compareBy({ it.rank }, { it.uid }, { it.id })).forEach { incomingSection ->
                 // Identity is only reused within the category this section resolves to: a section
                 // claiming the uid of another category's section (an edited file) would hand that
                 // other category's section to this category's tasks. It imports as a new section.
@@ -345,13 +345,13 @@ class MergePlanner
                 ArrayDeque(
                     tasks
                         .filter { it.parentTaskId == null }
-                        .sortedWith(compareBy({ it.categoryId }, { it.rank }, { it.uid })),
+                        .sortedWith(compareBy({ it.categoryId }, { it.rank }, { it.uid }, { it.id })),
                 )
             while (queue.isNotEmpty()) {
                 val task = queue.removeFirst()
                 visit(task)
                 childrenByParent[task.id]
-                    ?.sortedWith(compareBy({ it.rank }, { it.uid }))
+                    ?.sortedWith(compareBy({ it.rank }, { it.uid }, { it.id }))
                     ?.let { queue.addAll(it) }
             }
         }

@@ -5,7 +5,14 @@ import com.mandrecode.tempo.core.domain.util.FractionalRank
 import com.mandrecode.tempo.features.backup.data.model.FocusSessionBackupDto
 import com.mandrecode.tempo.features.backup.data.model.TaskSectionBackupDto
 import com.mandrecode.tempo.features.focus.domain.model.SavedSession
+import com.mandrecode.tempo.features.tasks.domain.model.Category
 import com.mandrecode.tempo.features.tasks.domain.model.TaskSection
+
+internal fun categoryDenseSortOrders(categories: List<Category>): Map<Long, Int> =
+    categories
+        .sortedWith(compareBy<Category>({ !it.isDefault }, { it.rank }, { it.uid }, { it.id }))
+        .mapIndexed { index, category -> category.id to index }
+        .toMap()
 
 internal fun <T> denseSortOrders(
     items: List<T>,

@@ -265,7 +265,17 @@ class TaskRepositoryRoomIntegrationTest {
     @Test
     fun restoreDeletedTasks_afterTombstoneSynced_mintsFreshUidsAndKeepsSyncedTombstone() =
         runTest {
-            val parentId = repository.insertTask(Task(title = "Parent", description = "", categoryId = 1L))
+            val parentId =
+                repository.insertTask(
+                    Task(
+                        title = "Parent",
+                        description = "",
+                        categoryId = 1L,
+                        spawnEpoch = 3,
+                        createdAt = 1_000L,
+                        updatedAt = 2_000L,
+                    ),
+                )
             val childId =
                 repository.insertTask(
                     Task(title = "Child", description = "", categoryId = 1L, parentTaskId = parentId),
@@ -284,6 +294,9 @@ class TaskRepositoryRoomIntegrationTest {
             val restoredParent = requireNotNull(repository.getTaskById(parentId))
             val restoredChild = requireNotNull(repository.getTaskById(childId))
             assertThat(restoredParent.uid).isNotEqualTo(oldParentUid)
+            assertThat(restoredParent.spawnEpoch).isEqualTo(0)
+            assertThat(restoredParent.createdAt).isGreaterThan(1_000L)
+            assertThat(restoredParent.updatedAt).isGreaterThan(2_000L)
             assertThat(restoredChild.uid).isNotEqualTo(oldChildUid)
             assertThat(restoredChild.parentTaskId).isEqualTo(parentId)
             assertThat(tombstoneDao.isSynced(oldParentUid, "tasks")).isTrue()

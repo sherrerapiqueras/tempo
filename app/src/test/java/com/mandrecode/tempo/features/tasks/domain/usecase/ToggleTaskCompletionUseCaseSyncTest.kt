@@ -122,4 +122,42 @@ class ToggleTaskCompletionUseCaseSyncTest {
 
             coVerify { taskRepository.updateTask(match { it.id == 1L && it.spawnEpoch == 0 }) }
         }
+
+    @Test
+    fun `completing periodic task skips completed row at epoch 0 and spawns epoch 1`() =
+        runTest {
+            val sourceUid = "550e8400-e29b-41d4-a716-446655440000"
+            val subUid = "11111111-1111-4111-8111-111111111111"
+            val task =
+                Task(
+                    id = 1L,
+                    uid = sourceUid,
+                    spawnEpoch = 0,
+                    title = "Recurring",
+                    description = "",
+                    periodicity = Periodicity.DAILY,
+                    reminderDate = LocalDateTime(2030, 6, 15, 10, 0),
+                )
+            val subtask = Task(id = 2L, uid = subUid, title = "Step", description = "", parentTaskId = 1L)
+            val epoch0Uid = RecurrenceSpawnIds.nextOccurrenceUid(sourceUid, spawnEpoch = 0)
+            val epoch1Uid = RecurrenceSpawnIds.nextOccurrenceUid(sourceUid, spawnEpoch = 1)
+            val expectedSubUid = RecurrenceSpawnIds.clonedSubtaskUid(epoch1Uid, subUid)
+            val completedEpoch0 =
+                task.copy(id = 99L, uid = epoch0Uid, isCompleted = true, periodicity = null)
+            val parentSlot = slot<Task>()
+            val subtasksSlot = slot<List<Task>>()
+
+            coEvery { taskRepository.getSubtasksSync(1L) } returns listOf(subtask)
+            coEvery { taskRepository.getTaskByUid(epoch0Uid) } returns completedEpoch0
+            coEvery { taskRepository.getTaskByUid(epoch1Uid) } returns null
+            coEvery { taskRepository.insertTask(capture(parentSlot)) } returns 10L
+            coEvery { taskRepository.insertTasks(capture(subtasksSlot)) } returns listOf(11L)
+
+            useCase(task)
+
+            assertThat(parentSlot.captured.uid).isEqualTo(epoch1Uid)
+            assertThat(subtasksSlot.captured.single().uid).isEqualTo(expectedSubUid)
+            coVerify { taskRepository.updateTask(match { it.id == 1L && it.spawnEpoch == 1 }) }
+            coVerify(exactly = 0) { taskReminderScheduler.schedule(match { it.id == 99L }) }
+        }
 }

@@ -6,6 +6,7 @@ import com.mandrecode.tempo.core.data.local.TempoDatabase
 import com.mandrecode.tempo.core.data.local.dao.TaskDao
 import com.mandrecode.tempo.core.data.local.dao.TaskSectionDao
 import com.mandrecode.tempo.core.di.IoDispatcher
+import com.mandrecode.tempo.core.domain.model.UNSET_TIMESTAMP
 import com.mandrecode.tempo.core.domain.util.FractionalRank
 import com.mandrecode.tempo.features.tasks.data.mapper.toDomain
 import com.mandrecode.tempo.features.tasks.data.mapper.toEntity
@@ -114,8 +115,19 @@ class TaskSectionRepositoryImpl
             database.withTransaction {
                 if (sectionDao.getSectionById(snapshot.section.id) == null) {
                     val raw = snapshot.section.toEntity()
-                    val isSynced = database.tombstoneDao().isSynced(raw.uid, TABLE_TASK_SECTIONS)
-                    val entity = if (isSynced) raw.copy(uid = UUID.randomUUID().toString()) else raw
+                    val isSynced =
+                        raw.uid.isNotEmpty() &&
+                            database.tombstoneDao().isSynced(raw.uid, TABLE_TASK_SECTIONS)
+                    val entity =
+                        if (isSynced) {
+                            raw.copy(
+                                uid = UUID.randomUUID().toString(),
+                                createdAt = UNSET_TIMESTAMP,
+                                updatedAt = UNSET_TIMESTAMP,
+                            )
+                        } else {
+                            raw
+                        }
                     sectionDao.insertSection(entity)
                 }
                 if (snapshot.taskIds.isNotEmpty()) {
@@ -148,7 +160,7 @@ class TaskSectionRepositoryImpl
                     taskDao.updateTaskSectionAndRank(taskId, sectionId, candidate)
                 } else {
                     val ordered = others.toMutableList().apply { add(targetIndex, task) }
-                    val ranks = FractionalRank.generateNKeys(ordered.size)
+                    val ranks = FractionalRank.rebalanceSlice(ordered.map { it.rank }, ordered.size)
                     ordered.zip(ranks).forEach { (entity, newRank) ->
                         if (entity.id == taskId || entity.rank != newRank) {
                             taskDao.updateTaskSectionAndRank(entity.id, sectionId, newRank)

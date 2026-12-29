@@ -8,6 +8,7 @@ import com.mandrecode.tempo.core.data.local.TempoDatabase
 import com.mandrecode.tempo.core.data.local.dao.TaskDao
 import com.mandrecode.tempo.core.data.local.dao.TaskSectionDao
 import com.mandrecode.tempo.core.data.local.dao.TombstoneDao
+import com.mandrecode.tempo.core.domain.model.UNSET_TIMESTAMP
 import com.mandrecode.tempo.core.domain.util.FractionalRank
 import com.mandrecode.tempo.features.tasks.domain.model.SectionDeletionSnapshot
 import com.mandrecode.tempo.features.tasks.domain.model.TaskSection
@@ -162,7 +163,16 @@ class TaskSectionRepositoryTest {
     @Test
     fun `restoreDeletedSection mints fresh uid when tombstone is already synced`() =
         runTest {
-            val section = TaskSection(id = 8L, categoryId = 3L, name = "Shopping", rank = "a1", uid = "old-uid")
+            val section =
+                TaskSection(
+                    id = 8L,
+                    categoryId = 3L,
+                    name = "Shopping",
+                    rank = "a1",
+                    uid = "old-uid",
+                    createdAt = 1_000L,
+                    updatedAt = 2_000L,
+                )
             coEvery { sectionDao.getSectionById(8L) } returns null
             coEvery { tombstoneDao.isSynced("old-uid", "task_sections") } returns true
 
@@ -173,7 +183,30 @@ class TaskSectionRepositoryTest {
             assertThat(slot.captured.id).isEqualTo(8L)
             assertThat(slot.captured.uid).isNotEqualTo("old-uid")
             assertThat(slot.captured.uid).isNotEmpty()
+            assertThat(slot.captured.createdAt).isEqualTo(UNSET_TIMESTAMP)
+            assertThat(slot.captured.updatedAt).isEqualTo(UNSET_TIMESTAMP)
             coVerify { taskDao.assignSection(listOf(20L, 21L), 8L, 3L) }
+        }
+
+    @Test
+    fun `moveTaskToSection collision rebalance stays bounded within existing rank gap`() =
+        runTest {
+            val moving = task(id = 30L, sectionId = 9L, rank = "a5")
+            coEvery { taskDao.getTaskById(30L) } returns moving
+            coEvery { sectionDao.getSectionById(8L) } returns TaskSectionEntity(id = 8L, categoryId = 3L, name = "Cat")
+            coEvery { taskDao.getActiveTopLevelTasksInSection(3L, 8L) } returns
+                listOf(
+                    task(id = 20L, sectionId = 8L, rank = "a5"),
+                    task(id = 21L, sectionId = 8L, rank = "a5"),
+                )
+
+            val moved = repository.moveTaskToSection(30L, 8L, 1)
+
+            assertThat(moved).isTrue()
+            val ranks = mutableListOf<String>()
+            val ids = mutableListOf<Long>()
+            coVerify { taskDao.updateTaskSectionAndRank(capture(ids), 8L, capture(ranks)) }
+            assertThat(ranks.all { it >= "a5" && it < "a6" }).isTrue()
         }
 
     @Test

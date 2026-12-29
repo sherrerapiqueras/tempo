@@ -7,7 +7,9 @@ import com.mandrecode.tempo.features.tasks.domain.repository.TaskAttachmentRepos
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskRepository
 import com.mandrecode.tempo.features.tasks.domain.scheduler.TaskReminderScheduler
 import com.mandrecode.tempo.features.tasks.domain.util.RecurrenceSpawnIds
+import com.mandrecode.tempo.features.tasks.domain.util.SpawnTarget
 import com.mandrecode.tempo.features.tasks.domain.util.TaskReminderDateUtil
+import com.mandrecode.tempo.features.tasks.domain.util.resolveNextSpawnTarget
 import jakarta.inject.Inject
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
@@ -164,19 +166,30 @@ class RollOverduePeriodicTaskUseCase
             currentTask: Task,
             nextReminderDate: LocalDateTime,
         ): TransactionResult {
-            val nextUid = RecurrenceSpawnIds.nextOccurrenceUid(currentTask.uid, currentTask.spawnEpoch)
-            val existingByUid = nextUid.takeIf { it.isNotEmpty() }?.let { taskRepository.getTaskByUid(it) }
-            return if (existingByUid != null) {
-                taskRepository.updateTaskNextInstanceId(currentTask.id, existingByUid.id)
-                TransactionResult.Committed(
-                    RolloverCommit(
-                        kind = RolloverCommit.Kind.REUSED,
-                        overdueTask = currentTask.copy(nextInstanceId = existingByUid.id),
-                        nextInstance = existingByUid,
-                    ),
-                )
-            } else {
-                insertNextInstanceWithSubtasks(currentTask, nextReminderDate, nextUid)
+            val target = resolveNextSpawnTarget(currentTask) { taskRepository.getTaskByUid(it) }
+            return when (target) {
+                is SpawnTarget.Reuse -> {
+                    taskRepository.updateTaskNextInstanceId(currentTask.id, target.existing.id)
+                    TransactionResult.Committed(
+                        RolloverCommit(
+                            kind = RolloverCommit.Kind.REUSED,
+                            overdueTask =
+                                currentTask.copy(
+                                    nextInstanceId = target.existing.id,
+                                    spawnEpoch = target.resolvedEpoch,
+                                ),
+                            nextInstance = target.existing,
+                        ),
+                    )
+                }
+
+                is SpawnTarget.CreateNew -> {
+                    insertNextInstanceWithSubtasks(
+                        currentTask.copy(spawnEpoch = target.resolvedEpoch),
+                        nextReminderDate,
+                        target.uid,
+                    )
+                }
             }
         }
 

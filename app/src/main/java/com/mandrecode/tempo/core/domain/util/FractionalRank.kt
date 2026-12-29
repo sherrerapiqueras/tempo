@@ -19,8 +19,11 @@ object FractionalRank {
     const val MAX_RANK_LENGTH = 64
     const val MAX_CONTRACT_LENGTH = 128
 
-    /** Returns `true` when [rank] is non-empty printable ASCII within the OpenAPI length limit. */
-    fun isValid(rank: String): Boolean = rank.length in 1..MAX_CONTRACT_LENGTH && VALID_REGEX.matches(rank)
+    /** Returns `true` when [rank] is a canonical base-62 order key within the OpenAPI length limit. */
+    fun isValid(rank: String): Boolean =
+        rank.length in 1..MAX_CONTRACT_LENGTH &&
+            VALID_REGEX.matches(rank) &&
+            runCatching { validateOrderKey(rank) }.isSuccess
 
     /** Returns a key strictly greater than [prev]. */
     fun after(prev: String?): String = between(prev, null)
@@ -123,6 +126,61 @@ object FractionalRank {
             }
         }
     }
+
+    /**
+     * Rebalances [count] items inside the bounds of [existingRanks] so bloated (>64-char) or
+     * colliding keys are shortened without spilling past neighboring slices.
+     */
+    fun rebalanceSlice(
+        existingRanks: List<String>,
+        count: Int,
+    ): List<String> {
+        require(count >= 0) { "count must be non-negative (was $count)" }
+        return when (count) {
+            0 -> {
+                emptyList()
+            }
+
+            1 -> {
+                val kept = existingRanks.firstOrNull()?.takeIf { isValid(it) && it.length <= MAX_RANK_LENGTH }
+                listOf(kept ?: FIRST_KEY)
+            }
+
+            else -> {
+                computeBoundedSlice(existingRanks, count)
+            }
+        }
+    }
+}
+
+private fun computeBoundedSlice(
+    existingRanks: List<String>,
+    count: Int,
+): List<String> {
+    val valid =
+        existingRanks
+            .filter { FractionalRank.isValid(it) && it.length <= FractionalRank.MAX_RANK_LENGTH }
+            .sorted()
+    val minRank = valid.firstOrNull()
+    val maxRank = valid.lastOrNull()
+    val bounded =
+        when {
+            minRank == null || maxRank == null -> {
+                null
+            }
+
+            minRank < maxRank -> {
+                listOf(minRank) + FractionalRank.generateNKeys(count - 2, start = minRank, end = maxRank) + maxRank
+            }
+
+            else -> {
+                runCatching { FractionalRank.after(minRank) }.getOrNull()?.let { upper ->
+                    listOf(minRank) + FractionalRank.generateNKeys(count - 1, start = minRank, end = upper)
+                }
+            }
+        }
+    return bounded?.takeIf { keys -> keys.all { it.length <= FractionalRank.MAX_RANK_LENGTH } }
+        ?: FractionalRank.generateNKeys(count)
 }
 
 private fun generateAfterKeys(
@@ -169,6 +227,7 @@ private fun generateBoundedKeys(
 
 private fun validateOrderKey(key: String) {
     require(key.isNotEmpty()) { "Fractional rank key must not be empty" }
+    require(key != SMALLEST_INTEGER) { "Fractional rank key must be greater than $SMALLEST_INTEGER" }
     val integerPart = getIntegerPart(key)
     val fractionPart = key.substring(integerPart.length)
     require(!fractionPart.endsWith(ZERO)) {

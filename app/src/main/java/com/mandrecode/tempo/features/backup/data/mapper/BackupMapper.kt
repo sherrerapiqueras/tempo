@@ -38,7 +38,7 @@ fun BackupData.toDto(
     appVersion: String,
     exportedAt: LocalDateTime,
 ): BackupFileDto {
-    val categorySortOrders = denseSortOrders(categories, { it.rank }, { it.uid }, { it.id })
+    val categorySortOrders = categoryDenseSortOrders(categories)
     val sectionSortOrders =
         sections
             .groupBy { it.categoryId }
@@ -211,7 +211,7 @@ private fun TaskBackupDto.toDomain(resolvedRank: String): Task =
         rank = resolvedRank,
         completedAt = completedAt?.let { LocalDateTime.parse(it) },
         nextInstanceId = nextInstanceId,
-        spawnEpoch = spawnEpoch,
+        spawnEpoch = spawnEpoch.coerceAtLeast(0),
         sectionId = sectionId,
         uid = uid ?: UNSET_UID,
         createdAt = createdAt ?: UNSET_TIMESTAMP,

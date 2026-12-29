@@ -7,6 +7,7 @@ import com.mandrecode.tempo.core.data.local.TempoDatabase
 import com.mandrecode.tempo.core.data.local.dao.TaskDao
 import com.mandrecode.tempo.core.data.local.dao.chunkedFlatMap
 import com.mandrecode.tempo.core.di.IoDispatcher
+import com.mandrecode.tempo.core.domain.model.UNSET_TIMESTAMP
 import com.mandrecode.tempo.features.tasks.data.mapper.toDomain
 import com.mandrecode.tempo.features.tasks.data.mapper.toEntity
 import com.mandrecode.tempo.features.tasks.domain.model.Task
@@ -132,8 +133,21 @@ class TaskRepositoryImpl
                 val toInsert = mutableListOf<TaskEntity>()
                 sortedEntities.forEach { entity ->
                     val existing = existingById[entity.id]
-                    val synced = existing == null && tombstoneDao.isSynced(entity.uid, TABLE_TASKS)
-                    val candidate = if (synced) entity.copy(uid = UUID.randomUUID().toString()) else entity
+                    val synced =
+                        existing == null &&
+                            entity.uid.isNotEmpty() &&
+                            tombstoneDao.isSynced(entity.uid, TABLE_TASKS)
+                    val candidate =
+                        if (synced) {
+                            entity.copy(
+                                uid = UUID.randomUUID().toString(),
+                                createdAt = UNSET_TIMESTAMP,
+                                updatedAt = UNSET_TIMESTAMP,
+                                spawnEpoch = 0,
+                            )
+                        } else {
+                            entity
+                        }
                     when {
                         existing == null -> toInsert += candidate
                         existing != entity -> throw RestoreConflictException("task ${entity.id}")

@@ -74,9 +74,9 @@ class ReorderTasksUseCaseTest {
         runTest {
             val tasks =
                 listOf(
-                    task(id = 1L, rank = "a0"),
-                    task(id = 2L, rank = "a0"),
-                    task(id = 3L, rank = "a0"),
+                    task(id = 1L, rank = "a5"),
+                    task(id = 2L, rank = "a5"),
+                    task(id = 3L, rank = "a5"),
                 )
 
             useCase(fromIndex = 2, toIndex = 1, tasks = tasks)
@@ -85,8 +85,9 @@ class ReorderTasksUseCaseTest {
             coVerify(exactly = 0) { taskRepository.updateTaskRank(any(), any()) }
             coVerify(exactly = 1) { taskRepository.updateTasks(capture(slot)) }
             val updatedById = slot.captured.associateBy { it.id }
-            assertThat(updatedById[3L]?.rank).isGreaterThan("a0")
+            assertThat(updatedById[3L]?.rank).isGreaterThan("a5")
             assertThat(updatedById[2L]?.rank).isGreaterThan(updatedById[3L]!!.rank)
+            assertThat(updatedById[2L]?.rank).isLessThan("a6")
         }
 
     @Test
@@ -110,7 +111,10 @@ class ReorderTasksUseCaseTest {
             coVerify(exactly = 0) { taskRepository.updateTaskRank(any(), any()) }
             coVerify(exactly = 1) { taskRepository.updateTasks(capture(slot)) }
             val updatedById = slot.captured.associateBy { it.id }
-            assertThat(updatedById[3L]?.rank).isEqualTo(next)
+            val newMiddleRank = requireNotNull(updatedById[3L]?.rank)
+            assertThat(newMiddleRank).isGreaterThan("a0")
+            assertThat(newMiddleRank).isLessThan("a5")
+            assertThat(newMiddleRank.length).isAtMost(FractionalRank.MAX_RANK_LENGTH)
             assertThat(updatedById[2L]?.rank).isEqualTo("a5")
         }
 

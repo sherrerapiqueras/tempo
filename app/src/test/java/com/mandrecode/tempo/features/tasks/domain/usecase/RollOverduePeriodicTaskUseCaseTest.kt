@@ -469,6 +469,39 @@ class RollOverduePeriodicTaskUseCaseTest {
             coVerify { taskRepository.updateTaskNextInstanceId(1L, 55L) }
         }
 
+    @Test
+    fun `rollover skips completed row at epoch 0 and advances spawnEpoch to 1`() =
+        runTest {
+            val now = LocalDateTime(2026, 4, 25, 10, 0)
+            val parentUid = "11111111-1111-4111-8111-111111111111"
+            val subtaskUid = "22222222-2222-4222-8222-222222222222"
+            val overdueTask = overdueTask().copy(uid = parentUid, spawnEpoch = 0)
+            val subtask =
+                Task(id = 2L, uid = subtaskUid, title = "Step 1", description = "", parentTaskId = 1L, rank = "a0")
+            val epoch0Uid = RecurrenceSpawnIds.nextOccurrenceUid(parentUid, 0)
+            val epoch1Uid = RecurrenceSpawnIds.nextOccurrenceUid(parentUid, 1)
+            val expectedCloneUid = RecurrenceSpawnIds.clonedSubtaskUid(epoch1Uid, subtaskUid)
+            val completedEpoch0 = overdueTask.copy(id = 77L, uid = epoch0Uid, isCompleted = true, periodicity = null)
+            val insertedParentSlot = slot<Task>()
+            val insertedSubtasksSlot = slot<List<Task>>()
+            val updatedOriginalSlot = slot<Task>()
+            coEvery { taskRepository.getTaskById(1L) } returns overdueTask
+            coEvery { taskRepository.getTaskByUid(epoch0Uid) } returns completedEpoch0
+            coEvery { taskRepository.getTaskByUid(epoch1Uid) } returns null
+            coEvery { taskRepository.getSubtasksSync(1L) } returns listOf(subtask)
+            coEvery { taskRepository.insertTask(capture(insertedParentSlot)) } returns 10L
+            coEvery { taskRepository.insertTasks(capture(insertedSubtasksSlot)) } returns listOf(11L)
+
+            val result = useCase(overdueTask, now)
+
+            assertThat(result).isInstanceOf(RollOverduePeriodicTaskUseCase.Result.CreatedNextInstance::class.java)
+            assertThat(insertedParentSlot.captured.uid).isEqualTo(epoch1Uid)
+            assertThat(insertedSubtasksSlot.captured.single().uid).isEqualTo(expectedCloneUid)
+            coVerify { taskRepository.updateTask(capture(updatedOriginalSlot)) }
+            assertThat(updatedOriginalSlot.captured.spawnEpoch).isEqualTo(1)
+            coVerify(exactly = 0) { taskReminderScheduler.schedule(match { it.id == 77L }) }
+        }
+
     private fun overdueTask(
         reminderDate: LocalDateTime = LocalDateTime(2026, 4, 24, 9, 0),
         nextInstanceId: Long? = null,

@@ -38,15 +38,9 @@ class ReorderTasksUseCase
             }
 
             // Rebalance only within the existing bounds of this slice so tasks outside a subset
-            // (e.g. a tied run under BY_DATE or a section slice) keep their relative ordering.
-            val sortedExisting = tasks.map { it.rank }.sorted()
-            val allDistinct = sortedExisting.distinct().size == sortedExisting.size
-            val ranks =
-                if (allDistinct) {
-                    sortedExisting
-                } else {
-                    FractionalRank.generateNKeys(reorderedTasks.size)
-                }
+            // (e.g. a tied run under BY_DATE or a section slice) keep their relative ordering
+            // while bloated (>64-char) or colliding keys are shortened.
+            val ranks = FractionalRank.rebalanceSlice(tasks.map { it.rank }, reorderedTasks.size)
             val tasksToUpdate =
                 reorderedTasks.mapIndexedNotNull { index, task ->
                     val newRank = ranks[index]

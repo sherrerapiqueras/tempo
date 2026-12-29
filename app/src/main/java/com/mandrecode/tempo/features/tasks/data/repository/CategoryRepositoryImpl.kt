@@ -12,6 +12,7 @@ import com.mandrecode.tempo.core.data.local.dao.TaskSectionDao
 import com.mandrecode.tempo.core.data.local.dao.TombstoneDao
 import com.mandrecode.tempo.core.data.local.dao.chunkedFlatMap
 import com.mandrecode.tempo.core.di.IoDispatcher
+import com.mandrecode.tempo.core.domain.model.UNSET_TIMESTAMP
 import com.mandrecode.tempo.features.tasks.data.mapper.toDomain
 import com.mandrecode.tempo.features.tasks.data.mapper.toEntity
 import com.mandrecode.tempo.features.tasks.domain.model.Category
@@ -77,9 +78,19 @@ class CategoryRepositoryImpl
                 val rawCategory = snapshot.category.toEntity()
                 val existingCategory = categoryDao.getCategoryById(snapshot.category.id)
                 val categorySynced =
-                    existingCategory == null && tombstoneDao.isSynced(rawCategory.uid, TABLE_CATEGORIES)
+                    existingCategory == null &&
+                        rawCategory.uid.isNotEmpty() &&
+                        tombstoneDao.isSynced(rawCategory.uid, TABLE_CATEGORIES)
                 val categoryEntity =
-                    if (categorySynced) rawCategory.copy(uid = UUID.randomUUID().toString()) else rawCategory
+                    if (categorySynced) {
+                        rawCategory.copy(
+                            uid = UUID.randomUUID().toString(),
+                            createdAt = UNSET_TIMESTAMP,
+                            updatedAt = UNSET_TIMESTAMP,
+                        )
+                    } else {
+                        rawCategory
+                    }
                 insertOrVerifyRestoredEntity(
                     existing = existingCategory,
                     snapshot = categoryEntity,
@@ -106,8 +117,20 @@ class CategoryRepositoryImpl
             val sectionsToInsert = mutableListOf<TaskSectionEntity>()
             sectionEntities.forEach { entity ->
                 val existing = existingSections[entity.id]
-                val synced = existing == null && tombstoneDao.isSynced(entity.uid, TABLE_TASK_SECTIONS)
-                val candidate = if (synced) entity.copy(uid = UUID.randomUUID().toString()) else entity
+                val synced =
+                    existing == null &&
+                        entity.uid.isNotEmpty() &&
+                        tombstoneDao.isSynced(entity.uid, TABLE_TASK_SECTIONS)
+                val candidate =
+                    if (synced) {
+                        entity.copy(
+                            uid = UUID.randomUUID().toString(),
+                            createdAt = UNSET_TIMESTAMP,
+                            updatedAt = UNSET_TIMESTAMP,
+                        )
+                    } else {
+                        entity
+                    }
                 when {
                     existing == null -> sectionsToInsert += candidate
                     existing != entity -> throw RestoreConflictException("section ${entity.id}")
@@ -132,8 +155,21 @@ class CategoryRepositoryImpl
             val tasksToInsert = mutableListOf<TaskEntity>()
             taskEntities.forEach { entity ->
                 val existing = existingTasks[entity.id]
-                val synced = existing == null && tombstoneDao.isSynced(entity.uid, TABLE_TASKS)
-                val candidate = if (synced) entity.copy(uid = UUID.randomUUID().toString()) else entity
+                val synced =
+                    existing == null &&
+                        entity.uid.isNotEmpty() &&
+                        tombstoneDao.isSynced(entity.uid, TABLE_TASKS)
+                val candidate =
+                    if (synced) {
+                        entity.copy(
+                            uid = UUID.randomUUID().toString(),
+                            createdAt = UNSET_TIMESTAMP,
+                            updatedAt = UNSET_TIMESTAMP,
+                            spawnEpoch = 0,
+                        )
+                    } else {
+                        entity
+                    }
                 when {
                     existing == null -> tasksToInsert += candidate
                     existing != entity -> throw RestoreConflictException("task ${entity.id}")
