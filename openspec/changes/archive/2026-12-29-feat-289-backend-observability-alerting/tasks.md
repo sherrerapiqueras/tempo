@@ -22,8 +22,8 @@
 - [x] 4.1 Run `./gradlew ktlintFormat`, `./gradlew :backend:ktlintCheck`, `./gradlew :backend:detekt`, `:backend:compileKotlin`, `:backend:compileTestKotlin`, and all non-Docker `:backend` unit tests
 - [x] 4.2 Run `openspec validate feat-289-backend-observability-alerting --strict` and verify zero errors or warnings
 
-## 5. Live Cloud Provisioning (Pending GCP Project Setup)
+## 5. Live Cloud Provisioning (Verified on `testing` in `#650`; `prod` tracked in `#651`)
 
-- [ ] 5.1 Configure 14-day Cloud Logging retention (`gcloud logging buckets update _Default --location=global --retention-days=14` and EU regional bucket if configured) on testing and production GCP projects
-- [ ] 5.2 Provision the 5 Cloud Monitoring log-based metrics (`tempo.sync.pushes_accepted`, `tempo.sync.conflicts_resolved`, `tempo.sync.batches_rejected`, `tempo.db.pool.waiting`, `tempo.db.query.duration_ms`) in GCP
-- [ ] 5.3 Provision the maintainer email notification channel, multi-region `GET /health/ready` uptime check & service-down alert, error-rate spike alert (with volume floor), and GCP/Neon `$5 / $15 / $30` billing budget alerts, then verify alert delivery on testing
+- [x] 5.1 Configure 14-day Cloud Logging retention (`_Default` and EU regional bucket `tempo-logs-eu` in `europe-west1`) via OpenTofu on `testing` (`prod` deferred to `#651`)
+- [x] 5.2 Provision the 5 Cloud Monitoring log-based metrics (`tempo.sync.pushes_accepted`, `tempo.sync.conflicts_resolved`, `tempo.sync.batches_rejected`, `tempo.db.pool.waiting`, `tempo.db.query.duration_ms`) scoped to `tempo-logs-eu` via OpenTofu
+- [x] 5.3 Provision the maintainer email notification channel, multi-region uptime check & service-down alert (`GET /health/live` every `900s` on `testing`; `/health/ready` on `prod` in `#651`), 5xx error-rate spike alert (with volume floor), and GCP `30 EUR` monthly budget (Neon Free uses hard `$0` caps; Launch alerts deferred to `#651`), and verify live email alert delivery on `testing`

@@ -11,6 +11,12 @@ honoring the privacy rules in [`privacy-and-data-protection.md`](../design/priva
 > solo-maintainer ops overhead. All application telemetry flows through `BackendMetrics` (swappable
 > for Micrometer/Prometheus if migrating to a Hetzner VPS later).
 
+> **Infrastructure as Code (OpenTofu):** `infra/modules/env/observability.tf` and
+> `infra/modules/env/billing.tf` are the live source of truth for Cloud Logging retention/residency
+> (`_Default` + `tempo-logs-eu` in `europe-west1`), the 5 bucket-scoped log-based metrics, the
+> maintainer email notification channel, the parameterized multi-region uptime check, both alert
+> policies, and the monthly GCP billing budget. The `gcloud` commands below remain as CLI reference.
+
 ---
 
 ## 1. Built-In Free Cloud Run HTTP Metrics
@@ -261,6 +267,12 @@ echo "CHANNEL_ID=${CHANNEL_ID}"
   consecutive failed checks across multiple regions), so a single transient cold-start hiccup or
   single-region network blip never pages.
 
+> **Testing vs Production cadence (`#650` / `#651`):** On `testing`, OpenTofu probes
+> `GET /health/live` every **`900s`** (`alignment_period = "1200s"`, `duration = "1800s"`) so
+> periodic health checks never wake Neon Free compute (probing `/health/ready` every `60s` would
+> consume ~180 CU-h/mo, exceeding Neon Free's 100 CU-h/mo limit). Production (`#651`, Neon Launch)
+> switches `uptime_check_path` to `/health/ready`.
+
 ```bash
 # 1) Create the HTTPS uptime check on /health/ready
 gcloud monitoring uptime create tempo-backend-ready \
@@ -339,9 +351,10 @@ cat <<EOF > /tmp/alert-error-rate.json
     {
       "displayName": "5xx ratio > 5% with >= 10 requests over 5m",
       "conditionPrometheusQueryLanguage": {
-        "query": "(sum(rate(run_googleapis_com:request_count{service_name=\"${SERVICE_NAME}\",response_code_class=\"5xx\"}[5m])) / sum(rate(run_googleapis_com:request_count{service_name=\"${SERVICE_NAME}\"}[5m]))) > 0.05 and sum(increase(run_googleapis_com:request_count{service_name=\"${SERVICE_NAME}\"}[5m])) >= 10",
+        "query": "(sum by (service_name) (rate(run_googleapis_com:request_count{monitored_resource=\"cloud_run_revision\",service_name=\"${SERVICE_NAME}\",response_code_class=\"5xx\"}[5m])) / sum by (service_name) (rate(run_googleapis_com:request_count{monitored_resource=\"cloud_run_revision\",service_name=\"${SERVICE_NAME}\"}[5m]))) > 0.05 and sum by (service_name) (increase(run_googleapis_com:request_count{monitored_resource=\"cloud_run_revision\",service_name=\"${SERVICE_NAME}\"}[5m])) >= 10",
         "duration": "300s",
-        "evaluationInterval": "60s"
+        "evaluationInterval": "60s",
+        "disableMetricValidation": true
       }
     }
   ],
@@ -378,14 +391,20 @@ gcloud billing budgets create \
   --notifications-rule-monitoring-notification-channels="${CHANNEL_ID}"
 ```
 
+> **Currency note:** GCP requires `currency_code` to match the billing account currency. Tempo's
+> live billing account is billed in **`EUR`**, so OpenTofu (`infra/modules/env/billing.tf`)
+> provisions a monthly **`30 EUR`** budget alerting at `17%` (~5 EUR), `50%` (15 EUR), and `100%`
+> (30 EUR) `CURRENT_SPEND` plus `100%` `FORECASTED_SPEND`.
+
 #### Neon Billing & Usage Alerts (`$5 / $15 / $30`)
 
 In **Neon Console → Organization / Project → Billing → Usage & Alerts**:
 1. Enable billing email notifications to `${MAINTAINER_EMAIL}`.
-2. Set monthly spend notification thresholds at **$5**, **$15**, and **$30** (on Neon Launch; while
-   on Neon Free, enable Free-tier quota warnings at 50% / 80% / 100% CU-hours and storage).
+2. On **Neon Free Plan** (`testing`), there is no custom spend-alert UI because Free enforces hard
+   `$0` caps (`1 GB` storage, `100 CU-h/mo`) and sends automatic quota emails. Custom **`$5 / $15 / $30`**
+   monthly spend notifications apply upon upgrading to **Neon Launch** in `prod` (`#651`).
 3. Keep Neon compute auto-suspend enabled (`5 minutes` idle) and cap max autoscaling CU (for example
-   `0.25–1 CU`) to prevent runaway spend from a client retry loop.
+   `0.25–0.5 CU` on `testing`, `0.25–1 CU` on `prod`) to prevent runaway spend from a client retry loop.
 
 ---
 
@@ -532,3 +551,17 @@ If Tempo migrates `:backend` to a self-managed Hetzner EU VPS ([`backend-hosting
 2. Point an external uptime monitor (e.g., UptimeRobot/Healthchecks.io) at `GET /health/ready` and
    keep the exact same `LogFormatEncoder` JSON output for local `journald`/Docker log rotation with
    14-day retention.
+
+---
+
+## 8. Live Verification Record (`testing`, 2026-12-29)
+
+Live provisioning for `tempo-backend-testing` completed via OpenTofu (`#650`, Epic `#648`):
+
+- **OpenTofu CI apply & drift check:** `apply-testing` run [`52523224762`](https://github.com/sherrerapiqueras/tempo/actions/runs/52523224762) applied all 21/21 resources cleanly; subsequent read-only `plan-testing` run [`52523713972`](https://github.com/sherrerapiqueras/tempo/actions/runs/52523713972) reported `No changes. Your infrastructure matches the configuration.` (0 drift).
+- **14-day EU log retention & routing (`#279`):** Verified `retentionDays = 14` (`ACTIVE`) on both `_Default` (`global`) and `tempo-logs-eu` (`europe-west1`). Live `GET /health/live` (`200 OK`) landed directly in `tempo-logs-eu` with `exclude-cloud-run-from-default` active on `_Default`.
+- **5 bucket-scoped log-based metrics:** Verified active on `projects/tempo-backend-testing/locations/europe-west1/buckets/tempo-logs-eu`: `tempo.sync.pushes_accepted`, `tempo.sync.conflicts_resolved`, `tempo.sync.batches_rejected` (`INT64`), `tempo.db.pool.waiting`, and `tempo.db.query.duration_ms` (`DISTRIBUTION`).
+- **Uptime check & alert policies:** Verified `tempo-backend-testing-health` (`GET /health/live`, `900s`) reporting `check_passed = True`, and verified both managed alert policies active (`Service Down (/health/live)` `CRITICAL`, `High 5xx Error Rate (>5% for 5m)` `ERROR`).
+- **Monthly GCP billing budget:** Verified `Tempo Backend (testing) Monthly Budget (30 EUR)` scoped to `projects/331394853106` with `0.17 / 0.5 / 1.0` `CURRENT_SPEND` and `1.0` `FORECASTED_SPEND` thresholds.
+- **End-to-end email alert delivery:** Verified using a temporary metric-threshold smoke policy (`run.googleapis.com/request_count > 0`) on the `Tempo Maintainer Email (testing)` channel. Incident `projects/tempo-backend-testing/alerts/0.ogs0iw6g51x6` opened at `2026-12-29T12:57:53Z`, email delivery was confirmed by the maintainer, and the temporary policy was immediately deleted (leaving only the 2 OpenTofu-managed policies).
+- **Neon alerts:** Confirmed `tempo-testing` is on the Neon **Free Plan** (`$0/mo` hard caps: `1 GB` storage, `100 CU-h/mo`, automatic quota emails); custom `$5 / $15 / $30` Neon spend alerts are deferred to **Neon Launch** in `prod` (`#651`).

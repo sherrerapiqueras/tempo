@@ -16,7 +16,7 @@
 
 ## 3. Live Apply, Alert Verification & Archive (Phase 2 / PR 2)
 
-- [ ] 3.1 Merge PR 1 and trigger protected `workflow_dispatch` `apply-testing` on `main`
-- [ ] 3.2 Configure Neon Console quota/billing alerts on `mandrecode` / `tempo-testing` (since `kislerdm/neon` exposes no alert resource)
-- [ ] 3.3 Verify live 14-day EU log retention, EU sink routing, all 5 log-based metrics, passing uptime check, active alert policies, billing budget, and live email alert delivery on `testing`
-- [ ] 3.4 Update `docs/operations/backend-observability-runbook.md` with OpenTofu source-of-truth and testing verification results, complete Section 5 of `feat-289-backend-observability-alerting/tasks.md`, and archive both `feat-289-backend-observability-alerting` and `chore-650-observability-billing-budgets`
+- [x] 3.1 Merge PR 1 and trigger protected `workflow_dispatch` `apply-testing` on `main`
+- [x] 3.2 Configure Neon Console quota/billing alerts on `mandrecode` / `tempo-testing` (confirmed Neon Free enforces `$0` hard caps with automatic quota emails; custom Launch spend alerts tracked in `#651`)
+- [x] 3.3 Verify live 14-day EU log retention, EU sink routing, all 5 log-based metrics, passing uptime check, active alert policies, billing budget, and live email alert delivery on `testing`
+- [x] 3.4 Update `docs/operations/backend-observability-runbook.md` with OpenTofu source-of-truth and testing verification results, complete Section 5 of `feat-289-backend-observability-alerting/tasks.md`, and archive both `feat-289-backend-observability-alerting` and `chore-650-observability-billing-budgets`
