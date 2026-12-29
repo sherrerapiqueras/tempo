@@ -102,6 +102,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Verify required secrets are present
+        run: |
+          set -euo pipefail
+          if [[ -z "$TF_VAR_state_passphrase" || -z "$NEON_API_KEY" ]]; then
+            echo "::error::Missing TOFU_STATE_PASSPHRASE_TESTING or NEON_API_KEY secret"
+            exit 1
+          fi
+
       - name: Authenticate to Google Cloud (read-only WIF planner)
         uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
         with:
@@ -114,15 +122,9 @@ jobs:
           tofu_version: 1.13.14
           tofu_wrapper: false
 
-      - name: Verify required secrets are present
-        run: |
-          if [[ -z "$TF_VAR_state_passphrase" || -z "$NEON_API_KEY" ]]; then
-            echo "::error::Missing TOFU_STATE_PASSPHRASE_TESTING or NEON_API_KEY secret"
-            exit 1
-          fi
-
       - name: OpenTofu init and read-only plan
         run: |
+          set -euo pipefail
           tofu -chdir=infra/environments/testing init \
             -backend-config="bucket=${TOFU_STATE_BUCKET}" \
             -input=false
@@ -168,6 +170,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Verify required apply configuration is present
+        env:
+          WIF_PROVIDER: ${{ vars.GCP_INFRA_APPLY_WIF_PROVIDER }}
+          APPLY_SA: ${{ vars.GCP_INFRA_APPLY_SA }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$WIF_PROVIDER" || -z "$APPLY_SA" || -z "$TF_VAR_state_passphrase" || -z "$NEON_API_KEY" ]]; then
+            echo "::error::Missing apply WIF variables or required secrets (TOFU_STATE_PASSPHRASE_TESTING / NEON_API_KEY)"
+            exit 1
+          fi
+
       - name: Authenticate to Google Cloud (protected WIF applier)
         uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
         with:
@@ -180,21 +193,27 @@ jobs:
           tofu_version: 1.13.14
           tofu_wrapper: false
 
-      - name: Verify required apply configuration is present
-        env:
-          WIF_PROVIDER: ${{ vars.GCP_INFRA_APPLY_WIF_PROVIDER }}
-          APPLY_SA: ${{ vars.GCP_INFRA_APPLY_SA }}
+      - name: OpenTofu init, plan, and apply
         run: |
-          if [[ -z "$WIF_PROVIDER" || -z "$APPLY_SA" || -z "$TF_VAR_state_passphrase" || -z "$NEON_API_KEY" ]]; then
-            echo "::error::Missing apply WIF variables or required secrets (TOFU_STATE_PASSPHRASE_TESTING / NEON_API_KEY)"
-            exit 1
-          fi
-
-      - name: OpenTofu init and apply
-        run: |
+          set -euo pipefail
+          trap 'rm -f infra/environments/testing/tfplan' EXIT
           tofu -chdir=infra/environments/testing init \
             -backend-config="bucket=${TOFU_STATE_BUCKET}" \
             -input=false
+          tofu -chdir=infra/environments/testing plan \
+            -out=tfplan \
+            -no-color \
+            -input=false \
+            | tee /tmp/tofu-apply-plan.txt
+
+          {
+            echo "## 🚀 OpenTofu Apply Plan (testing)"
+            echo ""
+            echo '```text'
+            tail -n 120 /tmp/tofu-apply-plan.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
           tofu -chdir=infra/environments/testing apply \
-            -auto-approve \
-            -input=false
+            -input=false \
+            tfplan

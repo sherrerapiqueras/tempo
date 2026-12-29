@@ -121,7 +121,7 @@ variable "neon_region_id" {
   default     = "aws-eu-central-1"
 
   validation {
-    condition     = can(regex("^(aws|azure)-eu-", var.neon_region_id)) || startswith(var.neon_region_id, "aws-eu-")
+    condition     = can(regex("^(aws|azure)-eu-", var.neon_region_id))
     error_message = "neon_region_id must be an EU region (aws-eu-* or azure-eu-*) to satisfy Tempo data residency constraints."
   }
 }

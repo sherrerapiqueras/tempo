@@ -155,14 +155,22 @@ resource "google_project_iam_member" "infra_apply_secret_container_admin" {
   member  = "serviceAccount:${google_service_account.github_infra_apply.email}"
 }
 
-resource "google_storage_bucket_iam_member" "infra_apply_state_objects" {
-  bucket = var.state_bucket_name
-  role   = "roles/storage.objectAdmin"
-  member = "serviceAccount:${google_service_account.github_infra_apply.email}"
+resource "google_service_account_iam_member" "infra_apply_act_as_runtime" {
+  service_account_id = google_service_account.runtime.name
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:${google_service_account.github_infra_apply.email}"
 }
 
-resource "google_storage_bucket_iam_member" "infra_apply_state_bucket_reader" {
+resource "google_service_account_iam_member" "infra_apply_act_as_migrator" {
+  service_account_id = google_service_account.migrator.name
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:${google_service_account.github_infra_apply.email}"
+}
+
+# Bucket-scoped admin strictly on the OpenTofu state bucket so CI apply can manage
+# both state objects and bucket-level IAM bindings without project-wide storage.admin.
+resource "google_storage_bucket_iam_member" "infra_apply_state_admin" {
   bucket = var.state_bucket_name
-  role   = "roles/storage.legacyBucketReader"
+  role   = "roles/storage.admin"
   member = "serviceAccount:${google_service_account.github_infra_apply.email}"
 }

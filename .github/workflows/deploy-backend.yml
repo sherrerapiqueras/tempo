@@ -194,6 +194,8 @@ jobs:
             ENV_VARS="${ENV_VARS}@GOOGLE_WEB_CLIENT_ID=${GOOGLE_WEB_CLIENT_ID}"
           fi
 
+          # OpenTofu's google_cloud_run_v2_service_iam_member.public_invoker owns roles/run.invoker;
+          # omit --allow-unauthenticated because github-deploy holds roles/run.developer (no setIamPolicy).
           gcloud run deploy "$CLOUD_RUN_SERVICE" \
             --project "$GCP_PROJECT_ID" \
             --region "$GCP_REGION" \
@@ -207,7 +209,6 @@ jobs:
             --max-instances 3 \
             --concurrency 80 \
             --timeout 60s \
-            --allow-unauthenticated \
             --set-env-vars "$ENV_VARS" \
             --set-secrets "DATABASE_URL=DATABASE_URL_TESTING:latest,AUTH_JWT_SECRET=AUTH_JWT_SECRET_TESTING:latest,AUTH_TOKEN_PEPPER=AUTH_TOKEN_PEPPER_TESTING:latest" \
             --quiet

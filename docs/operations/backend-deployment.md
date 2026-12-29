@@ -363,6 +363,8 @@ gcloud run jobs execute tempo-backend-prod-migrate \
   --project "$GCP_PROJECT_ID" --region europe-west1 --wait
 
 # 2. Deploy production Cloud Run service with restricted pooled DATABASE_URL_PROD
+# (OpenTofu's google_cloud_run_v2_service_iam_member.public_invoker owns roles/run.invoker;
+# omit --allow-unauthenticated so github-deploy stays on roles/run.developer.)
 gcloud run deploy tempo-backend-prod \
   --project "$GCP_PROJECT_ID" \
   --region europe-west1 \
@@ -370,7 +372,6 @@ gcloud run deploy tempo-backend-prod \
   --service-account "tempo-backend-prod-runtime@${GCP_PROJECT_ID}.iam.gserviceaccount.com" \
   --port 8080 --cpu 1 --memory 512Mi --cpu-boost \
   --min-instances 0 --max-instances 10 --concurrency 80 --timeout 60s \
-  --allow-unauthenticated \
   --set-env-vars "TEMPO_ENV=production,LOG_FORMAT=JSON" \
   --set-secrets "DATABASE_URL=DATABASE_URL_PROD:latest" \
   --quiet
