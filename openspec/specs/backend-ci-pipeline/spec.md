@@ -18,10 +18,14 @@ The CI pipeline SHALL run a blocking backend verification job on JDK 25 that exe
 - **THEN** the backend CI job fails with an error enforcing the zero-baseline policy and blocks merge via `✅ CI Status`
 
 ### Requirement: Path-filtered isolation between Android and backend CI
-The CI pipeline SHALL classify changed file paths so Android-only changes skip backend jobs, backend-only changes skip Android jobs, shared build/workflow/configuration changes run both, and documentation-only changes skip heavy build jobs while keeping `✅ CI Status` green.
+The CI pipeline SHALL classify changed file paths so Android-only changes skip backend jobs, backend-only changes skip Android jobs, shared build/workflow/configuration changes run both, and documentation-only changes skip heavy build jobs while keeping `✅ CI Status` green. Backend-only paths SHALL include `backend/**`, `api/**`, `docker-compose*.yml`, `.dockerignore`, and `.github/workflows/deploy-backend.yml`.
 
 #### Scenario: Backend-only change skips Android CI jobs
 - **WHEN** a change modifies files exclusively under `backend/` (plus optional docs or OpenSpec files)
+- **THEN** `check-context` sets `run-backend=true` and `run-android=false`, Android jobs are skipped, the backend CI job runs, and `✅ CI Status` reflects the backend job outcome
+
+#### Scenario: Backend container or deploy workflow change skips Android CI jobs
+- **WHEN** a change modifies `.dockerignore`, `backend/Dockerfile`, or `.github/workflows/deploy-backend.yml` (alone or alongside other backend/docs files)
 - **THEN** `check-context` sets `run-backend=true` and `run-android=false`, Android jobs are skipped, the backend CI job runs, and `✅ CI Status` reflects the backend job outcome
 
 #### Scenario: Android-only change skips backend CI jobs
@@ -36,6 +40,21 @@ The CI pipeline SHALL classify changed file paths so Android-only changes skip b
 - **WHEN** a change modifies only documentation, markdown, OpenSpec, or release-metadata files
 - **THEN** `check-context` sets `run-android=false` and `run-backend=false`, both Android and backend build jobs are skipped, and `✅ CI Status` succeeds
 
+### Requirement: Path-filtered isolation for OpenTofu infrastructure changes
+The CI path classifier SHALL classify `infra/**` and `.github/workflows/infra.yml` so infrastructure-only changes skip Android CI and Gradle backend CI, while `.github/workflows/infra.yml` independently validates OpenTofu formatting, config validity, and same-repo plans.
+
+#### Scenario: Infrastructure-only change skips Android and Gradle backend CI
+- **WHEN** a pull request modifies only files under `infra/` or `.github/workflows/infra.yml`
+- **THEN** `scripts/ci/classify-changed-paths.sh` outputs `run-android=false` and `run-backend=false`, `✅ CI Status` succeeds without running Gradle builds, and `.github/workflows/infra.yml` runs `tofu fmt -check` and `tofu validate`
+
+#### Scenario: Mixed infrastructure and backend change triggers backend CI
+- **WHEN** a pull request modifies files under both `infra/` and `backend/`
+- **THEN** `scripts/ci/classify-changed-paths.sh` outputs `run-android=false` and `run-backend=true` so both OpenTofu checks and backend Gradle CI execute
+
+#### Scenario: Fork PR skips cloud plan credentials
+- **WHEN** a pull request from a fork modifies files under `infra/`
+- **THEN** `.github/workflows/infra.yml` runs `tofu fmt -check` and `tofu validate` with `-backend=false` and skips the WIF-authenticated `tofu plan` job
+
 ### Requirement: Backend coverage thresholds
 The `:backend` module SHALL measure Kotlin line and branch coverage via Kover and enforce minimum blocking thresholds of 80% line coverage and 70% branch coverage, excluding only the thin server entrypoint.
 
@@ -48,10 +67,14 @@ The `:backend` module SHALL measure Kotlin line and branch coverage via Kover an
 - **THEN** `:backend:koverVerify` fails and blocks merge in CI
 
 ### Requirement: Decoupled backend versioning and Android changelog isolation
-The repository SHALL treat `:backend` as an unversioned continuously deployed service (identified by git SHA and container digest) while excluding backend paths from Android `release-please` release detection so backend-only commits never bump `version.txt` or appear in `CHANGELOG.md`.
+The repository SHALL treat `:backend` as an unversioned continuously deployed service (identified by git SHA and container digest) while excluding backend paths (including `.dockerignore` and `.github/workflows/deploy-backend.yml`) from Android `release-please` release detection so backend-only commits never bump `version.txt` or appear in `CHANGELOG.md`.
 
 #### Scenario: Backend-only feature commit merges to main
 - **WHEN** a commit touching only `backend/` (and optional `docs/`, `openspec/`, `docker-compose.yml`, or `api/` paths) merges to `main`
+- **THEN** `release-please-config.json`'s `exclude-paths` causes `release-please` to ignore the commit, leaving `version.txt` and `CHANGELOG.md` unchanged
+
+#### Scenario: Backend container or deploy pipeline commit merges to main
+- **WHEN** a commit touching only `backend/`, `.dockerignore`, `.github/workflows/deploy-backend.yml`, `docs/`, or `openspec/` merges to `main`
 - **THEN** `release-please-config.json`'s `exclude-paths` causes `release-please` to ignore the commit, leaving `version.txt` and `CHANGELOG.md` unchanged
 
 #### Scenario: Android or cross-stack feature commit merges to main
