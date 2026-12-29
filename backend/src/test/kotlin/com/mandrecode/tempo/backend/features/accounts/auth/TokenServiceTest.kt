@@ -98,7 +98,9 @@ class TokenServiceTest {
 
         assertThat(service.verifyAccessToken("")).isNull()
         assertThat(service.verifyAccessToken("not-a-jwt")).isNull()
-        assertThat(service.verifyAccessToken(valid.dropLast(1) + "X")).isNull()
+        val tampered =
+            valid.split(".").let { (h, p, s) -> "$h.$p.${if (s.startsWith('A')) 'B' else 'A'}${s.drop(1)}" }
+        assertThat(service.verifyAccessToken(tampered)).isNull()
         assertThat(service.verifyAccessToken(wrongIssuerService.issueAccessToken(accountId, deviceId).token)).isNull()
 
         val secretBytes = secretV1.value.toByteArray(Charsets.UTF_8)
