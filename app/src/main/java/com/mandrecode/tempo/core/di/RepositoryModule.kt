@@ -1,7 +1,9 @@
 package com.mandrecode.tempo.core.di
 
 import com.mandrecode.tempo.core.data.repository.DailyFocusActivityRepositoryImpl
+import com.mandrecode.tempo.core.data.repository.SyncProvenanceStoreImpl
 import com.mandrecode.tempo.core.domain.repository.DailyFocusActivityRepository
+import com.mandrecode.tempo.core.domain.repository.SyncProvenanceStore
 import com.mandrecode.tempo.core.domain.usecase.DailyActivityRecorder
 import com.mandrecode.tempo.features.backup.data.repository.BackupRepositoryImpl
 import com.mandrecode.tempo.features.backup.domain.repository.BackupRepository
@@ -70,6 +72,9 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindDailyFocusActivityRepository(impl: DailyFocusActivityRepositoryImpl): DailyFocusActivityRepository
+
+    @Binds
+    abstract fun bindSyncProvenanceStore(impl: SyncProvenanceStoreImpl): SyncProvenanceStore
 
     /**
      * Lets Tasks trigger a recount on completion without depending on the Focus

@@ -6,6 +6,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.mandrecode.tempo.core.domain.model.UNSET_TIMESTAMP
 import com.mandrecode.tempo.core.domain.model.UNSET_UID
+import com.mandrecode.tempo.core.domain.util.FractionalRank
 
 /**
  * A divider inside one category (#61). Deliberately cheaper than a category: no icon, colour,
@@ -21,7 +22,8 @@ data class TaskSectionEntity(
     val id: Long = 0,
     val categoryId: Long,
     val name: String,
-    val sortOrder: Int = 0,
+    @ColumnInfo(defaultValue = "'a0'")
+    val rank: String = FractionalRank.FIRST_KEY,
     /**
      * Stable global identity (#30): never changes, unique across devices. [UNSET_UID] lets the
      * database assign it on insert.

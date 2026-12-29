@@ -1,9 +1,15 @@
 package com.mandrecode.tempo.features.tasks.domain.usecase
 
+import com.mandrecode.tempo.core.domain.util.FractionalRank
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskRepository
 import jakarta.inject.Inject
 
+/**
+ * Moves the task at [fromIndex] to [toIndex] within [tasks] using fractional indexing so only the
+ * moved row is written (1 `pending_changes` entry) unless a collision or length guard triggers a
+ * scoped rebalance (#659).
+ */
 class ReorderTasksUseCase
     @Inject
     constructor(
@@ -14,34 +20,40 @@ class ReorderTasksUseCase
             toIndex: Int,
             tasks: List<Task>,
         ) {
+            if (fromIndex !in tasks.indices || toIndex !in tasks.indices || fromIndex == toIndex) return
+
             val reorderedTasks = tasks.toMutableList()
             val movedTask = reorderedTasks.removeAt(fromIndex)
             reorderedTasks.add(toIndex, movedTask)
 
-            val sortOrders = sortOrdersToAssign(tasks)
+            val prevRank = reorderedTasks.getOrNull(toIndex - 1)?.rank
+            val nextRank = reorderedTasks.getOrNull(toIndex + 1)?.rank
+            val midpoint = FractionalRank.tryBetweenOrNull(prevRank, nextRank)
+
+            if (midpoint != null) {
+                if (movedTask.rank != midpoint) {
+                    taskRepository.updateTaskRank(movedTask.id, midpoint)
+                }
+                return
+            }
+
+            // Rebalance only within the existing bounds of this slice so tasks outside a subset
+            // (e.g. a tied run under BY_DATE or a section slice) keep their relative ordering.
+            val sortedExisting = tasks.map { it.rank }.sorted()
+            val allDistinct = sortedExisting.distinct().size == sortedExisting.size
+            val ranks =
+                if (allDistinct) {
+                    sortedExisting
+                } else {
+                    FractionalRank.generateNKeys(reorderedTasks.size)
+                }
             val tasksToUpdate =
                 reorderedTasks.mapIndexedNotNull { index, task ->
-                    val newSortOrder = sortOrders[index]
-                    task.copy(sortOrder = newSortOrder).takeIf { task.sortOrder != newSortOrder }
+                    val newRank = ranks[index]
+                    task.copy(rank = newRank).takeIf { task.rank != newRank }
                 }
             if (tasksToUpdate.isNotEmpty()) {
                 taskRepository.updateTasks(tasksToUpdate)
             }
-        }
-
-        /**
-         * The sort orders to hand out position by position.
-         *
-         * Redistributing the values these tasks already hold keeps the write confined to them:
-         * [tasks] is often a subset of its category (a run of tied tasks, or one parent's
-         * subtasks), and renumbering it from its minimum would mint values that collide with the
-         * tasks in between and scramble their manual order. Values that aren't distinct can't
-         * express an order, so those fall back to renumbering.
-         */
-        private fun sortOrdersToAssign(tasks: List<Task>): List<Int> {
-            val existing = tasks.map { it.sortOrder }.sorted()
-            if (existing.distinct().size == existing.size) return existing
-            val base = existing.firstOrNull() ?: 0
-            return List(tasks.size) { index -> base + index }
         }
     }

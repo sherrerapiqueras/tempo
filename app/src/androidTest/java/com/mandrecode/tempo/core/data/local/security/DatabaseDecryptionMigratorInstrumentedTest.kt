@@ -77,7 +77,7 @@ class DatabaseDecryptionMigratorInstrumentedTest {
                     allowDestructiveDowngrade = false,
                 ).build()
         val categoryId =
-            encrypted.categoryDao().insertCategory(CategoryEntity(name = categoryName, sortOrder = 1))
+            encrypted.categoryDao().insertCategory(CategoryEntity(name = categoryName, rank = "a1"))
         encrypted.taskDao().insertTask(
             TaskEntity(
                 categoryId = categoryId,
@@ -125,7 +125,7 @@ class DatabaseDecryptionMigratorInstrumentedTest {
 
             migratorWith(provider).migrateIfNeeded(dbName)
 
-            assertReadableByStandardSqlite(expectedVersion = 18)
+            assertReadableByStandardSqlite(expectedVersion = 19)
             assertThat(provider.clearCalls).isEqualTo(1)
             assertThat(DbKdfIterMarker.readOrNull(context)).isNull()
             assertThat(plainTempFile().exists()).isFalse()
@@ -151,7 +151,7 @@ class DatabaseDecryptionMigratorInstrumentedTest {
 
             migratorWith(provider).migrateIfNeeded(dbName)
 
-            assertReadableByStandardSqlite(expectedVersion = 18)
+            assertReadableByStandardSqlite(expectedVersion = 19)
             assertThat(DbKdfIterMarker.readOrNull(context)).isNull()
 
             val plain = openPlainRoomDatabase()
@@ -175,7 +175,7 @@ class DatabaseDecryptionMigratorInstrumentedTest {
 
             migratorWith(FakeTestPassphraseProvider(passphrase)).migrateIfNeeded(dbName)
 
-            assertReadableByStandardSqlite(expectedVersion = 18)
+            assertReadableByStandardSqlite(expectedVersion = 19)
             assertThat(plainTempFile().exists()).isFalse()
             assertThat(File(dbFile().parentFile, "${plainTempFile().name}-wal").exists()).isFalse()
             assertThat(File(dbFile().parentFile, "${plainTempFile().name}-shm").exists()).isFalse()
@@ -268,7 +268,7 @@ class DatabaseDecryptionMigratorInstrumentedTest {
 
             migratorWith(FakeTestPassphraseProvider(passphrase)).migrateIfNeeded(dbName)
 
-            assertReadableByStandardSqlite(expectedVersion = 18)
+            assertReadableByStandardSqlite(expectedVersion = 19)
             assertThat(plainBackupFile().exists()).isFalse()
             val plain = openPlainRoomDatabase()
             assertThat(plain.taskDao().getAllTasksSync().map { it.title })
@@ -295,15 +295,15 @@ class DatabaseDecryptionMigratorInstrumentedTest {
             walDb.rawQuery("PRAGMA wal_autocheckpoint=0;", null).use { it.moveToFirst() }
             walDb.execSQL(
                 "INSERT INTO tasks (categoryId, title, description, isCompleted, priority, " +
-                    "periodicity, periodicityInterval, sortOrder, uid, createdAt, updatedAt) " +
-                    "VALUES (1, 'Lives in WAL', '', 0, NULL, NULL, 1, 0, 'wal-uid-1', 1, 1)",
+                    "periodicity, periodicityInterval, rank, uid, createdAt, updatedAt) " +
+                    "VALUES (1, 'Lives in WAL', '', 0, NULL, NULL, 1, 'a0', 'wal-uid-1', 1, 1)",
             )
             // Keep WAL file populated without closing cleanly via Room.
             walDb.close()
 
             migratorWith(FakeTestPassphraseProvider(passphrase)).migrateIfNeeded(dbName)
 
-            assertReadableByStandardSqlite(expectedVersion = 18)
+            assertReadableByStandardSqlite(expectedVersion = 19)
             val plain = openPlainRoomDatabase()
             assertThat(plain.taskDao().getAllTasksSync().map { it.title })
                 .containsAtLeast("Committed before WAL write", "Lives in WAL")

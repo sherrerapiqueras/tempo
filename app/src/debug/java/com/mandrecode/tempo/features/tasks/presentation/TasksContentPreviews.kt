@@ -485,10 +485,10 @@ private fun TasksContentPreviewFormFactors() {
 @Composable
 private fun TasksContentSectionedPreviewFormFactors() {
     val sv = Category(id = 3, name = "S&V", icon = "home", isDefault = true)
-    val cat = TaskSection(id = 10, categoryId = 3, name = "Cat", sortOrder = 0)
-    val chores = TaskSection(id = 11, categoryId = 3, name = "Home chores", sortOrder = 1)
-    val shopping = TaskSection(id = 12, categoryId = 3, name = "Shopping", sortOrder = 2)
-    val garden = TaskSection(id = 13, categoryId = 3, name = "Garden", sortOrder = 3)
+    val cat = TaskSection(id = 10, categoryId = 3, name = "Cat", rank = "a0")
+    val chores = TaskSection(id = 11, categoryId = 3, name = "Home chores", rank = "a1")
+    val shopping = TaskSection(id = 12, categoryId = 3, name = "Shopping", rank = "a2")
+    val garden = TaskSection(id = 13, categoryId = 3, name = "Garden", rank = "a3")
 
     fun task(
         id: Long,

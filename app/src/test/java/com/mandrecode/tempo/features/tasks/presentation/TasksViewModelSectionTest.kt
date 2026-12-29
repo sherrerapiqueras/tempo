@@ -53,9 +53,9 @@ class TasksViewModelSectionTest {
 
     private val sv = Category(id = 3L, name = "S&V", isDefault = true, sectionsEnabled = true)
     private val work = Category(id = 4L, name = "Work")
-    private val cat = TaskSection(id = 10L, categoryId = 3L, name = "Cat", sortOrder = 0)
-    private val shopping = TaskSection(id = 11L, categoryId = 3L, name = "Shopping", sortOrder = 1)
-    private val garden = TaskSection(id = 12L, categoryId = 3L, name = "Garden", sortOrder = 2)
+    private val cat = TaskSection(id = 10L, categoryId = 3L, name = "Cat", rank = "a0")
+    private val shopping = TaskSection(id = 11L, categoryId = 3L, name = "Shopping", rank = "a1")
+    private val garden = TaskSection(id = 12L, categoryId = 3L, name = "Garden", rank = "a2")
 
     @Before
     fun setUp() {
@@ -108,7 +108,7 @@ class TasksViewModelSectionTest {
         sectionId: Long? = null,
         categoryId: Long = sv.id,
         title: String = "Task $id",
-        sortOrder: Int = id.toInt(),
+        rank: String = "a$id",
         isCompleted: Boolean = false,
         reminderDate: LocalDateTime? = null,
         priority: Priority? = null,
@@ -118,7 +118,7 @@ class TasksViewModelSectionTest {
         description = "",
         categoryId = categoryId,
         sectionId = sectionId,
-        sortOrder = sortOrder,
+        rank = rank,
         isCompleted = isCompleted,
         reminderDate = reminderDate,
         priority = priority,

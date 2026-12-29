@@ -5,6 +5,7 @@ import com.mandrecode.tempo.core.domain.model.DayOfWeek
 import com.mandrecode.tempo.core.domain.model.MonthDayOption
 import com.mandrecode.tempo.core.domain.model.Periodicity
 import com.mandrecode.tempo.core.domain.model.ScheduleResult
+import com.mandrecode.tempo.core.domain.repository.SyncProvenanceStore
 import com.mandrecode.tempo.core.domain.usecase.DailyActivityRecorder
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskAttachmentRepository
@@ -31,6 +32,7 @@ import kotlin.time.Clock
 class ToggleTaskCompletionUseCaseTest {
     private val dailyActivityRecorder = mockk<DailyActivityRecorder>(relaxed = true)
     private val taskAttachmentRepository = mockk<TaskAttachmentRepository>(relaxed = true)
+    private val syncProvenanceStore = mockk<SyncProvenanceStore>(relaxed = true)
     private lateinit var useCase: ToggleTaskCompletionUseCase
     private lateinit var taskRepository: TaskRepository
     private lateinit var taskReminderScheduler: TaskReminderScheduler
@@ -52,6 +54,8 @@ class ToggleTaskCompletionUseCaseTest {
             block()
         }
         coEvery { taskRepository.getTaskById(any()) } returns null
+        coEvery { taskRepository.getTaskByUid(any()) } returns null
+        coEvery { taskRepository.getMaxSubtaskRank(any()) } returns null
         coEvery { taskRepository.insertTask(any()) } returns 10L
 
         useCase =
@@ -61,6 +65,7 @@ class ToggleTaskCompletionUseCaseTest {
                 updateTaskUseCase,
                 dailyActivityRecorder,
                 taskAttachmentRepository,
+                syncProvenanceStore,
             )
     }
 
@@ -594,7 +599,7 @@ class ToggleTaskCompletionUseCaseTest {
             assertThat(restoredSlot.captured.nextInstanceId).isNull()
             assertThat(restoredSlot.captured.periodicity).isNull()
             assertThat(restoredSlot.captured.reminderDate).isEqualTo(originalReminderDate)
-            coVerify(exactly = 0) { taskRepository.getTaskById(42L) }
+            coVerify(exactly = 0) { taskRepository.updateTask(match { it.id == 42L }) }
             coVerify(exactly = 0) { taskRepository.deleteTaskWithSubtasks(42L) }
             coVerify(exactly = 0) { taskReminderScheduler.cancel(nextInstance) }
             coVerify(exactly = 0) { taskReminderScheduler.schedule(nextInstance) }

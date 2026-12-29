@@ -17,16 +17,19 @@ interface TaskDao {
     @Query("SELECT * FROM tasks WHERE id = :id")
     suspend fun getTaskById(id: Long): TaskEntity?
 
+    @Query("SELECT * FROM tasks WHERE uid = :uid")
+    suspend fun getTaskByUid(uid: String): TaskEntity?
+
     @Query("SELECT * FROM tasks WHERE id IN (:ids)")
     suspend fun getTasksByIds(ids: List<Long>): List<TaskEntity>
 
-    @Query("SELECT * FROM tasks WHERE categoryId = :categoryId ORDER BY parentTaskId, sortOrder, id")
+    @Query("SELECT * FROM tasks WHERE categoryId = :categoryId ORDER BY parentTaskId, rank ASC, uid ASC")
     suspend fun getTasksByCategoryId(categoryId: Long): List<TaskEntity>
 
-    @Query("SELECT * FROM tasks WHERE parentTaskId = :parentId ORDER BY sortOrder ASC, id ASC")
+    @Query("SELECT * FROM tasks WHERE parentTaskId = :parentId ORDER BY rank ASC, uid ASC")
     fun getSubtasks(parentId: Long): Flow<List<TaskEntity>>
 
-    @Query("SELECT * FROM tasks WHERE parentTaskId = :parentId ORDER BY sortOrder ASC, id ASC")
+    @Query("SELECT * FROM tasks WHERE parentTaskId = :parentId ORDER BY rank ASC, uid ASC")
     suspend fun getSubtasksSync(parentId: Long): List<TaskEntity>
 
     @Query(
@@ -41,13 +44,13 @@ interface TaskDao {
         SELECT tasks.*
         FROM tasks
         JOIN task_tree ON tasks.id = task_tree.id
-        ORDER BY task_tree.depth, tasks.sortOrder, tasks.id
+        ORDER BY task_tree.depth, tasks.rank ASC, tasks.uid ASC
         """,
     )
     suspend fun getTaskTrees(rootIds: List<Long>): List<TaskEntity>
 
-    @Query("SELECT MAX(sortOrder) FROM tasks WHERE parentTaskId = :parentId")
-    suspend fun getMaxSubtaskSortOrder(parentId: Long): Int?
+    @Query("SELECT MAX(rank) FROM tasks WHERE parentTaskId = :parentId")
+    suspend fun getMaxSubtaskRank(parentId: Long): String?
 
     @Query("SELECT * FROM tasks WHERE reminderDate IS NOT NULL")
     suspend fun getTasksWithReminders(): List<TaskEntity>
@@ -58,8 +61,8 @@ interface TaskDao {
     )
     suspend fun clearAllReminders()
 
-    @Query("SELECT MAX(sortOrder) FROM tasks WHERE categoryId = :categoryId AND parentTaskId IS NULL")
-    suspend fun getMaxSortOrder(categoryId: Long): Int?
+    @Query("SELECT MAX(rank) FROM tasks WHERE categoryId = :categoryId AND parentTaskId IS NULL")
+    suspend fun getMaxRank(categoryId: Long): String?
 
     @Query("UPDATE tasks SET reminderDate = :reminderDate WHERE id = :taskId")
     suspend fun updateTaskReminderDate(
@@ -67,10 +70,10 @@ interface TaskDao {
         reminderDate: String?,
     )
 
-    @Query("UPDATE tasks SET sortOrder = :sortOrder WHERE id = :taskId")
-    suspend fun updateTaskSortOrder(
+    @Query("UPDATE tasks SET rank = :rank WHERE id = :taskId")
+    suspend fun updateTaskRank(
         taskId: Long,
-        sortOrder: Int,
+        rank: String,
     )
 
     @Query("UPDATE tasks SET nextInstanceId = :nextInstanceId WHERE id = :taskId")
@@ -206,7 +209,7 @@ interface TaskDao {
                 ))
                 OR sectionId = :sectionId
             )
-        ORDER BY sortOrder ASC, id ASC
+        ORDER BY rank ASC, uid ASC
         """,
     )
     suspend fun getActiveTopLevelTasksInSection(
@@ -214,10 +217,10 @@ interface TaskDao {
         sectionId: Long?,
     ): List<TaskEntity>
 
-    @Query("UPDATE tasks SET sectionId = :sectionId, sortOrder = :sortOrder WHERE id = :taskId")
-    suspend fun updateTaskSectionAndSortOrder(
+    @Query("UPDATE tasks SET sectionId = :sectionId, rank = :rank WHERE id = :taskId")
+    suspend fun updateTaskSectionAndRank(
         taskId: Long,
         sectionId: Long?,
-        sortOrder: Int,
+        rank: String,
     )
 }

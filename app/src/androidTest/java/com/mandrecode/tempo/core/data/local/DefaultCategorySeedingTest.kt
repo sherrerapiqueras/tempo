@@ -10,6 +10,7 @@ import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.data.entity.CategoryEntity
 import com.mandrecode.tempo.core.data.entity.TaskEntity
 import com.mandrecode.tempo.core.domain.model.DEFAULT_INBOX_UID
+import com.mandrecode.tempo.core.domain.util.FractionalRank
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertThrows
@@ -54,7 +55,7 @@ class DefaultCategorySeedingTest {
             assertThat(inbox.name).isEqualTo(context.getString(R.string.category_inbox))
             assertThat(inbox.icon).isEqualTo("inbox")
             assertThat(inbox.isDefault).isTrue()
-            assertThat(inbox.sortOrder).isEqualTo(-1)
+            assertThat(inbox.rank).isEqualTo(FractionalRank.FIRST_KEY)
         }
 
     @Test
@@ -82,7 +83,7 @@ class DefaultCategorySeedingTest {
                     name = "My things",
                     color = "#336699",
                     icon = "star",
-                    sortOrder = 7,
+                    rank = "a7",
                     sectionsEnabled = true,
                 )
             first.categoryDao().updateCategory(edited)
@@ -115,7 +116,7 @@ class DefaultCategorySeedingTest {
     fun aDeletedInbox_isNotBroughtBackWhileAnotherCategoryIsTheDefault() =
         runTest {
             val first = build()
-            val workId = first.categoryDao().insertCategory(CategoryEntity(name = "Work", sortOrder = 1))
+            val workId = first.categoryDao().insertCategory(CategoryEntity(name = "Work", rank = "a1"))
             first.categoryDao().setDefaultCategory(workId)
             first.categoryDao().deleteCategoryById(inboxOf(first).id)
             first.close()
@@ -131,7 +132,7 @@ class DefaultCategorySeedingTest {
     fun aDowngrade_inADebugBuild_resetsTheDatabaseAndStillHasTheInbox() =
         runTest {
             val first = build()
-            first.categoryDao().insertCategory(CategoryEntity(name = "Work", sortOrder = 1))
+            first.categoryDao().insertCategory(CategoryEntity(name = "Work", rank = "a1"))
             first.taskDao().insertTask(TaskEntity(title = "Lost in the reset", description = "", categoryId = 1))
             first.close()
             markAsWrittenByANewerBuild()
@@ -148,7 +149,7 @@ class DefaultCategorySeedingTest {
     fun aDowngrade_inAReleaseBuild_failsToOpenAndLeavesTheFileUntouched() =
         runTest {
             val first = build()
-            first.categoryDao().insertCategory(CategoryEntity(name = "Work", sortOrder = 1))
+            first.categoryDao().insertCategory(CategoryEntity(name = "Work", rank = "a1"))
             first.taskDao().insertTask(TaskEntity(title = "Must survive", description = "", categoryId = 1))
             first.close()
             markAsWrittenByANewerBuild()

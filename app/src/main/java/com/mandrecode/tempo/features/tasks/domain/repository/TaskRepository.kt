@@ -10,15 +10,17 @@ interface TaskRepository {
 
     suspend fun getTaskById(id: Long): Task?
 
+    suspend fun getTaskByUid(uid: String): Task?
+
     fun getSubtasks(parentId: Long): Flow<List<Task>>
 
     suspend fun getSubtasksSync(parentId: Long): List<Task>
 
     suspend fun getTasksWithReminders(): List<Task>
 
-    suspend fun getMaxSortOrder(categoryId: Long): Int
+    suspend fun getMaxRank(categoryId: Long): String?
 
-    suspend fun getMaxSubtaskSortOrder(parentId: Long): Int
+    suspend fun getMaxSubtaskRank(parentId: Long): String?
 
     suspend fun clearAllReminders()
 
@@ -60,9 +62,9 @@ interface TaskRepository {
         reminderDate: LocalDateTime?,
     )
 
-    suspend fun updateTaskSortOrder(
+    suspend fun updateTaskRank(
         taskId: Long,
-        sortOrder: Int,
+        rank: String,
     )
 
     suspend fun deleteTasksByCategoryId(id: Long)

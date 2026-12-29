@@ -26,8 +26,14 @@ interface TaskSectionRepository {
         name: String,
     )
 
-    /** Rewrites every listed section's position to its index, in one transaction. */
-    suspend fun updateSortOrders(orderedIds: List<Long>)
+    /** Updates a single section's fractional [rank]. */
+    suspend fun updateRank(
+        id: Long,
+        rank: String,
+    )
+
+    /** Rewrites the listed sections' fractional ranks inside one transaction. */
+    suspend fun updateRanks(ranks: Map<Long, String>)
 
     /** Unsections the section's tasks and deletes it, in one transaction; null when it is gone. */
     suspend fun deleteSectionWithSnapshot(id: Long): SectionDeletionSnapshot?
@@ -37,8 +43,8 @@ interface TaskSectionRepository {
 
     /**
      * Moves top-level task [taskId] into [sectionId] (null = unsectioned) at [index] among the
-     * active tasks already there, renumbering them. Returns false when the task does not exist
-     * or the section belongs to another category.
+     * active tasks already there, updating only the moved row when a midpoint rank fits.
+     * Returns false when the task does not exist or the section belongs to another category.
      */
     suspend fun moveTaskToSection(
         taskId: Long,

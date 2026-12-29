@@ -1,6 +1,7 @@
 package com.mandrecode.tempo.features.tasks.domain.usecase
 
 import com.mandrecode.tempo.core.domain.model.ScheduleResult
+import com.mandrecode.tempo.core.domain.util.FractionalRank
 import com.mandrecode.tempo.core.domain.util.TitleDescriptionValidationResult
 import com.mandrecode.tempo.core.domain.util.ValidationUtils
 import com.mandrecode.tempo.features.tasks.domain.model.DraftSubtask
@@ -80,13 +81,14 @@ class CreateTaskWithSubtasksUseCase
             now: LocalDateTime,
         ): Pair<Task, List<Task>> =
             taskRepository.runInTransaction {
-                val maxSortOrder = taskRepository.getMaxSortOrder(parent.categoryId)
-                val parentToInsert = parent.copy(sortOrder = maxSortOrder + 1)
+                val maxRank = taskRepository.getMaxRank(parent.categoryId)
+                val parentToInsert = parent.copy(rank = FractionalRank.after(maxRank))
                 val parentId = taskRepository.insertTask(parentToInsert)
                 if (parentPendingAttachments.isNotEmpty()) {
                     taskAttachmentRepository.attach(parentPendingAttachments, parentId)
                 }
 
+                val subtaskRanks = FractionalRank.generateNKeys(subtasks.size)
                 val persistedSubtasks =
                     subtasks.mapIndexed { index, draft ->
                         val raw =
@@ -100,7 +102,7 @@ class CreateTaskWithSubtasksUseCase
                                 completedAt = if (draft.isCompleted) now else null,
                                 parentTaskId = parentId,
                                 sectionId = null,
-                                sortOrder = index + 1,
+                                rank = subtaskRanks[index],
                             )
                         val adjusted = if (raw.isCompleted) raw else TaskReminderDateUtil.advanceReminderIfNeeded(raw)
                         val subtaskId = taskRepository.insertTask(adjusted)

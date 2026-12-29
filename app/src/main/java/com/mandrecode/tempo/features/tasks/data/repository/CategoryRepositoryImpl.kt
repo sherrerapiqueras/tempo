@@ -9,6 +9,7 @@ import com.mandrecode.tempo.core.data.local.TempoDatabase
 import com.mandrecode.tempo.core.data.local.dao.CategoryDao
 import com.mandrecode.tempo.core.data.local.dao.TaskDao
 import com.mandrecode.tempo.core.data.local.dao.TaskSectionDao
+import com.mandrecode.tempo.core.data.local.dao.TombstoneDao
 import com.mandrecode.tempo.core.data.local.dao.chunkedFlatMap
 import com.mandrecode.tempo.core.di.IoDispatcher
 import com.mandrecode.tempo.features.tasks.data.mapper.toDomain
@@ -20,6 +21,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import java.util.UUID
 import javax.inject.Inject
 
 class CategoryRepositoryImpl
@@ -71,52 +73,74 @@ class CategoryRepositoryImpl
 
         override suspend fun restoreDeletedCategory(snapshot: CategoryDeletionSnapshot) {
             database.withTransaction {
-                val categoryEntity = snapshot.category.toEntity()
+                val tombstoneDao = database.tombstoneDao()
+                val rawCategory = snapshot.category.toEntity()
+                val existingCategory = categoryDao.getCategoryById(snapshot.category.id)
+                val categorySynced =
+                    existingCategory == null && tombstoneDao.isSynced(rawCategory.uid, TABLE_CATEGORIES)
+                val categoryEntity =
+                    if (categorySynced) rawCategory.copy(uid = UUID.randomUUID().toString()) else rawCategory
                 insertOrVerifyRestoredEntity(
-                    existing = categoryDao.getCategoryById(snapshot.category.id),
+                    existing = existingCategory,
                     snapshot = categoryEntity,
                     recordDescription = "category ${snapshot.category.id}",
                 ) {
                     categoryDao.insertCategory(categoryEntity)
                 }
-                if (snapshot.sections.isNotEmpty()) {
-                    val sectionEntities = snapshot.sections.map { it.toEntity() }
-                    val existingSections =
-                        sectionEntities
-                            .map { it.id }
-                            .chunkedFlatMap { ids -> sectionDao.getSectionsByIds(ids) }
-                            .associateBy { it.id }
-                    val sectionsToInsert = mutableListOf<TaskSectionEntity>()
-                    sectionEntities.forEach { entity ->
-                        val existing = existingSections[entity.id]
-                        when {
-                            existing == null -> sectionsToInsert += entity
-                            existing != entity -> throw RestoreConflictException("section ${entity.id}")
-                        }
-                    }
-                    if (sectionsToInsert.isNotEmpty()) {
-                        sectionDao.insertSections(sectionsToInsert)
-                    }
+                restoreCategorySections(snapshot, tombstoneDao)
+                restoreCategoryTasks(snapshot, tombstoneDao)
+            }
+        }
+
+        private suspend fun restoreCategorySections(
+            snapshot: CategoryDeletionSnapshot,
+            tombstoneDao: TombstoneDao,
+        ) {
+            if (snapshot.sections.isEmpty()) return
+            val sectionEntities = snapshot.sections.map { it.toEntity() }
+            val existingSections =
+                sectionEntities
+                    .map { it.id }
+                    .chunkedFlatMap { ids -> sectionDao.getSectionsByIds(ids) }
+                    .associateBy { it.id }
+            val sectionsToInsert = mutableListOf<TaskSectionEntity>()
+            sectionEntities.forEach { entity ->
+                val existing = existingSections[entity.id]
+                val synced = existing == null && tombstoneDao.isSynced(entity.uid, TABLE_TASK_SECTIONS)
+                val candidate = if (synced) entity.copy(uid = UUID.randomUUID().toString()) else entity
+                when {
+                    existing == null -> sectionsToInsert += candidate
+                    existing != entity -> throw RestoreConflictException("section ${entity.id}")
                 }
-                if (snapshot.tasks.isNotEmpty()) {
-                    val taskEntities = snapshot.tasks.sortedParentFirst().map { it.toEntity() }
-                    val existingTasks =
-                        taskEntities
-                            .map { it.id }
-                            .chunkedFlatMap { ids -> taskDao.getTasksByIds(ids) }
-                            .associateBy { it.id }
-                    val tasksToInsert = mutableListOf<TaskEntity>()
-                    taskEntities.forEach { entity ->
-                        val existing = existingTasks[entity.id]
-                        when {
-                            existing == null -> tasksToInsert += entity
-                            existing != entity -> throw RestoreConflictException("task ${entity.id}")
-                        }
-                    }
-                    if (tasksToInsert.isNotEmpty()) {
-                        taskDao.insertTasks(tasksToInsert)
-                    }
+            }
+            if (sectionsToInsert.isNotEmpty()) {
+                sectionDao.insertSections(sectionsToInsert)
+            }
+        }
+
+        private suspend fun restoreCategoryTasks(
+            snapshot: CategoryDeletionSnapshot,
+            tombstoneDao: TombstoneDao,
+        ) {
+            if (snapshot.tasks.isEmpty()) return
+            val taskEntities = snapshot.tasks.sortedParentFirst().map { it.toEntity() }
+            val existingTasks =
+                taskEntities
+                    .map { it.id }
+                    .chunkedFlatMap { ids -> taskDao.getTasksByIds(ids) }
+                    .associateBy { it.id }
+            val tasksToInsert = mutableListOf<TaskEntity>()
+            taskEntities.forEach { entity ->
+                val existing = existingTasks[entity.id]
+                val synced = existing == null && tombstoneDao.isSynced(entity.uid, TABLE_TASKS)
+                val candidate = if (synced) entity.copy(uid = UUID.randomUUID().toString()) else entity
+                when {
+                    existing == null -> tasksToInsert += candidate
+                    existing != entity -> throw RestoreConflictException("task ${entity.id}")
                 }
+            }
+            if (tasksToInsert.isNotEmpty()) {
+                taskDao.insertTasks(tasksToInsert)
             }
         }
 
@@ -128,5 +152,11 @@ class CategoryRepositoryImpl
 
         override suspend fun setDefaultCategory(id: Long) = categoryDao.setDefaultCategory(id)
 
-        override suspend fun getMaxSortOrder(): Int = categoryDao.getMaxSortOrder() ?: 0
+        override suspend fun getMaxRank(): String? = categoryDao.getMaxRank()
+
+        private companion object {
+            const val TABLE_CATEGORIES = "categories"
+            const val TABLE_TASK_SECTIONS = "task_sections"
+            const val TABLE_TASKS = "tasks"
+        }
     }

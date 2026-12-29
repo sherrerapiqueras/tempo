@@ -42,7 +42,7 @@ class CategoryRepositoryRoomIntegrationTest {
                         name = "Work",
                         color = "blue",
                         icon = "work",
-                        sortOrder = 3,
+                        rank = "a3",
                     ),
                 )
 
@@ -52,16 +52,16 @@ class CategoryRepositoryRoomIntegrationTest {
             assertThat(fetched!!.name).isEqualTo("Work")
             assertThat(fetched.color).isEqualTo("blue")
             assertThat(fetched.icon).isEqualTo("work")
-            assertThat(fetched.sortOrder).isEqualTo(3)
+            assertThat(fetched.rank).isEqualTo("a3")
         }
 
     @Test
     fun updateAndSetDefaultCategory_persistsChanges() =
         runTest {
-            val firstId = repository.insertCategory(Category(name = "Inbox", sortOrder = 1))
-            val secondId = repository.insertCategory(Category(name = "Personal", sortOrder = 2))
+            val firstId = repository.insertCategory(Category(name = "Inbox", rank = "a1"))
+            val secondId = repository.insertCategory(Category(name = "Personal", rank = "a2"))
 
-            repository.updateCategory(Category(id = secondId, name = "Personal+", color = "green", isDefault = false, sortOrder = 5))
+            repository.updateCategory(Category(id = secondId, name = "Personal+", color = "green", isDefault = false, rank = "a5"))
             repository.setDefaultCategory(secondId)
 
             val all = repository.getAllCategories().first()
@@ -72,7 +72,7 @@ class CategoryRepositoryRoomIntegrationTest {
             assertThat(updatedSecond.color).isEqualTo("green")
             assertThat(updatedSecond.isDefault).isTrue()
             assertThat(updatedFirst.isDefault).isFalse()
-            assertThat(repository.getMaxSortOrder()).isEqualTo(5)
+            assertThat(repository.getMaxRank()).isEqualTo("a5")
         }
 
     @Test
@@ -116,5 +116,63 @@ class CategoryRepositoryRoomIntegrationTest {
             assertThat(result.isFailure).isTrue()
             assertThat(repository.getCategoryById(categoryId)?.name).isEqualTo("Unrelated")
             assertThat(databaseRule.database.taskDao().getTaskById(taskId)).isNull()
+        }
+
+    @Test
+    fun restoreDeletedCategory_afterTombstoneSynced_mintsFreshUidsAndKeepsIdsAndTombstones() =
+        runTest {
+            val categoryId = repository.insertCategory(Category(name = "Work", sectionsEnabled = true))
+            val sectionId =
+                databaseRule.database.taskSectionDao().insertSection(
+                    com.mandrecode.tempo.core.data.entity
+                        .TaskSectionEntity(categoryId = categoryId, name = "Todo"),
+                )
+            val taskId =
+                databaseRule.database.taskDao().insertTask(
+                    Task(title = "Ship", description = "", categoryId = categoryId, sectionId = sectionId).toEntity(),
+                )
+            val category = requireNotNull(repository.getCategoryById(categoryId))
+            val oldSectionUid =
+                databaseRule.database
+                    .taskSectionDao()
+                    .getSectionById(sectionId)!!
+                    .uid
+            val oldTaskUid =
+                databaseRule.database
+                    .taskDao()
+                    .getTaskById(taskId)!!
+                    .uid
+
+            val snapshot = repository.deleteCategoryWithSnapshot(category)
+            val tombstoneDao = databaseRule.database.tombstoneDao()
+            val syncedAt = 1_700_000_000_000L
+            tombstoneDao.markSynced(category.uid, "categories", syncedAt)
+            tombstoneDao.markSynced(oldSectionUid, "task_sections", syncedAt)
+            tombstoneDao.markSynced(oldTaskUid, "tasks", syncedAt)
+
+            repository.restoreDeletedCategory(snapshot)
+
+            val restoredCat = requireNotNull(repository.getCategoryById(categoryId))
+            val restoredSec = requireNotNull(databaseRule.database.taskSectionDao().getSectionById(sectionId))
+            val restoredTask = requireNotNull(databaseRule.database.taskDao().getTaskById(taskId))
+            assertThat(restoredCat.uid).isNotEqualTo(category.uid)
+            assertThat(restoredSec.uid).isNotEqualTo(oldSectionUid)
+            assertThat(restoredSec.categoryId).isEqualTo(categoryId)
+            assertThat(restoredTask.uid).isNotEqualTo(oldTaskUid)
+            assertThat(restoredTask.categoryId).isEqualTo(categoryId)
+            assertThat(restoredTask.sectionId).isEqualTo(sectionId)
+            assertThat(tombstoneDao.isSynced(category.uid, "categories")).isTrue()
+            assertThat(tombstoneDao.isSynced(oldSectionUid, "task_sections")).isTrue()
+            assertThat(tombstoneDao.isSynced(oldTaskUid, "tasks")).isTrue()
+            val journalUids =
+                databaseRule.database
+                    .pendingChangeDao()
+                    .getAll()
+                    .map { it.uid to it.operation }
+            assertThat(journalUids).containsAtLeast(
+                restoredCat.uid to com.mandrecode.tempo.core.data.entity.PendingChangeEntity.OPERATION_UPSERT,
+                restoredSec.uid to com.mandrecode.tempo.core.data.entity.PendingChangeEntity.OPERATION_UPSERT,
+                restoredTask.uid to com.mandrecode.tempo.core.data.entity.PendingChangeEntity.OPERATION_UPSERT,
+            )
         }
 }

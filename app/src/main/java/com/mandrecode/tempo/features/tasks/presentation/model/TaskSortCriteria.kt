@@ -56,15 +56,15 @@ object TaskSortCriteria {
         }
 
     /**
-     * Total order for [sortOption]: its criteria, then the user's manual order, then id so that
-     * the result is reproducible across reloads even for tasks that are equal in every respect.
+     * Total order for [sortOption]: its criteria, then the user's manual fractional [Task.rank],
+     * then [Task.uid] (deterministic across synced devices), then local id as final fallback.
      */
     fun comparator(sortOption: SortOption): Comparator<Task> {
         val criteria = criteriaFor(sortOption)
         return Comparator { first, second ->
             criteria.firstNotNullOfOrNull { criterion ->
                 criterion.compare(first, second).takeIf { it != 0 }
-            } ?: compareValuesBy(first, second, { it.sortOrder }, { it.id })
+            } ?: compareValuesBy(first, second, { it.rank }, { it.uid }, { it.id })
         }
     }
 

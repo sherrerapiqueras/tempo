@@ -124,11 +124,11 @@ abstract class BackupRepositoryTestBase {
 
     protected fun localCategories() =
         listOf(
-            CategoryEntity(id = -1, name = "Inbox", icon = "inbox", isDefault = true, sortOrder = -1),
+            CategoryEntity(id = -1, name = "Inbox", icon = "inbox", isDefault = true, rank = "a0"),
             CategoryEntity(id = 1, name = "Work", color = "red"),
         )
 
-    protected fun localSections() = listOf(TaskSectionEntity(id = 4, categoryId = 1, name = "Q3", sortOrder = 0))
+    protected fun localSections() = listOf(TaskSectionEntity(id = 4, categoryId = 1, name = "Q3", rank = "a0"))
 
     protected fun localTasks() =
         listOf(

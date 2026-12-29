@@ -868,7 +868,7 @@ internal fun TasksViewModel.shareTask(
     val subtasks =
         mutableUiState.value.tasks
             .filter { it.parentTaskId == taskId }
-            .sortedWith(compareBy<Task> { it.sortOrder }.thenBy { it.id })
+            .sortedWith(compareBy<Task>({ it.rank }, { it.uid }, { it.id }))
     val payload = TaskShareTextFormatter.format(title = title, description = description, subtasks = subtasks) ?: return
     viewModelScope.launch {
         sendEffect(

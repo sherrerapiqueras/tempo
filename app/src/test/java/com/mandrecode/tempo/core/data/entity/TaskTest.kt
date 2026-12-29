@@ -24,7 +24,8 @@ class TaskTest {
         assertThat(task.reminderDate).isNull()
         assertThat(task.periodicity).isNull()
         assertThat(task.parentTaskId).isNull()
-        assertThat(task.sortOrder).isEqualTo(0)
+        assertThat(task.rank).isEqualTo("a0")
+        assertThat(task.spawnEpoch).isEqualTo(0)
     }
 
     @Test
@@ -41,7 +42,8 @@ class TaskTest {
                 reminderDate = reminderDate,
                 periodicity = Periodicity.WEEKLY,
                 parentTaskId = 50,
-                sortOrder = 5,
+                rank = "a5",
+                spawnEpoch = 2,
             )
 
         assertThat(task.id).isEqualTo(100)
@@ -53,6 +55,7 @@ class TaskTest {
         assertThat(task.reminderDate).isEqualTo(reminderDate)
         assertThat(task.periodicity).isEqualTo(Periodicity.WEEKLY)
         assertThat(task.parentTaskId).isEqualTo(50)
-        assertThat(task.sortOrder).isEqualTo(5)
+        assertThat(task.rank).isEqualTo("a5")
+        assertThat(task.spawnEpoch).isEqualTo(2)
     }
 }

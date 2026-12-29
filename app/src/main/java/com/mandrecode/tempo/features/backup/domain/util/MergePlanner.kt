@@ -1,6 +1,7 @@
 package com.mandrecode.tempo.features.backup.domain.util
 
 import com.mandrecode.tempo.core.domain.model.UNSET_UID
+import com.mandrecode.tempo.core.domain.util.FractionalRank
 import com.mandrecode.tempo.features.backup.domain.model.BackupData
 import com.mandrecode.tempo.features.backup.domain.model.BackupEntityKind
 import com.mandrecode.tempo.features.backup.domain.model.ConflictReason
@@ -104,13 +105,15 @@ class MergePlanner
             val plan = EntityPlan<Category>()
             val localByName = local.categories.associateBy { it.name }
             val localIdByUid = local.categories.idByUid({ it.uid }) { it.id }
-            var nextSortOrder = (local.categories.maxOfOrNull { it.sortOrder } ?: -1) + 1
-            incoming.categories.sortedBy { it.sortOrder }.forEach { category ->
+            var lastRank = local.categories.maxOfOrNull { it.rank }
+            incoming.categories.sortedWith(compareBy({ it.rank }, { it.uid })).forEach { category ->
                 if (plan.matchedByIdentity(category.id, category.uid, localIdByUid)) return@forEach
                 val match = localByName[category.name]
                 when {
                     match == null -> {
-                        plan.toInsert += category.copy(isDefault = false, sortOrder = nextSortOrder++)
+                        val nextRank = FractionalRank.after(lastRank)
+                        lastRank = nextRank
+                        plan.toInsert += category.copy(isDefault = false, rank = nextRank)
                         plan.insertedIds += category.id
                         plan.imported++
                     }
@@ -153,9 +156,9 @@ class MergePlanner
             val firstByName = mutableMapOf<Pair<Long, String>, Long>()
             val localByCategory = local.sections.groupBy { it.categoryId }
             val localByUid = local.sections.filter { it.uid != UNSET_UID }.associateBy { it.uid }
-            val nextSortOrder =
-                localByCategory.mapValues { (_, sections) -> sections.maxOf { it.sortOrder } + 1 }.toMutableMap()
-            incoming.sections.sortedBy { it.sortOrder }.forEach { incomingSection ->
+            val lastRankByCategory =
+                localByCategory.mapValues { (_, sections) -> sections.maxOf { it.rank } }.toMutableMap()
+            incoming.sections.sortedWith(compareBy({ it.rank }, { it.uid })).forEach { incomingSection ->
                 // Identity is only reused within the category this section resolves to: a section
                 // claiming the uid of another category's section (an edited file) would hand that
                 // other category's section to this category's tasks. It imports as a new section.
@@ -189,9 +192,9 @@ class MergePlanner
                     }
 
                     localCategoryId != null -> {
-                        val sortOrder = nextSortOrder[localCategoryId] ?: 0
-                        nextSortOrder[localCategoryId] = sortOrder + 1
-                        toInsert += section.copy(sortOrder = sortOrder)
+                        val nextRank = FractionalRank.after(lastRankByCategory[localCategoryId])
+                        lastRankByCategory[localCategoryId] = nextRank
+                        toInsert += section.copy(rank = nextRank)
                     }
 
                     section.categoryId in categories.insertedIds -> {
@@ -213,7 +216,7 @@ class MergePlanner
             // scan of local.tasks per incoming task (avoids O(incoming × local)).
             val localByScope = local.tasks.groupBy { it.scope() }
             val localIdByUid = local.tasks.idByUid({ it.uid }) { it.id }
-            val nextSortOrders = mutableMapOf<TaskScope, Int>()
+            val lastRanks = mutableMapOf<TaskScope, String?>()
             forEachTaskParentsFirst(incoming.tasks) { task ->
                 if (plan.matchedByIdentity(task.id, task.uid, localIdByUid)) return@forEachTaskParentsFirst
                 // The local scope an incoming task would land in (matched local
@@ -227,7 +230,7 @@ class MergePlanner
                     }
 
                     parentId != null && parentId in plan.insertedIds -> {
-                        insertTask(plan, task, scope = null, nextSortOrders)
+                        insertTask(plan, task, scope = null, lastRanks)
                     }
 
                     else -> {
@@ -239,7 +242,7 @@ class MergePlanner
                                     ?.let { TaskScope(parentId = null, categoryId = it) }
                             }
                         if (scope == null) {
-                            insertTask(plan, task, scope = null, nextSortOrders)
+                            insertTask(plan, task, scope = null, lastRanks)
                         } else {
                             classifyScopedTask(
                                 plan,
@@ -247,7 +250,7 @@ class MergePlanner
                                 task,
                                 localByScope[scope].orEmpty(),
                                 scope,
-                                nextSortOrders,
+                                lastRanks,
                             )
                         }
                     }
@@ -269,12 +272,12 @@ class MergePlanner
             task: Task,
             siblings: List<Task>,
             scope: TaskScope,
-            nextSortOrders: MutableMap<TaskScope, Int>,
+            lastRanks: MutableMap<TaskScope, String?>,
         ) {
             val match = siblings.firstOrNull { it.title == task.title }
             when {
                 match == null -> {
-                    insertTask(plan, task, scope, nextSortOrders, siblings)
+                    insertTask(plan, task, scope, lastRanks, siblings)
                 }
 
                 task.contentKey() == match.contentKey() -> {
@@ -300,17 +303,15 @@ class MergePlanner
             plan: EntityPlan<Task>,
             task: Task,
             scope: TaskScope?,
-            nextSortOrders: MutableMap<TaskScope, Int>,
+            lastRanks: MutableMap<TaskScope, String?>,
             siblings: List<Task> = emptyList(),
         ) {
             val toInsert =
                 if (scope != null) {
-                    val next =
-                        nextSortOrders.getOrPut(scope) {
-                            (siblings.maxOfOrNull { it.sortOrder } ?: -1) + 1
-                        }
-                    nextSortOrders[scope] = next + 1
-                    task.copy(sortOrder = next)
+                    val prevRank = lastRanks.getOrPut(scope) { siblings.maxOfOrNull { it.rank } }
+                    val nextRank = FractionalRank.after(prevRank)
+                    lastRanks[scope] = nextRank
+                    task.copy(rank = nextRank)
                 } else {
                     task
                 }
@@ -344,13 +345,13 @@ class MergePlanner
                 ArrayDeque(
                     tasks
                         .filter { it.parentTaskId == null }
-                        .sortedWith(compareBy({ it.categoryId }, { it.sortOrder })),
+                        .sortedWith(compareBy({ it.categoryId }, { it.rank }, { it.uid })),
                 )
             while (queue.isNotEmpty()) {
                 val task = queue.removeFirst()
                 visit(task)
                 childrenByParent[task.id]
-                    ?.sortedBy { it.sortOrder }
+                    ?.sortedWith(compareBy({ it.rank }, { it.uid }))
                     ?.let { queue.addAll(it) }
             }
         }
@@ -459,14 +460,15 @@ private fun memberTitles(
 }
 
 // Whether sections are on is a view preference, like the sort order, not content to conflict on.
-private fun Category.contentKey() = asNew().copy(sortOrder = 0, isDefault = false, sectionsEnabled = false)
+private fun Category.contentKey() = asNew().copy(rank = "", isDefault = false, sectionsEnabled = false)
 
 // nextInstanceId values are database ids and meaningless across devices, but
 // *having* a next-occurrence link is content: a linked archived task must not
 // classify as an exact duplicate of an unlinked local task (or vice versa).
 private fun Task.contentKey() =
     asNew().copy(
-        sortOrder = 0,
+        rank = "",
+        spawnEpoch = 0,
         nextInstanceId = if (nextInstanceId == null) null else 0,
         categoryId = 0,
         parentTaskId = null,

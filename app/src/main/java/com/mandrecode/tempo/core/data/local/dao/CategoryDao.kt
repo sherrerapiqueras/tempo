@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface CategoryDao {
-    @Query("SELECT * FROM categories ORDER BY isDefault DESC, sortOrder ASC, id ASC")
+    @Query("SELECT * FROM categories ORDER BY isDefault DESC, rank ASC, uid ASC")
     fun getAllCategories(): Flow<List<CategoryEntity>>
 
     @Query("SELECT * FROM categories WHERE id = :id")
@@ -53,8 +53,8 @@ interface CategoryDao {
         setDefault(id)
     }
 
-    @Query("SELECT MAX(sortOrder) FROM categories")
-    suspend fun getMaxSortOrder(): Int?
+    @Query("SELECT MAX(rank) FROM categories")
+    suspend fun getMaxRank(): String?
 
     @Query("SELECT * FROM categories ORDER BY id ASC")
     suspend fun getAllCategoriesSync(): List<CategoryEntity>

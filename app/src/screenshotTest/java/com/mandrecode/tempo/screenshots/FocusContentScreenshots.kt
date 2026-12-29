@@ -143,8 +143,8 @@ private fun FocusContentEmptyDay() {
 
 private val dockedEditorCategories =
     listOf(
-        Category(id = 1L, name = "Inbox", icon = "inbox", isDefault = true, sortOrder = 0),
-        Category(id = 2L, name = "Work", color = "color_m3_blue", icon = "work", sortOrder = 1),
+        Category(id = 1L, name = "Inbox", icon = "inbox", isDefault = true, rank = "a0"),
+        Category(id = 2L, name = "Work", color = "color_m3_blue", icon = "work", rank = "a1"),
     )
 
 private val dockedEditedTask = task(3, "Reply to client emails", hour = 12).copy(categoryId = 2L)

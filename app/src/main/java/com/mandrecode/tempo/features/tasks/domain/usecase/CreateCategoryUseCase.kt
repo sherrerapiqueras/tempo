@@ -1,5 +1,6 @@
 package com.mandrecode.tempo.features.tasks.domain.usecase
 
+import com.mandrecode.tempo.core.domain.util.FractionalRank
 import com.mandrecode.tempo.core.domain.util.ValidationResult
 import com.mandrecode.tempo.core.domain.util.ValidationUtils
 import com.mandrecode.tempo.features.tasks.domain.model.Category
@@ -48,13 +49,13 @@ class CreateCategoryUseCase
             categoryRepository.getCategoryByName(trimmedName)?.let {
                 return Result.AlreadyExists(trimmedName)
             }
-            val nextSortOrder = categoryRepository.getMaxSortOrder() + 1
+            val nextRank = FractionalRank.after(categoryRepository.getMaxRank())
             categoryRepository.insertCategory(
                 Category(
                     name = trimmedName,
                     color = color,
                     icon = icon,
-                    sortOrder = nextSortOrder,
+                    rank = nextRank,
                     sectionsEnabled = sectionsEnabled,
                 ),
             )

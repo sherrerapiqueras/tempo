@@ -54,8 +54,8 @@ class SectionUseCasesTest {
         runTest {
             val rename = RenameTaskSectionUseCase(repository)
 
-            coEvery { repository.getSectionById(8L) } returns TaskSection(8L, 3L, "Shopping", 1)
-            coEvery { repository.getSectionsByCategory(3L) } returns listOf(TaskSection(8L, 3L, "Shopping", 1))
+            coEvery { repository.getSectionById(8L) } returns TaskSection(8L, 3L, "Shopping", "a1")
+            coEvery { repository.getSectionsByCategory(3L) } returns listOf(TaskSection(8L, 3L, "Shopping", "a1"))
 
             assertThat(rename(8L, " Shopping list ")).isEqualTo(RenameTaskSectionUseCase.Result.Success)
             assertThat(rename(8L, " ")).isEqualTo(RenameTaskSectionUseCase.Result.EmptyName)
@@ -66,9 +66,9 @@ class SectionUseCasesTest {
     @Test
     fun `rename refuses a name another section of the category has, ignoring case`() =
         runTest {
-            coEvery { repository.getSectionById(8L) } returns TaskSection(8L, 3L, "Shopping", 1)
+            coEvery { repository.getSectionById(8L) } returns TaskSection(8L, 3L, "Shopping", "a1")
             coEvery { repository.getSectionsByCategory(3L) } returns
-                listOf(TaskSection(7L, 3L, "Cat", 0), TaskSection(8L, 3L, "Shopping", 1))
+                listOf(TaskSection(7L, 3L, "Cat", "a0"), TaskSection(8L, 3L, "Shopping", "a1"))
 
             val clash = RenameTaskSectionUseCase(repository)(8L, " cat ")
             val sameName = RenameTaskSectionUseCase(repository)(8L, "SHOPPING")
@@ -81,7 +81,7 @@ class SectionUseCasesTest {
     @Test
     fun `create refuses a name the category already has, ignoring case`() =
         runTest {
-            coEvery { repository.getSectionsByCategory(3L) } returns listOf(TaskSection(7L, 3L, "Garden", 0))
+            coEvery { repository.getSectionsByCategory(3L) } returns listOf(TaskSection(7L, 3L, "Garden", "a0"))
 
             val result = CreateTaskSectionUseCase(repository)(3L, " garden ")
 
@@ -100,18 +100,19 @@ class SectionUseCasesTest {
         }
 
     @Test
-    fun `reorder moves one section and renumbers all of them`() =
+    fun `reorder moves one section with a midpoint rank`() =
         runTest {
             val sections =
                 listOf(
-                    TaskSection(id = 1L, categoryId = 3L, name = "Cat", sortOrder = 0),
-                    TaskSection(id = 2L, categoryId = 3L, name = "Home chores", sortOrder = 1),
-                    TaskSection(id = 3L, categoryId = 3L, name = "Shopping", sortOrder = 2),
+                    TaskSection(id = 1L, categoryId = 3L, name = "Cat", rank = "a0"),
+                    TaskSection(id = 2L, categoryId = 3L, name = "Home chores", rank = "a1"),
+                    TaskSection(id = 3L, categoryId = 3L, name = "Shopping", rank = "a2"),
                 )
 
             ReorderTaskSectionsUseCase(repository)(fromIndex = 2, toIndex = 1, sections = sections)
 
-            coVerify { repository.updateSortOrders(listOf(1L, 3L, 2L)) }
+            coVerify(exactly = 1) { repository.updateRank(3L, match { it > "a0" && it < "a1" }) }
+            coVerify(exactly = 0) { repository.updateRanks(any()) }
         }
 
     @Test
@@ -123,7 +124,8 @@ class SectionUseCasesTest {
             reorder(0, 0, sections)
             reorder(0, 4, sections)
 
-            coVerify(exactly = 0) { repository.updateSortOrders(any()) }
+            coVerify(exactly = 0) { repository.updateRank(any(), any()) }
+            coVerify(exactly = 0) { repository.updateRanks(any()) }
         }
 
     @Test

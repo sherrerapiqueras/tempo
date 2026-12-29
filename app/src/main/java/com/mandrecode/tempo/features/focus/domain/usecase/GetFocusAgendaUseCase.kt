@@ -59,7 +59,7 @@ class GetFocusAgendaUseCase
                     .filter { it.parentTaskId != null }
                     .groupBy { it.parentTaskId }
                     .mapValues { (_, subtasks) ->
-                        subtasks.sortedWith(compareBy<Task> { it.sortOrder }.thenBy { it.id })
+                        subtasks.sortedWith(compareBy<Task>({ it.rank }, { it.uid }, { it.id }))
                     }
             val tasksById = tasks.associateBy { it.id }
 

@@ -21,23 +21,40 @@ class ReorderCategoriesUseCaseTest {
     }
 
     @Test
-    fun `reorder updates sortOrder for affected categories`() =
+    fun `reorder updates only the moved category with a midpoint rank`() =
         runTest {
             val categories =
                 listOf(
-                    Category(id = 1L, name = "A", sortOrder = 0),
-                    Category(id = 2L, name = "B", sortOrder = 1),
-                    Category(id = 3L, name = "C", sortOrder = 2),
+                    Category(id = 1L, name = "A", rank = "a0"),
+                    Category(id = 2L, name = "B", rank = "a1"),
+                    Category(id = 3L, name = "C", rank = "a2"),
                 )
 
             useCase(fromIndex = 0, toIndex = 2, categories = categories)
 
+            val slot = slot<Category>()
+            coVerify(exactly = 1) { categoryRepository.updateCategory(capture(slot)) }
+            coVerify(exactly = 0) { categoryRepository.updateCategories(any()) }
+            assertThat(slot.captured.id).isEqualTo(1L)
+            assertThat(slot.captured.rank).isGreaterThan("a2")
+        }
+
+    @Test
+    fun `reorder rebalances on colliding ranks`() =
+        runTest {
+            val categories =
+                listOf(
+                    Category(id = 1L, name = "A", rank = "a0"),
+                    Category(id = 2L, name = "B", rank = "a0"),
+                    Category(id = 3L, name = "C", rank = "a0"),
+                )
+
+            useCase(fromIndex = 2, toIndex = 1, categories = categories)
+
             val slot = slot<List<Category>>()
-            coVerify { categoryRepository.updateCategories(capture(slot)) }
-            val updated = slot.captured.sortedBy { it.id }
-            assertThat(updated.find { it.id == 1L }?.sortOrder).isEqualTo(2)
-            assertThat(updated.find { it.id == 2L }?.sortOrder).isEqualTo(0)
-            assertThat(updated.find { it.id == 3L }?.sortOrder).isEqualTo(1)
+            coVerify(exactly = 0) { categoryRepository.updateCategory(any()) }
+            coVerify(exactly = 1) { categoryRepository.updateCategories(capture(slot)) }
+            assertThat(slot.captured.map { it.rank }).hasSize(2)
         }
 
     @Test
@@ -45,12 +62,13 @@ class ReorderCategoriesUseCaseTest {
         runTest {
             val categories =
                 listOf(
-                    Category(id = 1L, name = "A", sortOrder = 0),
-                    Category(id = 2L, name = "B", sortOrder = 1),
+                    Category(id = 1L, name = "A", rank = "a0"),
+                    Category(id = 2L, name = "B", rank = "a1"),
                 )
 
             useCase(fromIndex = 0, toIndex = 0, categories = categories)
 
+            coVerify(exactly = 0) { categoryRepository.updateCategory(any()) }
             coVerify(exactly = 0) { categoryRepository.updateCategories(any()) }
         }
 }

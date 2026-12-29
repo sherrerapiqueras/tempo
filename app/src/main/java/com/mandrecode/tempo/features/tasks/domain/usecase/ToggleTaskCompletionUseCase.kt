@@ -1,11 +1,14 @@
 package com.mandrecode.tempo.features.tasks.domain.usecase
 
 import com.mandrecode.tempo.core.domain.model.ScheduleResult
+import com.mandrecode.tempo.core.domain.repository.SyncProvenanceStore
 import com.mandrecode.tempo.core.domain.usecase.DailyActivityRecorder
+import com.mandrecode.tempo.core.domain.util.FractionalRank
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskAttachmentRepository
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskRepository
 import com.mandrecode.tempo.features.tasks.domain.scheduler.TaskReminderScheduler
+import com.mandrecode.tempo.features.tasks.domain.util.RecurrenceSpawnIds
 import com.mandrecode.tempo.features.tasks.domain.util.TaskReminderDateUtil
 import jakarta.inject.Inject
 import kotlinx.datetime.LocalDateTime
@@ -23,6 +26,7 @@ class ToggleTaskCompletionUseCase
         private val updateTaskUseCase: UpdateTaskUseCase,
         private val dailyActivityRecorder: DailyActivityRecorder,
         private val taskAttachmentRepository: TaskAttachmentRepository,
+        private val syncProvenanceStore: SyncProvenanceStore,
     ) {
         sealed class Result {
             data class PeriodicCompleted(
@@ -138,14 +142,22 @@ class ToggleTaskCompletionUseCase
                         now,
                     )
                 if (nextReminderDate != null) {
-                    val nextTaskInstance = currentTask.asNextOccurrence(nextReminderDate)
-                    val newParentId = taskRepository.insertTask(nextTaskInstance)
-                    if (newParentId > 0) {
-                        taskRepository.updateTaskNextInstanceId(currentTask.id, newParentId)
-                        cloneSubtasksUnder(newParentId, subtasksBefore)
-                        // The next occurrence is the same piece of work, so it keeps the same files.
-                        taskAttachmentRepository.copyAttachments(currentTask.id, newParentId)
-                        nextInstance = nextTaskInstance.copy(id = newParentId)
+                    val nextUid = RecurrenceSpawnIds.nextOccurrenceUid(currentTask.uid, currentTask.spawnEpoch)
+                    val existingByUid =
+                        nextUid.takeIf { it.isNotEmpty() }?.let { taskRepository.getTaskByUid(it) }
+                    if (existingByUid != null) {
+                        taskRepository.updateTaskNextInstanceId(currentTask.id, existingByUid.id)
+                        nextInstance = existingByUid
+                    } else {
+                        val nextTaskInstance = currentTask.asNextOccurrence(nextReminderDate, uid = nextUid)
+                        val newParentId = taskRepository.insertTask(nextTaskInstance)
+                        if (newParentId > 0) {
+                            taskRepository.updateTaskNextInstanceId(currentTask.id, newParentId)
+                            cloneSubtasksUnder(newParentId, nextUid, subtasksBefore)
+                            // The next occurrence is the same piece of work, so it keeps the same files.
+                            taskAttachmentRepository.copyAttachments(currentTask.id, newParentId)
+                            nextInstance = nextTaskInstance.copy(id = newParentId)
+                        }
                     }
                 }
             }
@@ -158,19 +170,23 @@ class ToggleTaskCompletionUseCase
 
         private suspend fun cloneSubtasksUnder(
             newParentId: Long,
+            nextParentUid: String,
             subtasksBefore: List<Task>,
         ) {
             if (subtasksBefore.isEmpty()) return
-            val maxSortOrder = taskRepository.getMaxSubtaskSortOrder(newParentId)
+            val maxRank = taskRepository.getMaxSubtaskRank(newParentId)
+            val ranks = FractionalRank.generateNKeys(count = subtasksBefore.size, start = maxRank)
             val clones =
                 subtasksBefore.mapIndexed { index, subtask ->
+                    val cloneUid = RecurrenceSpawnIds.clonedSubtaskUid(nextParentUid, subtask.uid)
                     subtask.asNew().copy(
+                        uid = cloneUid,
                         isCompleted = false,
                         completedAt = null,
                         parentTaskId = newParentId,
                         reminderDate = null,
                         periodicity = null,
-                        sortOrder = maxSortOrder + index + 1,
+                        rank = ranks[index],
                         nextInstanceId = null,
                     )
                 }
@@ -218,6 +234,20 @@ class ToggleTaskCompletionUseCase
             archivedTask: Task,
             archivedSubtasks: List<Task>,
         ): DetachCommit {
+            // Increment spawnEpoch when the spawned next occurrence (or its tombstone) has already
+            // synced, so re-completing this task later produces a distinct deterministic UUIDv5.
+            val spawnUid =
+                archivedTask.nextInstanceId?.let { taskRepository.getTaskById(it)?.uid }
+                    ?: RecurrenceSpawnIds.nextOccurrenceUid(archivedTask.uid, archivedTask.spawnEpoch)
+            val spawnAlreadySynced =
+                spawnUid.isNotEmpty() &&
+                    (
+                        syncProvenanceStore.hasRecordSynced(spawnUid, TABLE_TASKS) ||
+                            syncProvenanceStore.hasTombstoneSynced(spawnUid, TABLE_TASKS)
+                    )
+            val nextSpawnEpoch =
+                if (spawnAlreadySynced) archivedTask.spawnEpoch + 1 else archivedTask.spawnEpoch
+
             // Keep the next occurrence independent. The archived occurrence retains its original
             // reminder date, but recurrence must remain stripped so only the next occurrence owns
             // future scheduling.
@@ -226,6 +256,7 @@ class ToggleTaskCompletionUseCase
                     isCompleted = false,
                     completedAt = null,
                     nextInstanceId = null,
+                    spawnEpoch = nextSpawnEpoch,
                 )
             taskRepository.updateTask(restoredTask)
 
@@ -306,5 +337,9 @@ class ToggleTaskCompletionUseCase
                 )
             val updateResult = updateTaskUseCase(updatedTask)
             return Result.SubtaskToggled(updateResult)
+        }
+
+        private companion object {
+            const val TABLE_TASKS = "tasks"
         }
     }

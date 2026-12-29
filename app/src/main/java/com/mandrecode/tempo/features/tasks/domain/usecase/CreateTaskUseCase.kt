@@ -1,6 +1,7 @@
 package com.mandrecode.tempo.features.tasks.domain.usecase
 
 import com.mandrecode.tempo.core.domain.model.ScheduleResult
+import com.mandrecode.tempo.core.domain.util.FractionalRank
 import com.mandrecode.tempo.core.domain.util.TitleDescriptionValidationResult
 import com.mandrecode.tempo.core.domain.util.ValidationUtils
 import com.mandrecode.tempo.features.tasks.domain.model.Task
@@ -52,16 +53,16 @@ class CreateTaskUseCase
             val reminderAdvanced = adjustedTask.reminderDate != trimmedTask.reminderDate
             val pastReminderWontFire = TaskReminderDateUtil.isPastReminderThatWontFire(trimmedTask)
             val parentId = adjustedTask.parentTaskId?.let { topLevelAncestorOf(it) }
-            val maxSortOrder =
+            val maxRank =
                 if (parentId != null) {
-                    taskRepository.getMaxSubtaskSortOrder(parentId)
+                    taskRepository.getMaxSubtaskRank(parentId)
                 } else {
-                    taskRepository.getMaxSortOrder(adjustedTask.categoryId)
+                    taskRepository.getMaxRank(adjustedTask.categoryId)
                 }
-            val taskWithSortOrder =
-                adjustedTask.copy(parentTaskId = parentId, sortOrder = maxSortOrder + 1)
-            val newTaskId = taskRepository.insertTask(taskWithSortOrder)
-            val taskWithId = taskWithSortOrder.copy(id = newTaskId)
+            val taskWithRank =
+                adjustedTask.copy(parentTaskId = parentId, rank = FractionalRank.after(maxRank))
+            val newTaskId = taskRepository.insertTask(taskWithRank)
+            val taskWithId = taskWithRank.copy(id = newTaskId)
 
             val scheduleResult =
                 if (taskWithId.reminderDate != null) {

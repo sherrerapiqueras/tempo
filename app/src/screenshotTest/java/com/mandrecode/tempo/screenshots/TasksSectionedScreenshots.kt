@@ -17,10 +17,10 @@ import kotlinx.collections.immutable.persistentSetOf
 // Pinned here rather than shared with the debug previews, for the reason FocusContentScreenshots
 // gives: a screenshot test's input must not move when someone retunes a scratchpad preview.
 private val sv = Category(id = 3L, name = "S&V", color = "color_m3_green", icon = "home", isDefault = true)
-private val cat = TaskSection(id = 10L, categoryId = 3L, name = "Cat", sortOrder = 0)
-private val chores = TaskSection(id = 11L, categoryId = 3L, name = "Home chores", sortOrder = 1)
-private val shopping = TaskSection(id = 12L, categoryId = 3L, name = "Shopping", sortOrder = 2)
-private val garden = TaskSection(id = 13L, categoryId = 3L, name = "Garden", sortOrder = 3)
+private val cat = TaskSection(id = 10L, categoryId = 3L, name = "Cat", rank = "a0")
+private val chores = TaskSection(id = 11L, categoryId = 3L, name = "Home chores", rank = "a1")
+private val shopping = TaskSection(id = 12L, categoryId = 3L, name = "Shopping", rank = "a2")
+private val garden = TaskSection(id = 13L, categoryId = 3L, name = "Garden", rank = "a3")
 
 private fun task(
     id: Long,

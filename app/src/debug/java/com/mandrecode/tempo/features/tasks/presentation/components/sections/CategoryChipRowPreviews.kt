@@ -18,10 +18,10 @@ private fun CategoryChipRowSelectedPreview() {
     // and no color, so the preview stops showing what the screen actually renders.
     val categories =
         listOf(
-            Category(id = 1L, name = "Inbox", color = null, icon = "inbox", isDefault = true, sortOrder = 0),
-            Category(id = 2L, name = "Work", color = "color_m3_blue", icon = "work", sortOrder = 1),
-            Category(id = 3L, name = "Personal", color = "color_m3_green", icon = "home", sortOrder = 2),
-            Category(id = 4L, name = "Shopping", color = "color_m3_orange", icon = "shopping_cart", sortOrder = 3),
+            Category(id = 1L, name = "Inbox", color = null, icon = "inbox", isDefault = true, rank = "a0"),
+            Category(id = 2L, name = "Work", color = "color_m3_blue", icon = "work", rank = "a1"),
+            Category(id = 3L, name = "Personal", color = "color_m3_green", icon = "home", rank = "a2"),
+            Category(id = 4L, name = "Shopping", color = "color_m3_orange", icon = "shopping_cart", rank = "a3"),
         )
     val counts = mapOf(1L to 5, 2L to 3, 3L to 8, 4L to 0)
 
@@ -44,8 +44,8 @@ private fun CategoryChipRowSelectedPreview() {
 private fun CategoryChipRowNoColorPreview() {
     val categories =
         listOf(
-            Category(id = 1L, name = "Inbox", isDefault = true, sortOrder = 0),
-            Category(id = 2L, name = "Work", sortOrder = 1),
+            Category(id = 1L, name = "Inbox", isDefault = true, rank = "a0"),
+            Category(id = 2L, name = "Work", rank = "a1"),
         )
     val counts = mapOf(1L to 2, 2L to 0)
 

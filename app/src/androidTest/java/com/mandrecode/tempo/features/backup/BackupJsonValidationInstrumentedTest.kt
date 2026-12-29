@@ -208,7 +208,7 @@ class BackupJsonValidationInstrumentedTest {
                 id = 1,
                 categoryId = 2,
                 name = "Sprint",
-                sortOrder = 0,
+                rank = "a0",
                 uid = "0195a1b2-c3d4-7e5f-8a6b-000000000003",
             ),
         )

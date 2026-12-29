@@ -7,15 +7,14 @@ import com.mandrecode.tempo.core.domain.model.Periodicity
 import com.mandrecode.tempo.core.domain.model.Priority
 import com.mandrecode.tempo.core.domain.model.UNSET_TIMESTAMP
 import com.mandrecode.tempo.core.domain.model.UNSET_UID
+import com.mandrecode.tempo.core.domain.util.FractionalRank
 import com.mandrecode.tempo.features.backup.data.model.BackupFileDto
 import com.mandrecode.tempo.features.backup.data.model.CategoryBackupDto
 import com.mandrecode.tempo.features.backup.data.model.ChainMemberBackupDto
 import com.mandrecode.tempo.features.backup.data.model.DailyFocusActivityBackupDto
-import com.mandrecode.tempo.features.backup.data.model.FocusSessionBackupDto
 import com.mandrecode.tempo.features.backup.data.model.HabitBackupDto
 import com.mandrecode.tempo.features.backup.data.model.HabitChainBackupDto
 import com.mandrecode.tempo.features.backup.data.model.TaskBackupDto
-import com.mandrecode.tempo.features.backup.data.model.TaskSectionBackupDto
 import com.mandrecode.tempo.features.backup.domain.model.BackupData
 import com.mandrecode.tempo.features.backup.domain.model.ChainMembership
 import com.mandrecode.tempo.features.focus.domain.model.SavedSession
@@ -38,25 +37,27 @@ fun BackupData.toDto(
     schemaVersion: Int,
     appVersion: String,
     exportedAt: LocalDateTime,
-): BackupFileDto =
-    BackupFileDto(
+): BackupFileDto {
+    val categorySortOrders = denseSortOrders(categories, { it.rank }, { it.uid }, { it.id })
+    val sectionSortOrders =
+        sections
+            .groupBy { it.categoryId }
+            .values
+            .flatMap { group -> denseSortOrders(group, { it.rank }, { it.uid }, { it.id }).entries }
+            .associate { it.key to it.value }
+    val taskSortOrders =
+        tasks
+            .groupBy { it.categoryId to it.parentTaskId }
+            .values
+            .flatMap { group -> denseSortOrders(group, { it.rank }, { it.uid }, { it.id }).entries }
+            .associate { it.key to it.value }
+    return BackupFileDto(
         schemaVersion = schemaVersion,
         appVersion = appVersion,
         exportedAt = exportedAt.toString(),
-        categories = categories.map { it.toDto() },
-        taskSections =
-            sections.map {
-                TaskSectionBackupDto(
-                    id = it.id,
-                    categoryId = it.categoryId,
-                    name = it.name,
-                    sortOrder = it.sortOrder,
-                    uid = it.uid.ifEmpty { null },
-                    createdAt = it.createdAt.takeIf { time -> time != UNSET_TIMESTAMP },
-                    updatedAt = it.updatedAt.takeIf { time -> time != UNSET_TIMESTAMP },
-                )
-            },
-        tasks = tasks.map { it.toDto() },
+        categories = categories.map { it.toDto(categorySortOrders[it.id] ?: 0) },
+        taskSections = sections.map { it.toSectionDto(sectionSortOrders[it.id] ?: 0) },
+        tasks = tasks.map { it.toDto(taskSortOrders[it.id] ?: 0) },
         habits = habits.map { it.toDto() },
         habitChains = habitChains.map { it.toDto() },
         habitChainMembers = chainMemberships.map { ChainMemberBackupDto(it.chainId, it.habitId, it.sortOrder) },
@@ -70,38 +71,39 @@ fun BackupData.toDto(
                     focusMinutes = activity.focusMinutes,
                 )
             },
-        focusSessions =
-            focusSessions.map { session ->
-                FocusSessionBackupDto(
-                    id = session.id,
-                    title = session.title,
-                    focusMinutes = session.focusMinutes,
-                    breakMinutes = session.breakMinutes,
-                    rounds = session.rounds,
-                    lastUsedAt = session.lastUsedAt,
-                    uid = session.uid.ifEmpty { null },
-                    createdAt = session.createdAt.takeIf { it != UNSET_TIMESTAMP },
-                    updatedAt = session.updatedAt.takeIf { it != UNSET_TIMESTAMP },
-                )
-            },
+        focusSessions = focusSessions.map(SavedSession::toFocusSessionDto),
     )
+}
 
-fun BackupFileDto.toDomain(): BackupData =
-    BackupData(
-        categories = categories.map { it.toDomain() },
+fun BackupFileDto.toDomain(): BackupData {
+    val categoryRanks = resolveRanks(categories, { it.rank }, { it.sortOrder }, { it.id })
+    val sectionRanks =
+        taskSections
+            .groupBy { it.categoryId }
+            .values
+            .flatMap { group -> resolveRanks(group, { it.rank }, { it.sortOrder }, { it.id }).entries }
+            .associate { it.key to it.value }
+    val taskRanks =
+        tasks
+            .groupBy { it.categoryId to it.parentTaskId }
+            .values
+            .flatMap { group -> resolveRanks(group, { it.rank }, { it.sortOrder }, { it.id }).entries }
+            .associate { it.key to it.value }
+    return BackupData(
+        categories = categories.map { it.toDomain(categoryRanks[it.id] ?: FractionalRank.FIRST_KEY) },
         sections =
             taskSections.map {
                 TaskSection(
                     id = it.id,
                     categoryId = it.categoryId,
                     name = it.name,
-                    sortOrder = it.sortOrder,
+                    rank = sectionRanks[it.id] ?: FractionalRank.FIRST_KEY,
                     uid = it.uid ?: UNSET_UID,
                     createdAt = it.createdAt ?: UNSET_TIMESTAMP,
                     updatedAt = it.updatedAt ?: UNSET_TIMESTAMP,
                 )
             },
-        tasks = tasks.map { it.toDomain() },
+        tasks = tasks.map { it.toDomain(taskRanks[it.id] ?: FractionalRank.FIRST_KEY) },
         habits = habits.map { it.toDomain() },
         habitChains = habitChains.map { it.toDomain() },
         chainMemberships = habitChainMembers.map { ChainMembership(it.chainId, it.habitId, it.sortOrder) },
@@ -134,8 +136,9 @@ fun BackupFileDto.toDomain(): BackupData =
                 ).normalized()
             },
     )
+}
 
-private fun Category.toDto(): CategoryBackupDto =
+private fun Category.toDto(sortOrder: Int): CategoryBackupDto =
     CategoryBackupDto(
         id = id,
         name = name,
@@ -143,27 +146,28 @@ private fun Category.toDto(): CategoryBackupDto =
         icon = icon,
         isDefault = isDefault,
         sortOrder = sortOrder,
+        rank = rank,
         sectionsEnabled = sectionsEnabled,
         uid = uid.ifEmpty { null },
         createdAt = createdAt.takeIf { it != UNSET_TIMESTAMP },
         updatedAt = updatedAt.takeIf { it != UNSET_TIMESTAMP },
     )
 
-private fun CategoryBackupDto.toDomain(): Category =
+private fun CategoryBackupDto.toDomain(resolvedRank: String): Category =
     Category(
         id = id,
         name = name,
         color = color,
         icon = icon,
         isDefault = isDefault,
-        sortOrder = sortOrder,
+        rank = resolvedRank,
         sectionsEnabled = sectionsEnabled,
         uid = uid ?: UNSET_UID,
         createdAt = createdAt ?: UNSET_TIMESTAMP,
         updatedAt = updatedAt ?: UNSET_TIMESTAMP,
     )
 
-private fun Task.toDto(): TaskBackupDto =
+private fun Task.toDto(sortOrder: Int): TaskBackupDto =
     TaskBackupDto(
         id = id,
         title = title,
@@ -179,15 +183,17 @@ private fun Task.toDto(): TaskBackupDto =
         periodicityEndDate = periodicityEndDate?.toString(),
         parentTaskId = parentTaskId,
         sortOrder = sortOrder,
+        rank = rank,
         completedAt = completedAt?.toString(),
         nextInstanceId = nextInstanceId,
+        spawnEpoch = spawnEpoch,
         sectionId = sectionId,
         uid = uid.ifEmpty { null },
         createdAt = createdAt.takeIf { it != UNSET_TIMESTAMP },
         updatedAt = updatedAt.takeIf { it != UNSET_TIMESTAMP },
     )
 
-private fun TaskBackupDto.toDomain(): Task =
+private fun TaskBackupDto.toDomain(resolvedRank: String): Task =
     Task(
         id = id,
         title = title,
@@ -202,9 +208,10 @@ private fun TaskBackupDto.toDomain(): Task =
         monthDayOption = monthDayOption?.let { enumValueOf<MonthDayOption>(it) },
         periodicityEndDate = periodicityEndDate?.let { LocalDate.parse(it) },
         parentTaskId = parentTaskId,
-        sortOrder = sortOrder,
+        rank = resolvedRank,
         completedAt = completedAt?.let { LocalDateTime.parse(it) },
         nextInstanceId = nextInstanceId,
+        spawnEpoch = spawnEpoch,
         sectionId = sectionId,
         uid = uid ?: UNSET_UID,
         createdAt = createdAt ?: UNSET_TIMESTAMP,

@@ -26,8 +26,8 @@ class TaskBottomSheetSectionTest {
 
     private val sv = Category(id = 3, name = "S&V", isDefault = true)
     private val work = Category(id = 4, name = "Work")
-    private val cat = TaskSection(id = 10, categoryId = 3, name = "Cat", sortOrder = 0)
-    private val shopping = TaskSection(id = 11, categoryId = 3, name = "Shopping", sortOrder = 1)
+    private val cat = TaskSection(id = 10, categoryId = 3, name = "Cat", rank = "a0")
+    private val shopping = TaskSection(id = 11, categoryId = 3, name = "Shopping", rank = "a1")
 
     private fun setSheet(task: Task) {
         composeTestRule.setContent {

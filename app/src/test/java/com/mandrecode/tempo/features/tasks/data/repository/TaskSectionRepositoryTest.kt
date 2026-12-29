@@ -7,6 +7,8 @@ import com.mandrecode.tempo.core.data.entity.TaskSectionEntity
 import com.mandrecode.tempo.core.data.local.TempoDatabase
 import com.mandrecode.tempo.core.data.local.dao.TaskDao
 import com.mandrecode.tempo.core.data.local.dao.TaskSectionDao
+import com.mandrecode.tempo.core.data.local.dao.TombstoneDao
+import com.mandrecode.tempo.core.domain.util.FractionalRank
 import com.mandrecode.tempo.features.tasks.domain.model.SectionDeletionSnapshot
 import com.mandrecode.tempo.features.tasks.domain.model.TaskSection
 import io.mockk.coEvery
@@ -14,6 +16,7 @@ import io.mockk.coVerify
 import io.mockk.coVerifyOrder
 import io.mockk.mockk
 import io.mockk.mockkStatic
+import io.mockk.slot
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
@@ -24,6 +27,7 @@ import org.junit.Test
 class TaskSectionRepositoryTest {
     private lateinit var sectionDao: TaskSectionDao
     private lateinit var taskDao: TaskDao
+    private lateinit var tombstoneDao: TombstoneDao
     private lateinit var database: TempoDatabase
     private lateinit var repository: TaskSectionRepositoryImpl
 
@@ -31,7 +35,10 @@ class TaskSectionRepositoryTest {
     fun setUp() {
         sectionDao = mockk(relaxed = true)
         taskDao = mockk(relaxed = true)
+        tombstoneDao = mockk(relaxed = true)
         database = mockk(relaxed = true)
+        coEvery { database.tombstoneDao() } returns tombstoneDao
+        coEvery { tombstoneDao.isSynced(any(), any()) } returns false
         mockkStatic("androidx.room.RoomDatabaseKt")
         @Suppress("UNCHECKED_CAST")
         coEvery { database.withTransaction(any<suspend () -> Any?>()) } coAnswers {
@@ -48,60 +55,67 @@ class TaskSectionRepositoryTest {
     @Test
     fun `createSection appends after the last section of the category`() =
         runTest {
-            coEvery { sectionDao.getMaxSortOrder(3L) } returns 2
+            coEvery { sectionDao.getSectionsByCategorySync(3L) } returns
+                listOf(TaskSectionEntity(id = 1L, categoryId = 3L, name = "A", rank = "a2"))
             coEvery { sectionDao.insertSection(any()) } returns 12L
 
             val id = repository.createSection(3L, "Garden")
 
             assertThat(id).isEqualTo(12L)
-            coVerify { sectionDao.insertSection(TaskSectionEntity(categoryId = 3L, name = "Garden", sortOrder = 3)) }
+            val slot = slot<TaskSectionEntity>()
+            coVerify { sectionDao.insertSection(capture(slot)) }
+            assertThat(slot.captured.rank).isGreaterThan("a2")
         }
 
     @Test
-    fun `createSection after a section renumbers the category in one transaction`() =
+    fun `createSection after a section inserts a midpoint rank without rewriting siblings`() =
         runTest {
-            coEvery { sectionDao.getMaxSortOrder(3L) } returns 2
-            coEvery { sectionDao.insertSection(any()) } returns 12L
             coEvery { sectionDao.getSectionsByCategorySync(3L) } returns
-                listOf(1L, 2L, 3L, 12L).mapIndexed { index, id ->
-                    TaskSectionEntity(id = id, categoryId = 3L, name = "S$id", sortOrder = index)
-                }
+                listOf(
+                    TaskSectionEntity(id = 1L, categoryId = 3L, name = "S1", rank = "a0"),
+                    TaskSectionEntity(id = 2L, categoryId = 3L, name = "S2", rank = "a1"),
+                    TaskSectionEntity(id = 3L, categoryId = 3L, name = "S3", rank = "a2"),
+                )
+            coEvery { sectionDao.insertSection(any()) } returns 12L
 
             repository.createSection(3L, "Garden", afterSectionId = 1L)
 
-            coVerify(exactly = 0) { sectionDao.updateSortOrder(1L, any()) }
-            coVerifyOrder {
-                sectionDao.updateSortOrder(12L, 1)
-                sectionDao.updateSortOrder(2L, 2)
-                sectionDao.updateSortOrder(3L, 3)
+            val slot = slot<TaskSectionEntity>()
+            coVerify(exactly = 1) { sectionDao.insertSection(capture(slot)) }
+            coVerify(exactly = 0) { sectionDao.updateRank(any(), any()) }
+            assertThat(slot.captured.rank).isGreaterThan("a0")
+            assertThat(slot.captured.rank).isLessThan("a1")
+        }
+
+    @Test
+    fun `createSection starts at first key in a category without sections`() =
+        runTest {
+            coEvery { sectionDao.getSectionsByCategorySync(3L) } returns emptyList()
+
+            repository.createSection(3L, "Cat")
+
+            coVerify {
+                sectionDao.insertSection(
+                    TaskSectionEntity(categoryId = 3L, name = "Cat", rank = FractionalRank.FIRST_KEY),
+                )
             }
         }
 
     @Test
-    fun `createSection starts at zero in a category without sections`() =
+    fun `updateRanks writes every entry in the map`() =
         runTest {
-            coEvery { sectionDao.getMaxSortOrder(3L) } returns null
-
-            repository.createSection(3L, "Cat")
-
-            coVerify { sectionDao.insertSection(TaskSectionEntity(categoryId = 3L, name = "Cat", sortOrder = 0)) }
-        }
-
-    @Test
-    fun `updateSortOrders numbers sections by position`() =
-        runTest {
-            repository.updateSortOrders(listOf(5L, 4L))
+            repository.updateRanks(linkedMapOf(5L to "a0", 4L to "a1"))
 
             coVerifyOrder {
-                sectionDao.updateSortOrder(5L, 0)
-                sectionDao.updateSortOrder(4L, 1)
+                sectionDao.updateRank(5L, "a0")
+                sectionDao.updateRank(4L, "a1")
             }
         }
 
     @Test
     fun `deleteSectionWithSnapshot unsections tasks before deleting the section`() =
         runTest {
-            val section = TaskSectionEntity(id = 8L, categoryId = 3L, name = "Shopping", sortOrder = 1)
+            val section = TaskSectionEntity(id = 8L, categoryId = 3L, name = "Shopping", rank = "a1")
             coEvery { sectionDao.getSectionById(8L) } returns section
             coEvery { taskDao.getTopLevelTaskIdsInSection(8L) } returns listOf(20L, 21L)
 
@@ -109,7 +123,7 @@ class TaskSectionRepositoryTest {
 
             assertThat(snapshot).isEqualTo(
                 SectionDeletionSnapshot(
-                    TaskSection(id = 8L, categoryId = 3L, name = "Shopping", sortOrder = 1),
+                    TaskSection(id = 8L, categoryId = 3L, name = "Shopping", rank = "a1"),
                     listOf(20L, 21L),
                 ),
             )
@@ -129,37 +143,60 @@ class TaskSectionRepositoryTest {
         }
 
     @Test
-    fun `restoreDeletedSection reinserts the section and reassigns tasks still in the category`() =
+    fun `restoreDeletedSection keeps original uid when tombstone is unsynced`() =
         runTest {
-            val section = TaskSection(id = 8L, categoryId = 3L, name = "Shopping", sortOrder = 1)
+            val section = TaskSection(id = 8L, categoryId = 3L, name = "Shopping", rank = "a1", uid = "old-uid")
             coEvery { sectionDao.getSectionById(8L) } returns null
+            coEvery { tombstoneDao.isSynced("old-uid", "task_sections") } returns false
 
             repository.restoreDeletedSection(SectionDeletionSnapshot(section, listOf(20L, 21L)))
 
             coVerifyOrder {
-                sectionDao.insertSection(TaskSectionEntity(id = 8L, categoryId = 3L, name = "Shopping", sortOrder = 1))
+                sectionDao.insertSection(
+                    TaskSectionEntity(id = 8L, categoryId = 3L, name = "Shopping", rank = "a1", uid = "old-uid"),
+                )
                 taskDao.assignSection(listOf(20L, 21L), 8L, 3L)
             }
         }
 
     @Test
-    fun `moveTaskToSection inserts at the index and renumbers the target section`() =
+    fun `restoreDeletedSection mints fresh uid when tombstone is already synced`() =
         runTest {
-            val moving = task(id = 30L, sectionId = 9L, sortOrder = 7)
+            val section = TaskSection(id = 8L, categoryId = 3L, name = "Shopping", rank = "a1", uid = "old-uid")
+            coEvery { sectionDao.getSectionById(8L) } returns null
+            coEvery { tombstoneDao.isSynced("old-uid", "task_sections") } returns true
+
+            repository.restoreDeletedSection(SectionDeletionSnapshot(section, listOf(20L, 21L)))
+
+            val slot = slot<TaskSectionEntity>()
+            coVerify { sectionDao.insertSection(capture(slot)) }
+            assertThat(slot.captured.id).isEqualTo(8L)
+            assertThat(slot.captured.uid).isNotEqualTo("old-uid")
+            assertThat(slot.captured.uid).isNotEmpty()
+            coVerify { taskDao.assignSection(listOf(20L, 21L), 8L, 3L) }
+        }
+
+    @Test
+    fun `moveTaskToSection inserts at the index updating only the moved task`() =
+        runTest {
+            val moving = task(id = 30L, sectionId = 9L, rank = "a7")
             coEvery { taskDao.getTaskById(30L) } returns moving
             coEvery { sectionDao.getSectionById(8L) } returns TaskSectionEntity(id = 8L, categoryId = 3L, name = "Cat")
             coEvery { taskDao.getActiveTopLevelTasksInSection(3L, 8L) } returns
                 listOf(
-                    task(id = 20L, sectionId = 8L, sortOrder = 0),
-                    task(id = 21L, sectionId = 8L, sortOrder = 1),
+                    task(id = 20L, sectionId = 8L, rank = "a0"),
+                    task(id = 21L, sectionId = 8L, rank = "a1"),
                 )
 
             val moved = repository.moveTaskToSection(30L, 8L, 1)
 
             assertThat(moved).isTrue()
-            coVerify { taskDao.updateTaskSectionAndSortOrder(30L, 8L, 1) }
-            coVerify { taskDao.updateTaskSectionAndSortOrder(21L, 8L, 2) }
-            coVerify(exactly = 0) { taskDao.updateTaskSectionAndSortOrder(20L, any(), any()) }
+            val slot = slot<String>()
+            coVerify(exactly = 1) { taskDao.updateTaskSectionAndRank(30L, 8L, capture(slot)) }
+            coVerify(exactly = 0) { taskDao.updateTaskSectionAndRank(20L, any(), any()) }
+            coVerify(exactly = 0) { taskDao.updateTaskSectionAndRank(21L, any(), any()) }
+            assertThat(slot.captured).isGreaterThan("a0")
+            assertThat(slot.captured).isLessThan("a1")
         }
 
     @Test
@@ -170,7 +207,7 @@ class TaskSectionRepositoryTest {
             coEvery { taskDao.getActiveTopLevelTasksInSection(3L, null) } returns emptyList()
 
             assertThat(repository.moveTaskToSection(30L, null, 0)).isTrue()
-            coVerify { taskDao.updateTaskSectionAndSortOrder(30L, null, 0) }
+            coVerify { taskDao.updateTaskSectionAndRank(30L, null, FractionalRank.FIRST_KEY) }
         }
 
     @Test
@@ -182,7 +219,7 @@ class TaskSectionRepositoryTest {
                 TaskSectionEntity(id = 50L, categoryId = 4L, name = "Sprint")
 
             assertThat(repository.moveTaskToSection(30L, 50L, 0)).isFalse()
-            coVerify(exactly = 0) { taskDao.updateTaskSectionAndSortOrder(any(), any(), any()) }
+            coVerify(exactly = 0) { taskDao.updateTaskSectionAndRank(any(), any(), any()) }
         }
 
     @Test
@@ -197,13 +234,13 @@ class TaskSectionRepositoryTest {
     private fun task(
         id: Long,
         sectionId: Long?,
-        sortOrder: Int,
+        rank: String,
     ) = TaskEntity(
         id = id,
         title = "Task $id",
         description = "",
         categoryId = 3L,
         sectionId = sectionId,
-        sortOrder = sortOrder,
+        rank = rank,
     )
 }

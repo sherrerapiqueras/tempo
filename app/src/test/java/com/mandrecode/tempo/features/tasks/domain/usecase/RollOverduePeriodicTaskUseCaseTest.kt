@@ -9,6 +9,7 @@ import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskAttachmentRepository
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskRepository
 import com.mandrecode.tempo.features.tasks.domain.scheduler.TaskReminderScheduler
+import com.mandrecode.tempo.features.tasks.domain.util.RecurrenceSpawnIds
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -34,6 +35,8 @@ class RollOverduePeriodicTaskUseCaseTest {
             val block = firstArg<suspend () -> Any?>()
             block()
         }
+        coEvery { taskRepository.getTaskByUid(any()) } returns null
+        coEvery { taskRepository.getMaxSubtaskRank(any()) } returns null
         coEvery { taskRepository.insertTask(any()) } returns 10L
 
         useCase = RollOverduePeriodicTaskUseCase(taskRepository, taskReminderScheduler, taskAttachmentRepository)
@@ -240,12 +243,12 @@ class RollOverduePeriodicTaskUseCaseTest {
                     parentTaskId = 1L,
                     reminderDate = LocalDateTime(2026, 4, 24, 9, 0),
                     periodicity = Periodicity.DAILY,
-                    sortOrder = 3,
+                    rank = "a3",
                 )
             val insertedSubtasksSlot = slot<List<Task>>()
             coEvery { taskRepository.getTaskById(1L) } returns overdueTask
             coEvery { taskRepository.getSubtasksSync(1L) } returns listOf(subtask)
-            coEvery { taskRepository.getMaxSubtaskSortOrder(10L) } returns 0
+            coEvery { taskRepository.getMaxSubtaskRank(10L) } returns null
             coEvery { taskRepository.insertTasks(capture(insertedSubtasksSlot)) } returns listOf(11L)
 
             useCase(overdueTask, now)
@@ -407,6 +410,63 @@ class RollOverduePeriodicTaskUseCaseTest {
             assertThat(result).isEqualTo(RollOverduePeriodicTaskUseCase.Result.NotApplicable)
             coVerify(exactly = 0) { taskRepository.updateTask(any()) }
             coVerify(exactly = 0) { taskRepository.insertTask(any()) }
+        }
+
+    @Test
+    fun `rollover derives deterministic UUIDv5 for next instance and cloned subtasks`() =
+        runTest {
+            val now = LocalDateTime(2026, 4, 25, 10, 0)
+            val parentUid = "11111111-1111-4111-8111-111111111111"
+            val subtaskUid = "22222222-2222-4222-8222-222222222222"
+            val overdueTask = overdueTask().copy(uid = parentUid, spawnEpoch = 3)
+            val subtask =
+                Task(
+                    id = 2L,
+                    uid = subtaskUid,
+                    title = "Step 1",
+                    description = "",
+                    parentTaskId = 1L,
+                    rank = "a0",
+                )
+            val expectedNextUid = RecurrenceSpawnIds.nextOccurrenceUid(parentUid, 3)
+            val expectedCloneUid = RecurrenceSpawnIds.clonedSubtaskUid(expectedNextUid, subtaskUid)
+            val insertedParentSlot = slot<Task>()
+            val insertedSubtasksSlot = slot<List<Task>>()
+            coEvery { taskRepository.getTaskById(1L) } returns overdueTask
+            coEvery { taskRepository.getTaskByUid(expectedNextUid) } returns null
+            coEvery { taskRepository.getSubtasksSync(1L) } returns listOf(subtask)
+            coEvery { taskRepository.insertTask(capture(insertedParentSlot)) } returns 10L
+            coEvery { taskRepository.insertTasks(capture(insertedSubtasksSlot)) } returns listOf(11L)
+
+            useCase(overdueTask, now)
+
+            assertThat(insertedParentSlot.captured.uid).isEqualTo(expectedNextUid)
+            assertThat(insertedParentSlot.captured.spawnEpoch).isEqualTo(0)
+            assertThat(insertedSubtasksSlot.captured.single().uid).isEqualTo(expectedCloneUid)
+        }
+
+    @Test
+    fun `rollover reuses existing next instance found by deterministic UUIDv5`() =
+        runTest {
+            val now = LocalDateTime(2026, 4, 25, 10, 0)
+            val parentUid = "11111111-1111-4111-8111-111111111111"
+            val overdueTask = overdueTask().copy(uid = parentUid, spawnEpoch = 1)
+            val expectedNextUid = RecurrenceSpawnIds.nextOccurrenceUid(parentUid, 1)
+            val existingNext =
+                overdueTask.copy(
+                    id = 55L,
+                    uid = expectedNextUid,
+                    reminderDate = LocalDateTime(2026, 4, 27, 9, 0),
+                    nextInstanceId = null,
+                )
+            coEvery { taskRepository.getTaskById(1L) } returns overdueTask
+            coEvery { taskRepository.getTaskByUid(expectedNextUid) } returns existingNext
+
+            val result = useCase(overdueTask, now)
+
+            assertThat(result).isInstanceOf(RollOverduePeriodicTaskUseCase.Result.ReusedNextInstance::class.java)
+            coVerify(exactly = 0) { taskRepository.insertTask(any()) }
+            coVerify { taskRepository.updateTaskNextInstanceId(1L, 55L) }
         }
 
     private fun overdueTask(

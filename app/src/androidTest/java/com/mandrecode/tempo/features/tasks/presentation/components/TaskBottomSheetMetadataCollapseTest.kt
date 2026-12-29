@@ -42,7 +42,7 @@ class TaskBottomSheetMetadataCollapseTest {
 
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val workCategory = Category(id = 2L, name = "Work", color = "color_m3_blue", icon = "work")
-    private val sprintSection = TaskSection(id = 10L, categoryId = 2L, name = "Sprint 14", sortOrder = 0)
+    private val sprintSection = TaskSection(id = 10L, categoryId = 2L, name = "Sprint 14", rank = "a0")
     private val parentTask =
         Task(
             id = 1L,

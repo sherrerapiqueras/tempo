@@ -436,7 +436,7 @@ private fun rememberParentSubtasks(
         } else {
             tasks
                 .filter { it.parentTaskId == parentId }
-                .sortedWith(compareBy<Task> { it.sortOrder }.thenBy { it.id })
+                .sortedWith(compareBy<Task>({ it.rank }, { it.uid }, { it.id }))
         }
     }
 

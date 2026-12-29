@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.datetime.LocalDateTime
+import java.util.UUID
 import javax.inject.Inject
 
 class TaskRepositoryImpl
@@ -43,6 +44,8 @@ class TaskRepositoryImpl
 
         override suspend fun getTaskById(id: Long): Task? = taskDao.getTaskById(id)?.toDomain()
 
+        override suspend fun getTaskByUid(uid: String): Task? = taskDao.getTaskByUid(uid)?.toDomain()
+
         override fun getSubtasks(parentId: Long): Flow<List<Task>> =
             taskDao
                 .getSubtasks(parentId)
@@ -55,9 +58,9 @@ class TaskRepositoryImpl
 
         override suspend fun getTasksWithReminders(): List<Task> = taskDao.getTasksWithReminders().toDomain()
 
-        override suspend fun getMaxSortOrder(categoryId: Long): Int = taskDao.getMaxSortOrder(categoryId) ?: 0
+        override suspend fun getMaxRank(categoryId: Long): String? = taskDao.getMaxRank(categoryId)
 
-        override suspend fun getMaxSubtaskSortOrder(parentId: Long): Int = taskDao.getMaxSubtaskSortOrder(parentId) ?: 0
+        override suspend fun getMaxSubtaskRank(parentId: Long): String? = taskDao.getMaxSubtaskRank(parentId)
 
         override suspend fun clearAllReminders() = taskDao.clearAllReminders()
 
@@ -119,6 +122,7 @@ class TaskRepositoryImpl
         override suspend fun restoreDeletedTasks(snapshot: TaskDeletionSnapshot) {
             if (snapshot.tasks.isEmpty()) return
             database.withTransaction {
+                val tombstoneDao = database.tombstoneDao()
                 val sortedEntities = snapshot.tasks.sortedParentFirst().map { it.toEntity() }
                 val existingById =
                     sortedEntities
@@ -128,8 +132,10 @@ class TaskRepositoryImpl
                 val toInsert = mutableListOf<TaskEntity>()
                 sortedEntities.forEach { entity ->
                     val existing = existingById[entity.id]
+                    val synced = existing == null && tombstoneDao.isSynced(entity.uid, TABLE_TASKS)
+                    val candidate = if (synced) entity.copy(uid = UUID.randomUUID().toString()) else entity
                     when {
-                        existing == null -> toInsert += entity
+                        existing == null -> toInsert += candidate
                         existing != entity -> throw RestoreConflictException("task ${entity.id}")
                     }
                 }
@@ -161,10 +167,10 @@ class TaskRepositoryImpl
             reminderDate: LocalDateTime?,
         ) = taskDao.updateTaskReminderDate(taskId, reminderDate?.toString())
 
-        override suspend fun updateTaskSortOrder(
+        override suspend fun updateTaskRank(
             taskId: Long,
-            sortOrder: Int,
-        ) = taskDao.updateTaskSortOrder(taskId, sortOrder)
+            rank: String,
+        ) = taskDao.updateTaskRank(taskId, rank)
 
         override suspend fun deleteTasksByCategoryId(id: Long) = taskDao.deleteTasksByCategoryId(id)
 
@@ -189,6 +195,10 @@ class TaskRepositoryImpl
             }
 
         override suspend fun <R> runInTransaction(block: suspend () -> R): R = database.withTransaction { block() }
+
+        private companion object {
+            const val TABLE_TASKS = "tasks"
+        }
     }
 
 /**

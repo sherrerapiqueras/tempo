@@ -1,10 +1,12 @@
 package com.mandrecode.tempo.features.tasks.domain.usecase
 
 import com.mandrecode.tempo.core.domain.model.ScheduleResult
+import com.mandrecode.tempo.core.domain.util.FractionalRank
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskAttachmentRepository
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskRepository
 import com.mandrecode.tempo.features.tasks.domain.scheduler.TaskReminderScheduler
+import com.mandrecode.tempo.features.tasks.domain.util.RecurrenceSpawnIds
 import com.mandrecode.tempo.features.tasks.domain.util.TaskReminderDateUtil
 import jakarta.inject.Inject
 import kotlinx.datetime.LocalDateTime
@@ -162,15 +164,35 @@ class RollOverduePeriodicTaskUseCase
             currentTask: Task,
             nextReminderDate: LocalDateTime,
         ): TransactionResult {
+            val nextUid = RecurrenceSpawnIds.nextOccurrenceUid(currentTask.uid, currentTask.spawnEpoch)
+            val existingByUid = nextUid.takeIf { it.isNotEmpty() }?.let { taskRepository.getTaskByUid(it) }
+            return if (existingByUid != null) {
+                taskRepository.updateTaskNextInstanceId(currentTask.id, existingByUid.id)
+                TransactionResult.Committed(
+                    RolloverCommit(
+                        kind = RolloverCommit.Kind.REUSED,
+                        overdueTask = currentTask.copy(nextInstanceId = existingByUid.id),
+                        nextInstance = existingByUid,
+                    ),
+                )
+            } else {
+                insertNextInstanceWithSubtasks(currentTask, nextReminderDate, nextUid)
+            }
+        }
+
+        private suspend fun insertNextInstanceWithSubtasks(
+            currentTask: Task,
+            nextReminderDate: LocalDateTime,
+            nextUid: String,
+        ): TransactionResult {
             val subtasksBefore = taskRepository.getSubtasksSync(currentTask.id)
-            val nextTaskInstance = currentTask.asNextOccurrence(nextReminderDate)
+            val nextTaskInstance = currentTask.asNextOccurrence(nextReminderDate, uid = nextUid)
             val newParentId = taskRepository.insertTask(nextTaskInstance)
             if (newParentId <= 0) return TransactionResult.FailedToCreate
 
             val nextInstance = nextTaskInstance.copy(id = newParentId)
-
             taskRepository.updateTaskNextInstanceId(currentTask.id, newParentId)
-            cloneSubtasksUnder(newParentId, subtasksBefore)
+            cloneSubtasksUnder(newParentId, nextUid, subtasksBefore)
             // The next occurrence is the same piece of work, so it keeps the same files.
             taskAttachmentRepository.copyAttachments(currentTask.id, newParentId)
 
@@ -211,19 +233,23 @@ class RollOverduePeriodicTaskUseCase
 
         private suspend fun cloneSubtasksUnder(
             newParentId: Long,
+            nextParentUid: String,
             subtasksBefore: List<Task>,
         ) {
             if (subtasksBefore.isEmpty()) return
-            val maxSortOrder = taskRepository.getMaxSubtaskSortOrder(newParentId)
+            val maxRank = taskRepository.getMaxSubtaskRank(newParentId)
+            val ranks = FractionalRank.generateNKeys(count = subtasksBefore.size, start = maxRank)
             val clones =
                 subtasksBefore.mapIndexed { index, subtask ->
+                    val cloneUid = RecurrenceSpawnIds.clonedSubtaskUid(nextParentUid, subtask.uid)
                     subtask.asNew().copy(
+                        uid = cloneUid,
                         isCompleted = false,
                         completedAt = null,
                         parentTaskId = newParentId,
                         reminderDate = null,
                         periodicity = null,
-                        sortOrder = maxSortOrder + index + 1,
+                        rank = ranks[index],
                         nextInstanceId = null,
                     )
                 }
@@ -233,18 +259,6 @@ class RollOverduePeriodicTaskUseCase
                 if (cloneId > 0) taskAttachmentRepository.copyAttachments(original.id, cloneId)
             }
         }
-
-        private fun Task.canRollOver(now: LocalDateTime): Boolean =
-            !isCompleted &&
-                parentTaskId == null &&
-                periodicity != null &&
-                reminderDate != null &&
-                reminderDate < now
-
-        private fun Task.isReusableNextInstance(): Boolean =
-            !isCompleted &&
-                parentTaskId == null &&
-                periodicity != null
 
         private fun scheduleOrCancel(task: Task): ScheduleResult {
             if (task.reminderDate == null) {
@@ -257,3 +271,15 @@ class RollOverduePeriodicTaskUseCase
             return result
         }
     }
+
+private fun Task.canRollOver(now: LocalDateTime): Boolean =
+    !isCompleted &&
+        parentTaskId == null &&
+        periodicity != null &&
+        reminderDate != null &&
+        reminderDate < now
+
+private fun Task.isReusableNextInstance(): Boolean =
+    !isCompleted &&
+        parentTaskId == null &&
+        periodicity != null
