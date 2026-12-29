@@ -133,6 +133,7 @@ TEMPO_ENV=local ./gradlew :backend:run # Start Ktor Netty locally (TEMPO_ENV=loc
 ./gradlew :backend:koverVerify      # Enforce coverage thresholds (80% line, 70% branch)
 ./gradlew :backend:koverHtmlReport  # Generate HTML coverage report in backend/build/reports/kover/
 ./gradlew :backend:koverXmlReport   # Generate XML coverage report in backend/build/reports/kover/
+npx --yes @redocly/cli@2.99.0 lint api/openapi.yaml --config=api/redocly.yaml  # Validate OpenAPI 3.1 contract (#31)
 bash scripts/ci/test-classify-changed-paths.sh  # Verify CI path-filtering classifier rules
 ```
 

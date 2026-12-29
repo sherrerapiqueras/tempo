@@ -1,0 +1,18 @@
+apis:
+  tempo-v1:
+    root: ./openapi.yaml
+
+extends:
+  - recommended
+
+rules:
+  operation-operationId: error
+  operation-summary: error
+  operation-description: error
+  operation-4xx-response: error
+  no-invalid-media-type-examples: error
+  no-unresolved-refs: error
+  no-unused-components: error
+  security-defined: error
+  info-license: off
+  no-server-example.com: off

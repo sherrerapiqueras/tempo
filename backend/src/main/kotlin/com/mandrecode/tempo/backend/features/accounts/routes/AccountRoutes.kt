@@ -45,7 +45,7 @@ fun Route.accountRoutes(
         enforceRateLimit(rateLimiters.accountCreate, ipKey)
         val service = requireAuthService(accountAuthService)
         val response = service.createAnonymousAccount()
-        call.respond(HttpStatusCode.Created, response)
+        call.respondNoStore(HttpStatusCode.Created, response)
     }
 
     post("/v1/auth/refresh") {
@@ -54,7 +54,7 @@ fun Route.accountRoutes(
         val service = requireAuthService(accountAuthService)
         val request = call.receive<RefreshTokenRequest>()
         val response = service.refreshTokens(request.refreshToken)
-        call.respond(HttpStatusCode.OK, response)
+        call.respondNoStore(HttpStatusCode.OK, response)
     }
 
     post("/v1/auth/sign-in") {
@@ -68,7 +68,7 @@ fun Route.accountRoutes(
                 idToken = request.idToken,
                 nonce = request.nonce,
             )
-        call.respond(HttpStatusCode.OK, response)
+        call.respondNoStore(HttpStatusCode.OK, response)
     }
 
     authenticate(AUTH_SCHEME_BEARER) {
@@ -92,7 +92,7 @@ private fun Route.authenticatedAccountRoutes(
         enforceRateLimit(rateLimiters.accountSummary, principal.accountId.toString())
         val service = requireLinkingService(accountLinkingService)
         val response = service.getAccountSummary(principal)
-        call.respond(HttpStatusCode.OK, response)
+        call.respondNoStore(HttpStatusCode.OK, response)
     }
 
     get("/v1/account/export") {
@@ -104,9 +104,8 @@ private fun Route.authenticatedAccountRoutes(
             HttpHeaders.ContentDisposition,
             "attachment; filename=\"${AccountExportResponse.EXPORT_FILENAME}\"",
         )
-        call.response.header(HttpHeaders.CacheControl, "no-store")
         call.response.header("X-Content-Type-Options", "nosniff")
-        call.respond(HttpStatusCode.OK, response)
+        call.respondNoStore(HttpStatusCode.OK, response)
     }
 
     delete("/v1/account") {
@@ -130,7 +129,7 @@ private fun Route.authenticatedAccountRoutes(
                 confirmMerge = request.confirmMerge,
                 nonce = request.nonce,
             )
-        call.respond(HttpStatusCode.OK, response)
+        call.respondNoStore(HttpStatusCode.OK, response)
     }
 
     get("/v1/account/devices") {
@@ -138,7 +137,7 @@ private fun Route.authenticatedAccountRoutes(
         enforceRateLimit(rateLimiters.deviceList, principal.accountId.toString())
         val service = requireAuthService(accountAuthService)
         val response = service.listDevices(principal)
-        call.respond(HttpStatusCode.OK, response)
+        call.respondNoStore(HttpStatusCode.OK, response)
     }
 
     delete("/v1/account/devices/{$DEVICE_ID_PARAM}") {
@@ -159,6 +158,14 @@ private fun requireLinkingService(accountLinkingService: AccountLinkingService?)
 
 private fun requireLifecycleService(accountLifecycleService: AccountLifecycleService?): AccountLifecycleService =
     accountLifecycleService ?: throw ServiceUnavailableException(ACCOUNT_SERVICE_UNAVAILABLE_DETAIL)
+
+private suspend inline fun <reified T : Any> ApplicationCall.respondNoStore(
+    status: HttpStatusCode,
+    message: T,
+) {
+    response.header(HttpHeaders.CacheControl, "no-store")
+    respond(status, message)
+}
 
 private fun ApplicationCall.requireDevicePrincipal(): DevicePrincipal {
     val principal = principal<DevicePrincipal>()

@@ -19,6 +19,7 @@ workflow; everything here is reference material.
 | [`agents/DATA.md`](agents/DATA.md) | Touching Room, mappers, or repository implementations |
 | [`agents/TESTING.md`](agents/TESTING.md) | Writing unit or Compose tests |
 | [`agents/BACKEND.md`](agents/BACKEND.md) | Working on the `:backend` Ktor service or checking module boundaries |
+| [`../api/openapi.yaml`](../api/openapi.yaml) | Hand-written OpenAPI 3.1 sync, sharing, and accounts API contract (`#31`) |
 
 ## Features
 

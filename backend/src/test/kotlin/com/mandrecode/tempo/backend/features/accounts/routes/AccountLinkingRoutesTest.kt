@@ -504,6 +504,7 @@ class AccountLinkingRoutesTest {
                 val created = createAccount(client, deps.json)
                 val summaryBefore = getAccount(client, created.accessToken)
                 assertThat(summaryBefore.status).isEqualTo(HttpStatusCode.OK)
+                assertThat(summaryBefore.headers[HttpHeaders.CacheControl]).isEqualTo("no-store")
                 val summaryBeforeDto = deps.json.decodeFromString<AccountSummaryResponse>(summaryBefore.bodyAsText())
                 assertThat(summaryBeforeDto.accountId).isEqualTo(created.accountId)
                 assertThat(summaryBeforeDto.linkedProviders).isEmpty()
@@ -511,6 +512,7 @@ class AccountLinkingRoutesTest {
 
                 val linkedRes = postLink(client, deps.json, created.accessToken, "google", "tok-google-1")
                 assertThat(linkedRes.status).isEqualTo(HttpStatusCode.OK)
+                assertThat(linkedRes.headers[HttpHeaders.CacheControl]).isEqualTo("no-store")
                 val linkedBody = linkedRes.bodyAsText()
                 assertThat(linkedBody).doesNotContain("accessToken")
                 assertThat(linkedBody).doesNotContain("refreshToken")
@@ -528,6 +530,7 @@ class AccountLinkingRoutesTest {
 
                 val signInRes = postSignIn(client, deps.json, "google", "tok-google-1", forwardedFor = "203.0.113.9")
                 assertThat(signInRes.status).isEqualTo(HttpStatusCode.OK)
+                assertThat(signInRes.headers[HttpHeaders.CacheControl]).isEqualTo("no-store")
                 val signInDto = deps.json.decodeFromString<AuthTokensResponse>(signInRes.bodyAsText())
                 assertThat(signInDto.accountId).isEqualTo(created.accountId)
                 assertThat(signInDto.deviceId).isNotEqualTo(created.deviceId)
