@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Update
 import com.mandrecode.tempo.core.data.entity.TaskSectionEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -19,6 +20,12 @@ interface TaskSectionDao {
     @Query("SELECT * FROM task_sections WHERE id = :id")
     suspend fun getSectionById(id: Long): TaskSectionEntity?
 
+    @Query("SELECT * FROM task_sections WHERE uid = :uid")
+    suspend fun getSectionByUid(uid: String): TaskSectionEntity?
+
+    @Query("SELECT * FROM task_sections WHERE uid IN (:uids)")
+    suspend fun getSectionsByUids(uids: List<String>): List<TaskSectionEntity>
+
     @Query("SELECT * FROM task_sections WHERE id IN (:ids)")
     suspend fun getSectionsByIds(ids: List<Long>): List<TaskSectionEntity>
 
@@ -30,6 +37,9 @@ interface TaskSectionDao {
 
     @Insert
     suspend fun insertSections(sections: List<TaskSectionEntity>): List<Long>
+
+    @Update
+    suspend fun updateSection(section: TaskSectionEntity)
 
     @Query("UPDATE task_sections SET name = :name WHERE id = :id")
     suspend fun renameSection(
@@ -45,6 +55,9 @@ interface TaskSectionDao {
 
     @Delete
     suspend fun deleteSection(section: TaskSectionEntity)
+
+    @Query("DELETE FROM task_sections WHERE uid = :uid")
+    suspend fun deleteSectionByUid(uid: String)
 
     @Query("DELETE FROM task_sections WHERE categoryId = :categoryId")
     suspend fun deleteSectionsByCategory(categoryId: Long)

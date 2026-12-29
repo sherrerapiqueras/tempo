@@ -113,10 +113,41 @@ class MutationJournalTest {
             // Edited while the read changes were "being uploaded".
             tasks.updateTask(tasks.getTaskById(busy)!!.copy(title = "Busy again"))
 
-            assertThat(journal.acknowledge(quietUid, read.getValue(quietUid).seq)).isEqualTo(1)
-            assertThat(journal.acknowledge(busyUid, read.getValue(busyUid).seq)).isEqualTo(0)
+            assertThat(journal.acknowledge(quietUid, "tasks", read.getValue(quietUid).seq)).isEqualTo(1)
+            assertThat(journal.acknowledge(busyUid, "tasks", read.getValue(busyUid).seq)).isEqualTo(0)
             assertThat(pendingFor(quietUid)).isEmpty()
             assertThat(pendingFor(busyUid)).hasSize(1)
+        }
+
+    @Test
+    fun acknowledgingWithDifferentEntityTypeLeavesOtherRowPending() =
+        runTest {
+            val db = database.openHelper.writableDatabase
+            val uid = "0195a1b2-c3d4-7e5f-8a6b-0000000000cc"
+            db.execSQL("INSERT INTO categories (id, name, isDefault, rank, uid) VALUES (51, 'C', 0, 'a0', '$uid')")
+            db.execSQL("INSERT INTO task_sections (id, categoryId, name, rank, uid) VALUES (61, 51, 'S', 'a0', '$uid')")
+            val byType = pendingFor(uid).associateBy { it.entityType }
+
+            assertThat(journal.acknowledge(uid, "categories", byType.getValue("task_sections").seq)).isEqualTo(0)
+            assertThat(journal.acknowledge(uid, "task_sections", byType.getValue("task_sections").seq)).isEqualTo(1)
+            assertThat(pendingFor(uid).map { it.entityType }).containsExactly("categories")
+        }
+
+    @Test
+    fun syncApplyGuardSuppressesJournalWritesUntilDisabled() =
+        runTest {
+            val guardDao = database.syncApplyGuardDao()
+            guardDao.enable()
+            val categoryId = categories.insertCategory(Category(name = "Remote"))
+            val taskId = tasks.insertTask(Task(title = "Pulled", description = "", categoryId = categoryId))
+            assertThat(journal.getAll()).isEmpty()
+
+            tasks.updateTask(tasks.getTaskById(taskId)!!.copy(title = "Merged"))
+            assertThat(journal.getAll()).isEmpty()
+
+            guardDao.disable()
+            tasks.updateTask(tasks.getTaskById(taskId)!!.copy(title = "Local edit"))
+            assertThat(journal.getAll().map { it.operation }).containsExactly(OPERATION_UPSERT)
         }
 
     @Test

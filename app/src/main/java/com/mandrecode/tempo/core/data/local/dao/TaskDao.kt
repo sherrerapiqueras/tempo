@@ -20,6 +20,9 @@ interface TaskDao {
     @Query("SELECT * FROM tasks WHERE uid = :uid")
     suspend fun getTaskByUid(uid: String): TaskEntity?
 
+    @Query("SELECT * FROM tasks WHERE uid IN (:uids)")
+    suspend fun getTasksByUids(uids: List<String>): List<TaskEntity>
+
     @Query("SELECT * FROM tasks WHERE id IN (:ids)")
     suspend fun getTasksByIds(ids: List<Long>): List<TaskEntity>
 
@@ -84,6 +87,12 @@ interface TaskDao {
 
     @Query("DELETE FROM tasks WHERE id = :taskId")
     suspend fun deleteTaskById(taskId: Long)
+
+    @Query("DELETE FROM tasks WHERE uid = :uid")
+    suspend fun deleteTaskByUid(uid: String)
+
+    @Query("UPDATE tasks SET nextInstanceId = NULL WHERE nextInstanceId IN (:targetIds)")
+    suspend fun clearNextInstanceIdReferencing(targetIds: List<Long>)
 
     @Insert
     suspend fun insertTask(task: TaskEntity): Long

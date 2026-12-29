@@ -535,4 +535,55 @@ class CloudAccountRepositoryImplTest {
             assertThat(state).isEqualTo(CloudRestoreState.LocalOnly)
             assertThat(repository.currentAccount.value).isNull()
         }
+
+    @Test
+    fun givenConcurrentExecuteAuthenticated401s_whenInvoked_thenCoalescesOntoSingleRefresh() =
+        runTest {
+            val refreshCalls = AtomicInteger(0)
+            val gate = CompletableDeferred<Unit>()
+            val engine =
+                MockEngine { request ->
+                    if (request.url.encodedPath == "/v1/auth/refresh") {
+                        refreshCalls.incrementAndGet()
+                        gate.await()
+                        respond(
+                            content =
+                                """
+                                {"accountId":"acc-1","deviceId":"dev-1",
+                                "accessToken":"fresh-access","refreshToken":"refresh-2",
+                                "tokenType":"Bearer","expiresAt":"$newerExpiry"}
+                                """.trimIndent(),
+                            status = HttpStatusCode.OK,
+                            headers = jsonHeaders,
+                        )
+                    } else {
+                        respond("", HttpStatusCode.OK, jsonHeaders)
+                    }
+                }
+            val store = FakeCredentialStore(stored = initialCredential)
+            val repository = createRepository(engine, store = store)
+
+            val executor = CloudAccountAuthenticatedExecutor(repository)
+            val jobs =
+                (1..3).map {
+                    async {
+                        executor.executeAuthenticated { token ->
+                            if (token == "stale-access") {
+                                CloudResult.Failure(CloudError.SessionRevoked)
+                            } else {
+                                CloudResult.Success(token)
+                            }
+                        }
+                    }
+                }
+            gate.complete(Unit)
+            val results = jobs.awaitAll()
+
+            assertThat(refreshCalls.get()).isEqualTo(1)
+            assertThat(results).containsExactly(
+                CloudResult.Success("fresh-access"),
+                CloudResult.Success("fresh-access"),
+                CloudResult.Success("fresh-access"),
+            )
+        }
 }

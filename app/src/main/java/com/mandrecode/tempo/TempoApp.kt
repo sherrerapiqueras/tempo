@@ -14,6 +14,7 @@ import com.mandrecode.tempo.features.cloud.domain.repository.CloudAccountReposit
 import com.mandrecode.tempo.features.tasks.domain.usecase.PruneOrphanedTaskAttachmentsUseCase
 import com.mandrecode.tempo.features.widget.presentation.TodayWidgetUpdater
 import com.mandrecode.tempo.infrastructure.reminders.ReminderRefreshScheduler
+import com.mandrecode.tempo.infrastructure.sync.SyncChangeObserver
 import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CancellationException
@@ -48,6 +49,9 @@ class TempoApp :
 
     @Inject
     lateinit var cloudAccountRepository: Lazy<CloudAccountRepository>
+
+    @Inject
+    lateinit var syncChangeObserver: Lazy<SyncChangeObserver>
 
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -96,6 +100,8 @@ class TempoApp :
             todayWidgetUpdater.get().start(applicationScope)
             // Local-only Block Store restore check (#291): gated behind CLOUD_ACCOUNT, zero server requests.
             checkCloudSecretRestoreIfEnabled()
+            // Start observing account state & pending_changes for debounced sync (#294).
+            startSyncChangeObserverIfEnabled()
             // Cancel orphaned unique jobs left by retired scheduled Drive backup (#637) on older debug builds.
             cancelRetiredDriveBackupWork()
             // Re-arm periodic & immediate reminder refresh once per process off the main thread.
@@ -140,6 +146,19 @@ class TempoApp :
             @Suppress("TooGenericExceptionCaught") _: Exception,
         ) {
             // Best-effort local probe; never crash app startup.
+        }
+    }
+
+    private fun startSyncChangeObserverIfEnabled() {
+        if (!featureFlags.get().isEnabled(FeatureFlag.CLOUD_ACCOUNT)) return
+        try {
+            syncChangeObserver.get().start(applicationScope)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (
+            @Suppress("TooGenericExceptionCaught") _: Exception,
+        ) {
+            // Best-effort sync observation; never crash app startup.
         }
     }
 

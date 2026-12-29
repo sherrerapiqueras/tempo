@@ -20,6 +20,11 @@ import com.mandrecode.tempo.core.data.entity.HabitChainMemberEntity
 import com.mandrecode.tempo.core.data.entity.HabitEntity
 import com.mandrecode.tempo.core.data.entity.PendingChangeEntity
 import com.mandrecode.tempo.core.data.entity.SavedSessionEntity
+import com.mandrecode.tempo.core.data.entity.SyncApplyGuardEntity
+import com.mandrecode.tempo.core.data.entity.SyncFullResyncStagingEntity
+import com.mandrecode.tempo.core.data.entity.SyncInFlightBatchEntity
+import com.mandrecode.tempo.core.data.entity.SyncStateEntity
+import com.mandrecode.tempo.core.data.entity.SyncedCategoryMembershipEntity
 import com.mandrecode.tempo.core.data.entity.SyncedRecordEntity
 import com.mandrecode.tempo.core.data.entity.TaskAttachmentEntity
 import com.mandrecode.tempo.core.data.entity.TaskEntity
@@ -32,6 +37,11 @@ import com.mandrecode.tempo.core.data.local.dao.HabitChainMemberDao
 import com.mandrecode.tempo.core.data.local.dao.HabitDao
 import com.mandrecode.tempo.core.data.local.dao.PendingChangeDao
 import com.mandrecode.tempo.core.data.local.dao.SavedSessionDao
+import com.mandrecode.tempo.core.data.local.dao.SyncApplyGuardDao
+import com.mandrecode.tempo.core.data.local.dao.SyncFullResyncStagingDao
+import com.mandrecode.tempo.core.data.local.dao.SyncInFlightBatchDao
+import com.mandrecode.tempo.core.data.local.dao.SyncStateDao
+import com.mandrecode.tempo.core.data.local.dao.SyncedCategoryMembershipDao
 import com.mandrecode.tempo.core.data.local.dao.SyncedRecordDao
 import com.mandrecode.tempo.core.data.local.dao.TaskAttachmentDao
 import com.mandrecode.tempo.core.data.local.dao.TaskDao
@@ -58,8 +68,13 @@ import kotlin.time.Clock
         TombstoneEntity::class,
         PendingChangeEntity::class,
         SyncedRecordEntity::class,
+        SyncStateEntity::class,
+        SyncedCategoryMembershipEntity::class,
+        SyncInFlightBatchEntity::class,
+        SyncFullResyncStagingEntity::class,
+        SyncApplyGuardEntity::class,
     ],
-    version = 19,
+    version = 20,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -86,6 +101,16 @@ abstract class TempoDatabase : RoomDatabase() {
     abstract fun pendingChangeDao(): PendingChangeDao
 
     abstract fun syncedRecordDao(): SyncedRecordDao
+
+    abstract fun syncStateDao(): SyncStateDao
+
+    abstract fun syncedCategoryMembershipDao(): SyncedCategoryMembershipDao
+
+    abstract fun syncInFlightBatchDao(): SyncInFlightBatchDao
+
+    abstract fun syncFullResyncStagingDao(): SyncFullResyncStagingDao
+
+    abstract fun syncApplyGuardDao(): SyncApplyGuardDao
 
     abstract fun savedSessionDao(): SavedSessionDao
 
@@ -440,6 +465,13 @@ abstract class TempoDatabase : RoomDatabase() {
                 }
             }
 
+        val MIGRATION_19_20 =
+            object : Migration(19, 20) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    SyncSchemaMigration.migrate19To20(db)
+                }
+            }
+
         val MIGRATIONS =
             arrayOf(
                 MIGRATION_1_2,
@@ -460,6 +492,7 @@ abstract class TempoDatabase : RoomDatabase() {
                 MIGRATION_16_17,
                 MIGRATION_17_18,
                 MIGRATION_18_19,
+                MIGRATION_19_20,
             )
 
         suspend fun getDatabase(
@@ -513,6 +546,8 @@ abstract class TempoDatabase : RoomDatabase() {
         ): RoomDatabase.Builder<TempoDatabase> =
             builder
                 .addMigrations(*MIGRATIONS)
+                // Defensively clear any leftover sync apply guard row before triggers run.
+                .addCallback(SyncApplyGuardCleanupCallback)
                 // Before the Inbox seed, so the seeded row is timestamped like any other insert.
                 .addCallback(EntityIdentitySchema.TriggersCallback)
                 .addCallback(TombstoneSchema.TombstonePurgeCallback)
@@ -524,6 +559,18 @@ abstract class TempoDatabase : RoomDatabase() {
                         fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                     }
                 }
+
+        /**
+         * Defensively clears `sync_apply_guard` on every open. Rollback already removes the row on
+         * a crash mid-apply, so this is a zero-cost belt-and-suspenders guard (#294).
+         */
+        @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+        internal val SyncApplyGuardCleanupCallback =
+            object : RoomDatabase.Callback() {
+                override fun onOpen(db: SupportSQLiteDatabase) {
+                    db.execSQL("DELETE FROM sync_apply_guard")
+                }
+            }
 
         /**
          * Drops attachment rows whose task no longer exists, every time the database opens.

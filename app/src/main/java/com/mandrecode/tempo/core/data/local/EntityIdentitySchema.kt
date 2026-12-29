@@ -162,6 +162,7 @@ internal object EntityIdentitySchema {
             CREATE TRIGGER `${updateTriggerName(table)}`
             AFTER UPDATE ON `$table`
             WHEN OLD.uid != '' AND NEW.updatedAt <= OLD.updatedAt
+                AND NOT EXISTS (SELECT 1 FROM sync_apply_guard)
             BEGIN
                 UPDATE `$table` SET updatedAt = MAX($NOW_MILLIS, OLD.updatedAt + 1) WHERE id = NEW.id;
             END

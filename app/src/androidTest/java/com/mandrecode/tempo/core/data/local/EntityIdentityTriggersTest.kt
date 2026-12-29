@@ -215,6 +215,24 @@ class EntityIdentityTriggersTest {
         }
 
     @Test
+    fun syncApplyGuardPreservesAuthoritativeOlderUpdatedAt() =
+        runTest {
+            val dao = database.categoryDao()
+            val guardDao = database.syncApplyGuardDao()
+            val id = dao.insertCategory(CategoryEntity(name = "Skewed", uid = UID, createdAt = 1_000L, updatedAt = 9_999L))
+
+            guardDao.enable()
+            dao.updateCategory(dao.getCategoryById(id)!!.copy(name = "Server", updatedAt = 5_000L))
+            val stored = dao.getCategoryById(id)!!
+            assertThat(stored.name).isEqualTo("Server")
+            assertThat(stored.updatedAt).isEqualTo(5_000L)
+
+            guardDao.disable()
+            dao.updateCategory(stored.copy(name = "Edited", updatedAt = 4_000L))
+            assertThat(dao.getCategoryById(id)!!.updatedAt).isGreaterThan(5_000L)
+        }
+
+    @Test
     fun reopeningLeavesMatchingTriggersAlone() {
         // The open already reconciled them; doing it again has nothing to change.
         assertThat(EntityIdentitySchema.createTriggers(db)).isEqualTo(0)

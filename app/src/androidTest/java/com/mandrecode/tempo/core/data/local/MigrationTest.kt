@@ -873,4 +873,47 @@ class MigrationTest {
             assertThat(taskIndexes).doesNotContain("index_tasks_parentTaskId_sortOrder")
         }
     }
+
+    @Test
+    fun migrate19To20_preservesDataAndCreatesSyncTables() {
+        helper.createDatabase(DB_NAME, 19).use { db ->
+            db.execSQL(
+                "INSERT INTO categories (id, name, isDefault, rank, uid, createdAt, updatedAt) " +
+                    "VALUES (1, 'Inbox', 1, 'a0', '$DEFAULT_INBOX_UID', 1, 1)",
+            )
+            db.execSQL(
+                "INSERT INTO synced_records (uid, entityType, serverVersion, lastSyncedSnapshotJson, syncedAt) " +
+                    "VALUES ('uid-task-1', 'tasks', 42, '{}', 999)",
+            )
+            db.execSQL(
+                "INSERT INTO tombstones (uid, entityType, deletedAt, syncedAt) " +
+                    "VALUES ('gone-1', 'tasks', 12345, 12346)",
+            )
+        }
+
+        helper.runMigrationsAndValidate(DB_NAME, 20, true, TempoDatabase.MIGRATION_19_20).use { db ->
+            db
+                .query("SELECT serverVersion FROM synced_records WHERE uid = 'uid-task-1' AND entityType = 'tasks'")
+                .use { cursor ->
+                    assertThat(cursor.moveToFirst()).isTrue()
+                    assertThat(cursor.getLong(0)).isEqualTo(42L)
+                }
+            db.query("SELECT syncedAt FROM tombstones WHERE uid = 'gone-1'").use { cursor ->
+                assertThat(cursor.moveToFirst()).isTrue()
+                assertThat(cursor.getLong(0)).isEqualTo(12346L)
+            }
+            listOf(
+                "sync_state",
+                "synced_category_memberships",
+                "sync_in_flight_batch",
+                "sync_full_resync_staging",
+                "sync_apply_guard",
+            ).forEach { table ->
+                db.query("SELECT COUNT(*) FROM `$table`").use { cursor ->
+                    assertThat(cursor.moveToFirst()).isTrue()
+                    assertThat(cursor.getInt(0)).isEqualTo(0)
+                }
+            }
+        }
+    }
 }
