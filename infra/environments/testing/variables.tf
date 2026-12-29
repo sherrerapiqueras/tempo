@@ -54,3 +54,15 @@ variable "neon_max_cu" {
   type        = number
   default     = 0.5
 }
+
+variable "alert_email" {
+  description = "Maintainer email address for Cloud Monitoring and billing budget alerts."
+  type        = string
+  sensitive   = true
+}
+
+variable "billing_account_id" {
+  description = "GCP Billing Account ID owning the testing project."
+  type        = string
+  sensitive   = true
+}

@@ -155,3 +155,104 @@ variable "neon_history_retention_seconds" {
   type        = number
   default     = 21600
 }
+
+variable "alert_email" {
+  description = "Maintainer email address for Cloud Monitoring and billing budget alert notifications."
+  type        = string
+  sensitive   = true
+
+  validation {
+    condition     = length(trimspace(var.alert_email)) > 0 && can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.alert_email))
+    error_message = "alert_email must be a valid non-empty email address."
+  }
+}
+
+variable "billing_account_id" {
+  description = "GCP Billing Account ID owning this environment's project."
+  type        = string
+  sensitive   = true
+
+  validation {
+    condition     = length(trimspace(var.billing_account_id)) > 0
+    error_message = "billing_account_id must be non-empty."
+  }
+}
+
+variable "log_retention_days" {
+  description = "Cloud Logging rolling retention period in days (7-14 days per #279 privacy policy)."
+  type        = number
+  default     = 14
+
+  validation {
+    condition     = var.log_retention_days >= 7 && var.log_retention_days <= 14
+    error_message = "log_retention_days must be between 7 and 14 days to satisfy #279 retention guardrails."
+  }
+}
+
+variable "uptime_check_host" {
+  description = "Optional hostname (without scheme) for the uptime check; defaults to the Cloud Run service hostname."
+  type        = string
+  default     = ""
+}
+
+variable "uptime_check_path" {
+  description = "HTTP path probed by the multi-region uptime check."
+  type        = string
+  default     = "/health/ready"
+
+  validation {
+    condition     = startswith(var.uptime_check_path, "/")
+    error_message = "uptime_check_path must start with '/'."
+  }
+}
+
+variable "uptime_check_period" {
+  description = "How often Cloud Monitoring runs the uptime check (60s, 300s, 600s, or 900s)."
+  type        = string
+  default     = "60s"
+
+  validation {
+    condition     = contains(["60s", "300s", "600s", "900s"], var.uptime_check_period)
+    error_message = "uptime_check_period must be one of 60s, 300s, 600s, or 900s."
+  }
+}
+
+variable "uptime_check_timeout" {
+  description = "Timeout for each HTTP uptime check probe."
+  type        = string
+  default     = "10s"
+}
+
+variable "uptime_check_alignment_period" {
+  description = "Alignment period for the service-down uptime check alert condition."
+  type        = string
+  default     = "60s"
+}
+
+variable "uptime_check_alert_duration" {
+  description = "Continuous failure duration required before firing the service-down alert."
+  type        = string
+  default     = "180s"
+}
+
+variable "billing_budget_amount" {
+  description = "Monthly GCP billing budget cap (integer units in billing_budget_currency)."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.billing_budget_amount > 0
+    error_message = "billing_budget_amount must be greater than 0."
+  }
+}
+
+variable "billing_budget_currency" {
+  description = "ISO currency code matching the GCP Billing Account currency (EUR or USD)."
+  type        = string
+  default     = "EUR"
+
+  validation {
+    condition     = contains(["EUR", "USD"], var.billing_budget_currency)
+    error_message = "billing_budget_currency must be either EUR or USD."
+  }
+}
