@@ -957,6 +957,15 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/ProblemDetails"
+          example:
+            type: https://tempo.mandrecode.com/errors/invalid-request
+            title: Invalid Request
+            status: 400
+            detail: Request body could not be parsed as valid JSON.
+            instance: /v1/sync/push
+            code: INVALID_REQUEST
+            retryable: false
+            correlationId: 0195f3c2-7b41-7000-8000-000000000001
     ValidationFailed:
       description: Semantic field validation failed (`VALIDATION_FAILED`).
       headers:
@@ -966,6 +975,18 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/ProblemDetails"
+          example:
+            type: https://tempo.mandrecode.com/errors/validation-failed
+            title: Validation Failed
+            status: 422
+            detail: One or more request fields failed validation.
+            instance: /v1/categories
+            code: VALIDATION_FAILED
+            retryable: false
+            correlationId: 0195f3c2-7b41-7000-8000-000000000002
+            errors:
+              - field: title
+                message: Must not be blank.
     InboxNotShareable:
       description: Attempted to share or sync the well-known seeded Inbox category (`INBOX_NOT_SHAREABLE`).
       headers:
@@ -975,6 +996,15 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/ProblemDetails"
+          example:
+            type: https://tempo.mandrecode.com/errors/inbox-not-shareable
+            title: Inbox Not Shareable
+            status: 422
+            detail: The default Inbox category cannot be shared or synced.
+            instance: /v1/categories/00000000-0000-4000-8000-000000000001/invites
+            code: INBOX_NOT_SHAREABLE
+            retryable: false
+            correlationId: 0195f3c2-7b41-7000-8000-000000000003
     Unauthorized:
       description: Missing, expired, or invalid authentication credential (`UNAUTHORIZED`).
       headers:
@@ -984,6 +1014,15 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/ProblemDetails"
+          example:
+            type: https://tempo.mandrecode.com/errors/unauthorized
+            title: Unauthorized
+            status: 401
+            detail: Missing, expired, or invalid bearer token.
+            instance: /v1/account
+            code: UNAUTHORIZED
+            retryable: false
+            correlationId: 0195f3c2-7b41-7000-8000-000000000004
     Forbidden:
       description: Authenticated account lacks permission for this category or action (`FORBIDDEN`).
       headers:
@@ -993,6 +1032,15 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/ProblemDetails"
+          example:
+            type: https://tempo.mandrecode.com/errors/forbidden
+            title: Forbidden
+            status: 403
+            detail: You do not have permission to perform this action on the category.
+            instance: /v1/categories/550e8400-e29b-41d4-a716-446655440000/invites
+            code: FORBIDDEN
+            retryable: false
+            correlationId: 0195f3c2-7b41-7000-8000-000000000005
     NotFound:
       description: Requested resource does not exist or is not visible to the caller (`NOT_FOUND`).
       headers:
@@ -1002,6 +1050,15 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/ProblemDetails"
+          example:
+            type: https://tempo.mandrecode.com/errors/not-found
+            title: Not Found
+            status: 404
+            detail: The requested resource was not found.
+            instance: /v1/categories/550e8400-e29b-41d4-a716-446655440000
+            code: NOT_FOUND
+            retryable: false
+            correlationId: 0195f3c2-7b41-7000-8000-000000000006
     Conflict:
       description: State conflict (`CONFLICT` or `ACCOUNT_MERGE_REQUIRED`).
       headers:
@@ -1011,6 +1068,29 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/ProblemDetails"
+          examples:
+            conflict:
+              summary: Resource state conflict
+              value:
+                type: https://tempo.mandrecode.com/errors/conflict
+                title: Conflict
+                status: 409
+                detail: This invite token has already been redeemed or revoked.
+                instance: /v1/invites/tok_abc123/redeem
+                code: CONFLICT
+                retryable: false
+                correlationId: 0195f3c2-7b41-7000-8000-000000000007
+            accountMergeRequired:
+              summary: External identity already linked to another account
+              value:
+                type: https://tempo.mandrecode.com/errors/account-merge-required
+                title: Account Merge Required
+                status: 409
+                detail: This external identity is already linked to another Tempo account.
+                instance: /v1/account/link
+                code: ACCOUNT_MERGE_REQUIRED
+                retryable: false
+                correlationId: 0195f3c2-7b41-7000-8000-000000000008
     SyncCursorExpired:
       description: Supplied sync cursor predates the 180-day tombstone purge watermark (`SYNC_CURSOR_EXPIRED`). Client must run a full resync.
       headers:
@@ -1020,6 +1100,15 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/ProblemDetails"
+          example:
+            type: https://tempo.mandrecode.com/errors/sync-cursor-expired
+            title: Sync Cursor Expired
+            status: 410
+            detail: The supplied sync cursor has expired. Run a full resync.
+            instance: /v1/sync/pull
+            code: SYNC_CURSOR_EXPIRED
+            retryable: false
+            correlationId: 0195f3c2-7b41-7000-8000-000000000009
     RateLimited:
       description: Request rate limit exceeded (`RATE_LIMITED`, retryable).
       headers:
@@ -1031,6 +1120,15 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/ProblemDetails"
+          example:
+            type: https://tempo.mandrecode.com/errors/rate-limited
+            title: Rate Limited
+            status: 429
+            detail: Rate limit exceeded. Retry after the interval specified in Retry-After.
+            instance: /v1/sync/push
+            code: RATE_LIMITED
+            retryable: true
+            correlationId: 0195f3c2-7b41-7000-8000-000000000010
     InternalError:
       description: Unexpected server error (`INTERNAL_ERROR`, retryable). Never leaks stack traces.
       headers:
@@ -1040,6 +1138,15 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/ProblemDetails"
+          example:
+            type: https://tempo.mandrecode.com/errors/internal-error
+            title: Internal Server Error
+            status: 500
+            detail: An unexpected error occurred. Please retry later.
+            instance: /v1/sync/pull
+            code: INTERNAL_ERROR
+            retryable: true
+            correlationId: 0195f3c2-7b41-7000-8000-000000000011
     ServiceUnavailable:
       description: Required dependency is unavailable or timed out (`SERVICE_UNAVAILABLE`, retryable).
       headers:
@@ -1049,6 +1156,15 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/ProblemDetails"
+          example:
+            type: https://tempo.mandrecode.com/errors/service-unavailable
+            title: Service Unavailable
+            status: 503
+            detail: A required dependency is temporarily unavailable. Please retry later.
+            instance: /health/ready
+            code: SERVICE_UNAVAILABLE
+            retryable: true
+            correlationId: 0195f3c2-7b41-7000-8000-000000000012
 
   schemas:
     # -------------------------------------------------------------------------
@@ -1089,19 +1205,15 @@ components:
         type:
           type: string
           format: uri
-          examples: [https://tempo.mandrecode.com/errors/sync-cursor-expired]
         title:
           type: string
-          examples: [Sync Cursor Expired]
         status:
           type: integer
-          examples: [410]
         detail:
           type: string
         instance:
           type: string
           description: Request path without query string.
-          examples: [/v1/sync/pull]
         code:
           $ref: "#/components/schemas/ErrorCode"
         retryable:
