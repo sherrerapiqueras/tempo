@@ -5,40 +5,23 @@ info:
   version: 1.0.0
   summary: Hand-written API contract for Tempo & Habits cloud sync, shared lists, and account management.
   description: |
-    Single source of truth between `:backend` (Ktor + PostgreSQL), `:app` (Android), and future
-    3.0 clients (iOS `#6`, Web `#7`).
-
-    Governing design documents:
-    - `docs/design/sync-boundary.md` (`#278`): 2.0 syncs shared `categories`, `task_sections`,
-      `tasks`, and provenance-filtered `tombstones`; rejects Inbox `uid`
-      `00000000-0000-4000-8000-000000000001`; enforces a 180-day tombstone window.
-    - `docs/design/conflict-resolution.md` (`#29`): server-authoritative 3-way field-level merge,
-      sparse field patches + `baseVersion`, atomic field groups, server-clamped LWW (`+5 min` skew
-      tolerance), delete-wins tombstones, fractional `rank`, deterministic UUIDv5 recurring spawns,
-      and idempotency keys per push batch.
-    - `docs/agents/BACKEND.md`: RFC 9457 `application/problem+json` error contract and `ErrorCode`
-      catalog.
-
-    Milestone **2.1 Spaces** (`SPACE`) and **3.0 Full Account Sync** (`HABIT`, `HABIT_CHAIN`,
-    `HABIT_COMPLETION`, `HABIT_CHAIN_MEMBER`, `FOCUS_SESSION`, `TASK_ATTACHMENT`, `USER_SETTINGS`)
-    schemas are declared additively so v1 endpoints extend without breaking changes.
-
-    Browser-only HTML routes (`GET`/`POST /account/delete` for Google Play web account-deletion
-    compliance) are intentionally excluded from this JSON API contract.
+    HTTP JSON API for Tempo & Habits cloud sync, shared lists, and account management.
+    Errors follow RFC 9457 (`application/problem+json`). Browser-only HTML routes
+    (`GET`/`POST /account/delete`) are excluded from this contract.
   contact:
     name: Tempo Maintainers
     url: https://github.com/sherrerapiqueras/tempo
 
 servers:
   - url: https://api.tempo.mandrecode.com
-    description: "Production API (EU, provisioned in #651)"
+    description: Production API
   - url: https://{testingHost}
-    description: "Testing API (EU Cloud Run europe-west1; set testingHost to the Cloud Run service hostname)"
+    description: Testing API
     variables:
       testingHost:
         default: tempo-backend-testing.example.run.app
   - url: http://localhost:8080
-    description: Local backend development server
+    description: Local development server
 
 tags:
   - name: Health
@@ -297,7 +280,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "409":
-          $ref: "#/components/responses/Conflict"
+          $ref: "#/components/responses/AccountLinkConflict"
         "422":
           $ref: "#/components/responses/ValidationFailed"
         "429":
@@ -998,7 +981,8 @@ paths:
         role, and expiry. Never leaks tasks, sections, members, or owner PII.
         The bearer invite `token` travels in the JSON request body (never in the URL path) so it
         cannot leak into access logs, proxies, `Referer`, or `ProblemDetails.instance`.
-        Returns `404 Not Found` identically for unknown, expired, revoked, or exhausted tokens.
+        `400` is returned only for malformed JSON or a missing/empty `token`; invalid, unknown,
+        expired, revoked, or exhausted tokens all return `404 Not Found` identically.
       security: []
       parameters:
         - $ref: "#/components/parameters/XRequestIdHeader"
@@ -1042,7 +1026,8 @@ paths:
         and `maxUses` server-side.
         The bearer invite `token` travels in the JSON request body (never in the URL path) so it
         cannot leak into access logs, proxies, `Referer`, or `ProblemDetails.instance`.
-        Returns `404 Not Found` identically for unknown, expired, revoked, or exhausted tokens
+        `400` is returned only for malformed JSON or a missing/empty `token`; invalid, unknown,
+        expired, revoked, or exhausted tokens all return `404 Not Found` identically
         (anti-enumeration). `409 Conflict` is returned solely when the authenticated caller is
         already a member (or owner) of the category.
       parameters:
@@ -1262,7 +1247,25 @@ components:
             retryable: false
             correlationId: 0195f3c2-7b41-7000-8000-000000000006
     Conflict:
-      description: State conflict (`CONFLICT` or `ACCOUNT_MERGE_REQUIRED`).
+      description: State conflict (`CONFLICT`).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+          example:
+            type: https://tempo.mandrecode.com/errors/conflict
+            title: Conflict
+            status: 409
+            detail: Authenticated account is already a member of this shared category.
+            instance: /v1/invites/redeem
+            code: CONFLICT
+            retryable: false
+            correlationId: 0195f3c2-7b41-7000-8000-000000000007
+    AccountLinkConflict:
+      description: Account link conflict (`CONFLICT` or `ACCOUNT_MERGE_REQUIRED`).
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
@@ -1277,8 +1280,8 @@ components:
                 type: https://tempo.mandrecode.com/errors/conflict
                 title: Conflict
                 status: 409
-                detail: Authenticated account is already a member of this shared category.
-                instance: /v1/invites/redeem
+                detail: The account linking request conflicts with current account state.
+                instance: /v1/account/link
                 code: CONFLICT
                 retryable: false
                 correlationId: 0195f3c2-7b41-7000-8000-000000000007
@@ -2040,6 +2043,10 @@ components:
           minLength: 1
           maxLength: 128
           pattern: "^[!-~]+$"
+        createdAt:
+          type: integer
+          format: int64
+          description: Optional create-only timestamp in UTC epoch milliseconds supplied when `baseVersion = 0`; immutable thereafter.
 
     TaskSectionRecord:
       type: object
@@ -2081,6 +2088,10 @@ components:
           minLength: 1
           maxLength: 128
           pattern: "^[!-~]+$"
+        createdAt:
+          type: integer
+          format: int64
+          description: Optional create-only timestamp in UTC epoch milliseconds supplied when `baseVersion = 0`; immutable thereafter.
 
     TaskRecord:
       type: object
@@ -2240,6 +2251,10 @@ components:
         spawnEpoch:
           type: integer
           minimum: 0
+        createdAt:
+          type: integer
+          format: int64
+          description: Optional create-only timestamp in UTC epoch milliseconds supplied when `baseVersion = 0`; immutable thereafter.
 
     # -------------------------------------------------------------------------
     # 2.1 Additive Schema: Spaces (#324) — user-scoped only, never shared
@@ -2311,6 +2326,10 @@ components:
         defaultTab:
           type: [string, "null"]
           maxLength: 64
+        createdAt:
+          type: integer
+          format: int64
+          description: Optional create-only timestamp in UTC epoch milliseconds supplied when `baseVersion = 0`; immutable thereafter.
 
     # -------------------------------------------------------------------------
     # 3.0 Additive Schemas: Full Account Sync (#276, #309, #310)
@@ -2397,6 +2416,10 @@ components:
         spaceUid:
           type: [string, "null"]
           format: uuid
+        createdAt:
+          type: integer
+          format: int64
+          description: Optional create-only timestamp in UTC epoch milliseconds supplied when `baseVersion = 0`; immutable thereafter.
 
     HabitChainRecord:
       type: object
@@ -2475,6 +2498,10 @@ components:
         spaceUid:
           type: [string, "null"]
           format: uuid
+        createdAt:
+          type: integer
+          format: int64
+          description: Optional create-only timestamp in UTC epoch milliseconds supplied when `baseVersion = 0`; immutable thereafter.
 
     HabitCompletionRecord:
       type: object
@@ -2617,6 +2644,10 @@ components:
         lastUsedAt:
           type: integer
           format: int64
+        createdAt:
+          type: integer
+          format: int64
+          description: Optional create-only timestamp in UTC epoch milliseconds supplied when `baseVersion = 0`; immutable thereafter.
 
     TaskAttachmentRecord:
       type: object
@@ -2673,6 +2704,10 @@ components:
           type: string
           pattern: "^[0-9a-f]{64}$"
           description: Required when `baseVersion = 0` (create); immutable thereafter.
+        createdAt:
+          type: integer
+          format: int64
+          description: Optional create-only timestamp in UTC epoch milliseconds supplied when `baseVersion = 0`; immutable thereafter.
 
     CompletedTaskRetentionSetting:
       type: object
@@ -2893,10 +2928,9 @@ components:
       properties:
         token:
           type: string
-          minLength: 22
+          minLength: 1
           maxLength: 128
-          pattern: "^[A-Za-z0-9_-]+$"
-          description: High-entropy base64url invite bearer token.
+          description: Issued tokens are high-entropy base64url strings (`>= 22` chars). Invalid, unknown, expired, revoked, or exhausted values return `404` uniformly.
 
     CategoryInviteDto:
       type: object

@@ -42,6 +42,6 @@ The governing specifications are already merged on `main`:
 
 ## Risks / Trade-offs
 
-- **CI workflow edit triggers both halves:** Editing `.github/workflows/ci.yml` causes both Android and Backend CI to run on this PR; leaving `:app` and `:backend` Kotlin sources untouched keeps all checks green.
+- **CI workflow edit triggers both halves:** Editing `.github/workflows/ci.yml` causes both Android and Backend CI to run on this PR; `:app` remains untouched and `:backend` only adds `Cache-Control: no-store` via `respondNoStore` in `AccountRoutes.kt` (+ test assertions), keeping all checks green.
 - **Manual `info.version` discipline:** Bump `info.version` in spec PRs (`api/README.md`) independently of Android `release-please` SemVer.
 - **Future contract-test verification:** `#297` will assert serialized `:backend` and `:app` DTOs directly against `api/openapi.yaml` examples/schemas.

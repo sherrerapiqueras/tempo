@@ -25,6 +25,6 @@ Milestone 2.0 introduces optional cloud sync and shared lists between `:backend`
 ## Impact
 
 - New files: `api/openapi.yaml`, `api/redocly.yaml`, `api/README.md`.
-- Modified files: `.github/workflows/ci.yml`, `docs/agents/BACKEND.md`, `docs/README.md`.
-- Zero changes to `:app` or `:backend` Kotlin source code, Gradle dependencies, or `libs.versions.toml`.
+- Modified files: `.github/workflows/ci.yml`, `docs/agents/BACKEND.md`, `docs/README.md`, and `backend/src/main/kotlin/.../AccountRoutes.kt` (+ route tests) to emit `Cache-Control: no-store` on account/auth responses for 1:1 contract parity.
+- Zero changes to `:app`, Gradle dependencies, or `libs.versions.toml`.
 - Unblocks `#296` (sync pull/push endpoints), `#297` (contract tests), `#294` (Android sync engine), `#298`, and `#299`.
