@@ -12,7 +12,7 @@
 - [x] 2.1 Enable the 3 APIs, grant out-of-band Billing Account IAM (`roles/billing.viewer`, `roles/billing.costsManager`), and pre-grant the new project IAM roles on `tempo-backend-testing`
 - [x] 2.2 Set GitHub repo secrets `ALERT_EMAIL` and `GCP_BILLING_ACCOUNT_ID`
 - [x] 2.3 Run `tofu fmt`, offline `tofu validate`, `openspec validate chore-650-observability-billing-budgets --strict`, and `scripts/ci/test-classify-changed-paths.sh`
-- [ ] 2.4 Open PR 1, verify CI `Infra` (`validate` + live `plan-testing`) shows clean additions with 0 destroys and 0 unexpected drift, and complete Review Loop
+- [x] 2.4 Open PR 1, verify CI `Infra` (`validate` + live `plan-testing`) shows clean additions with 0 destroys and 0 unexpected drift, and complete Review Loop
 
 ## 3. Live Apply, Alert Verification & Archive (Phase 2 / PR 2)
 

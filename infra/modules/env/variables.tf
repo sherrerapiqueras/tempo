@@ -193,6 +193,11 @@ variable "uptime_check_host" {
   description = "Optional hostname (without scheme) for the uptime check; defaults to the Cloud Run service hostname."
   type        = string
   default     = ""
+
+  validation {
+    condition     = var.uptime_check_host == "" || (!startswith(var.uptime_check_host, "http://") && !startswith(var.uptime_check_host, "https://") && !strcontains(var.uptime_check_host, "/") && !can(regex("\\s", var.uptime_check_host)))
+    error_message = "uptime_check_host must be a bare hostname without scheme, path, or whitespace."
+  }
 }
 
 variable "uptime_check_path" {
@@ -221,18 +226,33 @@ variable "uptime_check_timeout" {
   description = "Timeout for each HTTP uptime check probe."
   type        = string
   default     = "10s"
+
+  validation {
+    condition     = can(regex("^[1-9][0-9]*s$", var.uptime_check_timeout)) && tonumber(trimsuffix(var.uptime_check_timeout, "s")) <= 60
+    error_message = "uptime_check_timeout must be a duration in seconds (e.g. \"10s\") between 1s and 60s."
+  }
 }
 
 variable "uptime_check_alignment_period" {
   description = "Alignment period for the service-down uptime check alert condition."
   type        = string
   default     = "60s"
+
+  validation {
+    condition     = can(regex("^[1-9][0-9]*s$", var.uptime_check_alignment_period)) && tonumber(trimsuffix(var.uptime_check_alignment_period, "s")) >= 60
+    error_message = "uptime_check_alignment_period must be a duration in seconds of at least 60s (e.g. \"60s\", \"1200s\")."
+  }
 }
 
 variable "uptime_check_alert_duration" {
   description = "Continuous failure duration required before firing the service-down alert."
   type        = string
   default     = "180s"
+
+  validation {
+    condition     = can(regex("^[0-9]+s$", var.uptime_check_alert_duration))
+    error_message = "uptime_check_alert_duration must be a duration in seconds (e.g. \"180s\", \"1800s\")."
+  }
 }
 
 variable "billing_budget_amount" {
@@ -241,8 +261,8 @@ variable "billing_budget_amount" {
   default     = 30
 
   validation {
-    condition     = var.billing_budget_amount > 0
-    error_message = "billing_budget_amount must be greater than 0."
+    condition     = var.billing_budget_amount > 0 && floor(var.billing_budget_amount) == var.billing_budget_amount
+    error_message = "billing_budget_amount must be a positive whole number."
   }
 }
 

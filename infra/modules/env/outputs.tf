@@ -115,6 +115,7 @@ output "uptime_check_id" {
 }
 
 output "billing_budget_name" {
-  description = "Resource name of the monthly GCP billing budget."
+  description = "Resource name of the monthly GCP billing budget (embeds billing account ID)."
   value       = google_billing_budget.monthly.name
+  sensitive   = true
 }

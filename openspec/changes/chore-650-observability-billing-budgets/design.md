@@ -24,7 +24,7 @@ GitHub `#649` established `infra/modules/env/`, `infra/environments/testing/`, e
 ### 1. Strict EU log residency with dual 14-day retention
 - Update `_Default` (`location = "global"`) to `retention_days = 14`.
 - Create regional bucket `tempo-logs-eu` (`location = var.gcp_region`, `retention_days = 14`).
-- Route `resource.type="cloud_run_revision" OR resource.type="cloud_run_job"` via `google_logging_project_sink.cloud_run_eu_logs` into `tempo-logs-eu`.
+- Route `resource.type="cloud_run_revision" OR resource.type="cloud_run_job"` via `google_logging_project_sink.cloud_run_eu_logs` (`unique_writer_identity = false`, since same-project log bucket sinks route natively without a writer identity) into `tempo-logs-eu`.
 - Add `google_logging_project_exclusion.exclude_cloud_run_from_default` with the same filter so Cloud Run logs are not duplicated into the global `_Default` bucket.
 - Scope all 5 `google_logging_metric` resources to `tempo-logs-eu` via `bucket_name`.
 
@@ -32,9 +32,10 @@ GitHub `#649` established `infra/modules/env/`, `infra/environments/testing/`, e
 - Expose `uptime_check_host`, `uptime_check_path`, `uptime_check_period`, `uptime_check_timeout`, `uptime_check_alignment_period`, and `uptime_check_alert_duration` on `infra/modules/env/`.
 - On `testing`: use `GET /health/live` every `900s` (`alignment_period = "1200s"`, `duration = "1800s"`) so uptime checks incur zero Neon Free CU-hours.
 - On `prod` (`#651`): switch to `GET /health/ready` with `60s`/`180s` (or tuned cadence suited to Neon Launch).
+- Set `disable_metric_validation = true` and `sum by (service_name)` on the PromQL 5xx error-rate alert so greenfield environments apply cleanly before receiving traffic and incidents retain the `service_name` label.
 
 ### 3. GCP Billing Budget in account currency (`EUR`) with drift guards
-- Store `alert_email` and `billing_account_id` as GitHub Secrets (`ALERT_EMAIL`, `GCP_BILLING_ACCOUNT_ID`) mapped to `TF_VAR_*` and marked `sensitive = true` in OpenTofu.
+- Store `alert_email` and `billing_account_id` as GitHub Secrets (`ALERT_EMAIL`, `GCP_BILLING_ACCOUNT_ID`) mapped to `TF_VAR_*` and marked `sensitive = true` in OpenTofu. Mark `billing_budget_name` output `sensitive = true` because its resource name embeds `billingAccounts/<ID>`.
 - Reference `projects/${data.google_project.this.number}` (numeric project number) in `budget_filter.projects` to avoid ID-vs-number perpetual drift.
 - Order `threshold_rules` with all `CURRENT_SPEND` rules (`0.17`, `0.50`, `1.00`) before `FORECASTED_SPEND` (`1.00`) to avoid GCP API ordering drift.
 - Enable `user_project_override = true` and `billing_project = var.gcp_project_id` on the `google` provider because Cloud Billing Budgets API requires a quota project.

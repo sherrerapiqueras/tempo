@@ -92,5 +92,6 @@ output "uptime_check_id" {
 }
 
 output "billing_budget_name" {
-  value = module.env.billing_budget_name
+  value     = module.env.billing_budget_name
+  sensitive = true
 }
