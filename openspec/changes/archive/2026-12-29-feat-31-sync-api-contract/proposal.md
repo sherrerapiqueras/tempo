@@ -8,7 +8,7 @@ Milestone 2.0 introduces optional cloud sync and shared lists between `:backend`
   - Implemented health probes (`GET /health/live`, `GET /health/ready`) and account/auth/export/delete endpoints matching `:backend` verbatim.
   - RFC 9457 `ProblemDetails` (`application/problem+json`) and all 12 `ErrorCode` values from `core/http/ErrorCode.kt`.
   - Delta sync endpoints (`GET /v1/sync/pull` with opaque monotonic cursor + `limit` default 100 / max 500 + `fullResync`, and `POST /v1/sync/push` with `idempotencyKey`, stale-cursor rejection, max 100 mutations/batch, and per-item outcomes `APPLIED | MERGED | TOMBSTONED | REJECTED`).
-  - Category sharing, membership role management, leave, and expiring/revocable invite endpoints (`GET /v1/invites/{token}` safe preview, `BearerAuth`-protected `POST /v1/invites/{token}/redeem`).
+  - Category sharing, membership role management, leave, and expiring/revocable invite endpoints (`POST /v1/invites/preview` safe preview, `BearerAuth`-protected `POST /v1/invites/redeem`, with bearer tokens carried in JSON bodies rather than URL paths).
   - Full entity schemas for 2.0 (`CATEGORY`, `TASK_SECTION`, `TASK`), additive 2.1 (`SPACE`, user-scoped only), and additive 3.0 (`HABIT`, `HABIT_CHAIN`, `HABIT_COMPLETION`, `HABIT_CHAIN_MEMBER`, `FOCUS_SESSION`, `TASK_ATTACHMENT`, `USER_SETTINGS`).
 - Add `api/redocly.yaml` and `api/README.md` documenting local linting, manual `info.version` evolution, and additive-only compatibility rules.
 - Add pinned `@redocly/cli@2.99.0` validation step to `backend-check` (`⚙️ Backend CI`) in `.github/workflows/ci.yml` (`api/**` already triggers `run-backend=true`).

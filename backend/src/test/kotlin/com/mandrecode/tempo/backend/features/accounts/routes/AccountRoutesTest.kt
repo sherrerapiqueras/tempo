@@ -303,6 +303,7 @@ class AccountRoutesTest {
                     }
 
                 assertThat(response.status).isEqualTo(HttpStatusCode.Created)
+                assertThat(response.headers[HttpHeaders.CacheControl]).isEqualTo("no-store")
                 val auth = deps.json.decodeFromString<AuthTokensResponse>(response.bodyAsText())
                 assertThat(auth.tokenType).isEqualTo("Bearer")
                 assertThat(auth.expiresAt).isEqualTo((now + 15.minutes).toString())
@@ -415,6 +416,7 @@ class AccountRoutesTest {
             now += 1.minutes
             val r3Resp = postRefresh(client, deps.json, r1)
             assertThat(r3Resp.status).isEqualTo(HttpStatusCode.OK)
+            assertThat(r3Resp.headers[HttpHeaders.CacheControl]).isEqualTo("no-store")
             val r3 = deps.json.decodeFromString<AuthTokensResponse>(r3Resp.bodyAsText()).refreshToken
 
             // Replaying R1 a second time cannot mint yet another token.
@@ -450,6 +452,7 @@ class AccountRoutesTest {
 
             val listResponse = getDevices(client, accountA.accessToken)
             assertThat(listResponse.status).isEqualTo(HttpStatusCode.OK)
+            assertThat(listResponse.headers[HttpHeaders.CacheControl]).isEqualTo("no-store")
             val listBody = listResponse.bodyAsText()
             assertThat(listBody).doesNotContain("refreshTokenHash")
             assertThat(listBody).doesNotContain("hash-device-2")

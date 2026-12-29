@@ -8,8 +8,9 @@ extends:
 rules:
   operation-operationId: error
   operation-summary: error
-  operation-description: warn
-  operation-4xx-response: off # Health probes (/health/live, /health/ready) intentionally return no 4xx responses.
+  operation-description: error
+  operation-4xx-response: error
+  no-invalid-media-type-examples: error
   no-unresolved-refs: error
   no-unused-components: error
   security-defined: error

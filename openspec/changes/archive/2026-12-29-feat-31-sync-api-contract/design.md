@@ -32,9 +32,9 @@ The governing specifications are already merged on `main`:
 - `POST /v1/sync/push` accepts `idempotencyKey` (UUID), optional `cursor` (enforcing 180-day stale-cursor rejection with `410 SYNC_CURSOR_EXPIRED`), and `1..100` mutations (`uid`, `entityType`, `operation: UPSERT | DELETE`, `baseVersion`, `clientUpdatedAt`, optional sparse `patch`). Returns per-item outcomes (`APPLIED | MERGED | TOMBSTONED | REJECTED`) so clients can retire journal entries individually without head-of-line blocking.
 - Atomic field groups are enforced structurally in the spec descriptions and patch semantics (`tasks`: Completion, Recurrence, Placement; `settings` 3.0: Completed-task retention).
 
-### 3. Invite Redemption Requires `BearerAuth`
-- `GET /v1/invites/{token}` is unauthenticated and rate-limited, returning only safe list preview metadata (`categoryName`, `categoryColor`, `categoryIcon`, `role`, `expiresAt`) and `404 NOT_FOUND` on unknown, expired, revoked, or exhausted tokens.
-- `POST /v1/invites/{token}/redeem` requires `BearerAuth`. Clients ensure an anonymous account first via `POST /v1/accounts` (preserving the same 1-tap UX while keeping authentication, auditing, and rate limiting clean and uniform).
+### 3. Invite Preview & Redemption Keep Bearer Tokens Out of URLs
+- `POST /v1/invites/preview` is unauthenticated and rate-limited, taking `{ "token": "..." }` in the JSON body so bearer invite tokens never appear in URL paths, access logs, or `ProblemDetails.instance`. Returns only safe list preview metadata (`categoryName`, `categoryColor`, `categoryIcon`, `role`, `expiresAt`), `Cache-Control: no-store`, and `404 NOT_FOUND` uniformly on unknown, expired, revoked, or exhausted tokens.
+- `POST /v1/invites/redeem` requires `BearerAuth` and takes `{ "token": "..." }` in the JSON body. Clients ensure an anonymous account first via `POST /v1/accounts` (preserving the same 1-tap UX while keeping authentication, auditing, and rate limiting clean and uniform). Returns `404 NOT_FOUND` uniformly for unknown, expired, revoked, or exhausted tokens; `409 CONFLICT` is reserved solely for callers who are already members/owners of the category.
 
 ### 4. Exact Parity with Existing `:backend` Routes + Additive 2.1/3.0 Schemas
 - Existing DTOs (`HealthResponse`, `AuthTokensResponse`, `RefreshTokenRequest`, `SignInRequest`, `AccountSummaryResponse`, `AccountLinkRequest`, `AccountLinkResponse`, `DeviceListResponse`, `DeviceSummaryDto`, `AccountExportResponse`, `ProblemDetails`, all 12 `ErrorCode` values) are modeled verbatim.

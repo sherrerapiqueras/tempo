@@ -32,11 +32,15 @@ The repository SHALL maintain a hand-written OpenAPI 3.1.0 specification at `api
 - **THEN** the response reports individual outcomes (`APPLIED`, `MERGED`, `TOMBSTONED`, or `REJECTED`) per `(uid, entityType)` so journal entries retire independently
 
 ### Requirement: Shared category membership and expiring invite contract
-`api/openapi.yaml` SHALL define endpoints for sharing/unsharing categories, listing/updating/removing members, leaving a shared category, creating/listing/revoking expiring invites, previewing invites without authentication (`GET /v1/invites/{token}`), and redeeming invites with `BearerAuth` (`POST /v1/invites/{token}/redeem`), rejecting the seeded Inbox `uid` with `422 INBOX_NOT_SHAREABLE`.
+`api/openapi.yaml` SHALL define category sharing/unsharing, membership management, leave, invite lifecycle, unauthenticated invite preview (`POST /v1/invites/preview`), and `BearerAuth`-protected redemption (`POST /v1/invites/redeem`) with bearer tokens in JSON bodies rather than URL paths.
 
 #### Scenario: Inbox sharing is rejected and invite previews leak no contents
-- **WHEN** a client requests sharing for Inbox `uid` `00000000-0000-4000-8000-000000000001` or previews an invite token
-- **THEN** sharing returns `422` `INBOX_NOT_SHAREABLE`, and unauthenticated invite preview returns only category display metadata, role, and expiry without tasks, members, or PII
+- **WHEN** a client requests sharing for Inbox `uid` `00000000-0000-4000-8000-000000000001` or previews an invite token via `POST /v1/invites/preview`
+- **THEN** sharing returns `422` `INBOX_NOT_SHAREABLE`, and unauthenticated invite preview returns only category display metadata, role, and expiry without tasks, members, or PII, with `Cache-Control: no-store`
+
+#### Scenario: Invite endpoints preserve anti-enumeration and prevent caching
+- **WHEN** a client submits an unknown, expired, revoked, or exhausted invite token to `POST /v1/invites/preview` or `POST /v1/invites/redeem`
+- **THEN** both endpoints return `404 Not Found` uniformly, `409 Conflict` is reserved for callers who are already members/owners, and token-issuing or private responses send `Cache-Control: no-store`
 
 ### Requirement: Additive schema coverage for 2.1 Spaces and 3.0 full account sync
 `api/openapi.yaml` SHALL specify `SyncEntityType`, record, and sparse-patch schemas for 2.0 (`CATEGORY`, `TASK_SECTION`, `TASK`), 2.1 (`SPACE`), and 3.0 (`HABIT`, `HABIT_CHAIN`, `HABIT_COMPLETION`, `HABIT_CHAIN_MEMBER`, `FOCUS_SESSION`, `TASK_ATTACHMENT`, `USER_SETTINGS`). Shared `CategoryRecord` payloads MUST omit local `id`, `isDefault`, and user-scoped `spaceUid`.

@@ -32,8 +32,11 @@ info:
 servers:
   - url: https://api.tempo.mandrecode.com
     description: "Production API (EU, provisioned in #651)"
-  - url: https://tempo-backend-testing-igifxy6tfq-ew.a.run.app
-    description: Testing API (EU Cloud Run europe-west1)
+  - url: https://{testingHost}
+    description: "Testing API (EU Cloud Run europe-west1; set testingHost to the Cloud Run service hostname)"
+    variables:
+      testingHost:
+        default: tempo-backend-testing.example.run.app
   - url: http://localhost:8080
     description: Local backend development server
 
@@ -116,6 +119,8 @@ paths:
           headers:
             X-Request-Id:
               $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
           content:
             application/json:
               schema:
@@ -148,6 +153,8 @@ paths:
           headers:
             X-Request-Id:
               $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
           content:
             application/json:
               schema:
@@ -184,6 +191,8 @@ paths:
           headers:
             X-Request-Id:
               $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
           content:
             application/json:
               schema:
@@ -217,6 +226,8 @@ paths:
           headers:
             X-Request-Id:
               $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
           content:
             application/json:
               schema:
@@ -275,6 +286,8 @@ paths:
           headers:
             X-Request-Id:
               $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
           content:
             application/json:
               schema:
@@ -308,6 +321,8 @@ paths:
           headers:
             X-Request-Id:
               $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
           content:
             application/json:
               schema:
@@ -375,10 +390,7 @@ paths:
                 type: string
                 examples: ['attachment; filename="tempo-cloud-export.json"']
             Cache-Control:
-              description: Prevents intermediary caching of exported account data.
-              schema:
-                type: string
-                examples: [no-store]
+              $ref: "#/components/headers/CacheControlNoStore"
             X-Content-Type-Options:
               description: Prevents MIME type sniffing.
               schema:
@@ -448,6 +460,49 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SyncPullResponse"
+              example:
+                cursor: eyJ2IjoxLCJzZXEiOjE4NDJ9
+                hasMore: false
+                serverTime: "2026-07-21T10:05:00Z"
+                tombstoneRetentionDays: 180
+                changes:
+                  - uid: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                    entityType: TASK
+                    version: 3
+                    deleted: false
+                    deletedAt: null
+                    updatedAt: 1784628280000
+                    payload:
+                      title: Buy milk
+                      description: Whole milk, 2L
+                      isCompleted: false
+                      completedAt: null
+                      categoryUid: 550e8400-e29b-41d4-a716-446655440000
+                      sectionUid: null
+                      parentTaskUid: null
+                      priority: MEDIUM
+                      reminderDate: null
+                      periodicity: null
+                      periodicityInterval: 1
+                      repeatDays: null
+                      monthDayOption: null
+                      periodicityEndDate: null
+                      rank: a0
+                      nextInstanceUid: null
+                      spawnEpoch: 0
+                      createdAt: 1784628000000
+                      updatedAt: 1784628280000
+                  - uid: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+                    entityType: TASK_SECTION
+                    version: 4
+                    deleted: true
+                    deletedAt: 1784628290000
+                    updatedAt: 1784628290000
+                    payload: null
+                memberships:
+                  - categoryUid: 550e8400-e29b-41d4-a716-446655440000
+                    role: EDITOR
+                    joinedAt: "2026-07-20T09:15:00Z"
         "400":
           $ref: "#/components/responses/InvalidRequest"
         "401":
@@ -470,9 +525,11 @@ paths:
         Applies up to 100 sparse-patch `UPSERT` or `DELETE` mutations using server-authoritative
         3-way field-level merging with `+5 min` clock clamping and delete-wins tombstones.
 
-        Replaying a batch with the same `idempotencyKey` returns the cached result without
-        double-applying mutations. Per-item outcomes (`APPLIED`, `MERGED`, `TOMBSTONED`,
-        `REJECTED`) allow clients to retire journal rows individually.
+        Replaying a batch with the same `idempotencyKey` within the 7-day retention TTL returns
+        the cached result without double-applying mutations. Reusing the same `idempotencyKey`
+        with a different request payload returns `409 Conflict` (`CONFLICT`). Request bodies must
+        remain within the server size limit (1 MiB). Per-item outcomes (`APPLIED`, `MERGED`,
+        `TOMBSTONED`, `REJECTED`) allow clients to retire journal rows individually.
         If `cursor` predates the 180-day tombstone purge watermark, the entire batch is rejected
         with `410 Gone` (`SYNC_CURSOR_EXPIRED`).
 
@@ -486,20 +543,87 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/SyncPushRequest"
+            example:
+              idempotencyKey: 0195f3c2-7b41-7000-8000-000000000099
+              cursor: eyJ2IjoxLCJzZXEiOjE4NDF9
+              mutations:
+                - uid: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                  entityType: TASK
+                  operation: UPSERT
+                  baseVersion: 2
+                  clientUpdatedAt: 1784628280000
+                  patch:
+                    title: Buy oat milk
+                - uid: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+                  entityType: TASK_SECTION
+                  operation: DELETE
+                  clientUpdatedAt: 1784628290000
       responses:
         "200":
           description: Batch processed with per-item outcomes.
           headers:
             X-Request-Id:
               $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/SyncPushResponse"
+              example:
+                idempotencyKey: 0195f3c2-7b41-7000-8000-000000000099
+                serverTime: "2026-07-21T10:05:00Z"
+                cursor: eyJ2IjoxLCJzZXEiOjE4NDJ9
+                results:
+                  - uid: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                    entityType: TASK
+                    status: MERGED
+                    record:
+                      uid: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                      entityType: TASK
+                      version: 3
+                      deleted: false
+                      deletedAt: null
+                      updatedAt: 1784628280000
+                      payload:
+                        title: Buy oat milk
+                        description: Whole milk, 2L
+                        isCompleted: false
+                        completedAt: null
+                        categoryUid: 550e8400-e29b-41d4-a716-446655440000
+                        sectionUid: null
+                        parentTaskUid: null
+                        priority: MEDIUM
+                        reminderDate: null
+                        periodicity: null
+                        periodicityInterval: 1
+                        repeatDays: null
+                        monthDayOption: null
+                        periodicityEndDate: null
+                        rank: a0
+                        nextInstanceUid: null
+                        spawnEpoch: 0
+                        createdAt: 1784628000000
+                        updatedAt: 1784628280000
+                    error: null
+                  - uid: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+                    entityType: TASK_SECTION
+                    status: TOMBSTONED
+                    record:
+                      uid: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+                      entityType: TASK_SECTION
+                      version: 4
+                      deleted: true
+                      deletedAt: 1784628290000
+                      updatedAt: 1784628290000
+                      payload: null
+                    error: null
         "400":
           $ref: "#/components/responses/InvalidRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "410":
           $ref: "#/components/responses/SyncCursorExpired"
         "422":
@@ -517,7 +641,9 @@ paths:
       tags: [Sharing]
       summary: Enable sharing for a category
       description: |
-        Marks the category as shared with the authenticated account as `OWNER`.
+        Marks the category as shared with the authenticated account as `OWNER`. Re-sharing a
+        category already owned by the caller is idempotent and returns `200 OK`; attempting to
+        share a category owned by another account returns `403 Forbidden`.
         Rejects the well-known seeded Inbox `uid` (`00000000-0000-4000-8000-000000000001`) with
         `422 Unprocessable Entity` and `code = "INBOX_NOT_SHAREABLE"`.
       parameters:
@@ -529,16 +655,35 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/ShareCategoryRequest"
+            example:
+              name: Groceries
+              color: "#4CAF50"
+              icon: shopping_cart
+              sectionsEnabled: true
+              rank: a0
+              createdAt: 1784538900000
       responses:
         "200":
           description: Category sharing enabled.
           headers:
             X-Request-Id:
               $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/SharedCategorySummary"
+              example:
+                categoryUid: 550e8400-e29b-41d4-a716-446655440000
+                name: Groceries
+                color: "#4CAF50"
+                icon: shopping_cart
+                role: OWNER
+                version: 1
+                rank: a0
+                sharedAt: "2026-07-20T09:15:00Z"
+                memberCount: 1
         "400":
           $ref: "#/components/responses/InvalidRequest"
         "401":
@@ -546,7 +691,7 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "422":
-          $ref: "#/components/responses/InboxNotShareable"
+          $ref: "#/components/responses/ShareUnprocessable"
         "429":
           $ref: "#/components/responses/RateLimited"
         "500":
@@ -557,7 +702,11 @@ paths:
       operationId: unshareCategory
       tags: [Sharing]
       summary: Stop sharing a category
-      description: Owner-only. Stops future sync and revokes outstanding invites and non-owner memberships for this category.
+      description: |
+        Owner-only. Stops future sync, revokes all outstanding invites and non-owner memberships,
+        and purges server-stored rows and tombstones for this category so unshared data does not
+        remain on the server (`docs/design/sync-boundary.md`). Former members detect revocation on
+        their next `GET /v1/sync/pull` when `categoryUid` no longer appears in `memberships`.
       parameters:
         - $ref: "#/components/parameters/XRequestIdHeader"
         - $ref: "#/components/parameters/CategoryUidPath"
@@ -567,6 +716,8 @@ paths:
           headers:
             X-Request-Id:
               $ref: "#/components/headers/XRequestId"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -595,10 +746,14 @@ paths:
           headers:
             X-Request-Id:
               $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/CategoryMemberListResponse"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -634,6 +789,8 @@ paths:
           headers:
             X-Request-Id:
               $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
           content:
             application/json:
               schema:
@@ -669,6 +826,8 @@ paths:
           headers:
             X-Request-Id:
               $ref: "#/components/headers/XRequestId"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -699,6 +858,8 @@ paths:
           headers:
             X-Request-Id:
               $ref: "#/components/headers/XRequestId"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -733,6 +894,8 @@ paths:
           headers:
             X-Request-Id:
               $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
           content:
             application/json:
               schema:
@@ -767,10 +930,14 @@ paths:
           headers:
             X-Request-Id:
               $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/CategoryInviteListResponse"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -806,6 +973,8 @@ paths:
           headers:
             X-Request-Id:
               $ref: "#/components/headers/XRequestId"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -819,29 +988,40 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
-  /v1/invites/{token}:
-    get:
+  /v1/invites/preview:
+    post:
       operationId: previewCategoryInvite
       tags: [Invites]
       summary: Preview a category invite link
       description: |
         Unauthenticated, rate-limited preview returning only category display metadata, granted
         role, and expiry. Never leaks tasks, sections, members, or owner PII.
+        The bearer invite `token` travels in the JSON request body (never in the URL path) so it
+        cannot leak into access logs, proxies, `Referer`, or `ProblemDetails.instance`.
         Returns `404 Not Found` identically for unknown, expired, revoked, or exhausted tokens.
       security: []
       parameters:
         - $ref: "#/components/parameters/XRequestIdHeader"
-        - $ref: "#/components/parameters/InviteTokenPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InviteTokenRequest"
       responses:
         "200":
           description: Safe invite preview returned.
           headers:
             X-Request-Id:
               $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/InvitePreviewResponse"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -851,7 +1031,7 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
-  /v1/invites/{token}/redeem:
+  /v1/invites/redeem:
     post:
       operationId: redeemCategoryInvite
       tags: [Invites]
@@ -860,19 +1040,33 @@ paths:
         Requires `BearerAuth`; clients without an account first call `POST /v1/accounts` to obtain
         an anonymous device account before redeeming. Rate-limited. Enforces expiry, revocation,
         and `maxUses` server-side.
+        The bearer invite `token` travels in the JSON request body (never in the URL path) so it
+        cannot leak into access logs, proxies, `Referer`, or `ProblemDetails.instance`.
+        Returns `404 Not Found` identically for unknown, expired, revoked, or exhausted tokens
+        (anti-enumeration). `409 Conflict` is returned solely when the authenticated caller is
+        already a member (or owner) of the category.
       parameters:
         - $ref: "#/components/parameters/XRequestIdHeader"
-        - $ref: "#/components/parameters/InviteTokenPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InviteTokenRequest"
       responses:
         "200":
           description: Invite redeemed and account added as member.
           headers:
             X-Request-Id:
               $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/InviteRedeemResponse"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -920,15 +1114,6 @@ components:
       schema:
         type: string
         format: uuid
-    InviteTokenPath:
-      name: token
-      in: path
-      required: true
-      description: High-entropy base64url invite bearer token.
-      schema:
-        type: string
-        minLength: 22
-        maxLength: 128
 
   headers:
     XRequestId:
@@ -942,7 +1127,7 @@ components:
         type: integer
         minimum: 1
     CacheControlNoStore:
-      description: Prevents intermediary caching of private synced user data.
+      description: Prevents intermediary and client caching of sensitive credentials or private user data.
       schema:
         type: string
         examples: [no-store]
@@ -987,8 +1172,8 @@ components:
             errors:
               - field: title
                 message: Must not be blank.
-    InboxNotShareable:
-      description: Attempted to share or sync the well-known seeded Inbox category (`INBOX_NOT_SHAREABLE`).
+    ShareUnprocessable:
+      description: Request rejected because the target is the seeded Inbox (`INBOX_NOT_SHAREABLE`) or field validation failed (`VALIDATION_FAILED`).
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
@@ -996,15 +1181,32 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/ProblemDetails"
-          example:
-            type: https://tempo.mandrecode.com/errors/inbox-not-shareable
-            title: Inbox Not Shareable
-            status: 422
-            detail: The default Inbox category cannot be shared or synced.
-            instance: /v1/categories/00000000-0000-4000-8000-000000000001/invites
-            code: INBOX_NOT_SHAREABLE
-            retryable: false
-            correlationId: 0195f3c2-7b41-7000-8000-000000000003
+          examples:
+            inboxNotShareable:
+              summary: Seeded Inbox cannot be shared
+              value:
+                type: https://tempo.mandrecode.com/errors/inbox-not-shareable
+                title: Inbox Not Shareable
+                status: 422
+                detail: The default Inbox category cannot be shared or synced.
+                instance: /v1/categories/00000000-0000-4000-8000-000000000001/share
+                code: INBOX_NOT_SHAREABLE
+                retryable: false
+                correlationId: 0195f3c2-7b41-7000-8000-000000000003
+            validationFailed:
+              summary: Request fields failed validation
+              value:
+                type: https://tempo.mandrecode.com/errors/validation-failed
+                title: Validation Failed
+                status: 422
+                detail: One or more request fields failed validation.
+                instance: /v1/categories/550e8400-e29b-41d4-a716-446655440000/share
+                code: VALIDATION_FAILED
+                retryable: false
+                correlationId: 0195f3c2-7b41-7000-8000-000000000013
+                errors:
+                  - field: name
+                    message: Must not be blank.
     Unauthorized:
       description: Missing, expired, or invalid authentication credential (`UNAUTHORIZED`).
       headers:
@@ -1075,8 +1277,8 @@ components:
                 type: https://tempo.mandrecode.com/errors/conflict
                 title: Conflict
                 status: 409
-                detail: This invite token has already been redeemed or revoked.
-                instance: /v1/invites/tok_abc123/redeem
+                detail: Authenticated account is already a member of this shared category.
+                instance: /v1/invites/redeem
                 code: CONFLICT
                 retryable: false
                 correlationId: 0195f3c2-7b41-7000-8000-000000000007
@@ -1253,6 +1455,7 @@ components:
         refreshToken:
           type: string
           minLength: 1
+          maxLength: 512
 
     SignInRequest:
       type: object
@@ -1264,6 +1467,7 @@ components:
         idToken:
           type: string
           minLength: 1
+          maxLength: 16384
         nonce:
           type: [string, "null"]
           minLength: 1
@@ -1348,6 +1552,7 @@ components:
         idToken:
           type: string
           minLength: 1
+          maxLength: 16384
         confirmMerge:
           type: boolean
           default: false
@@ -1424,6 +1629,10 @@ components:
     AccountExportBackupDto:
       type: object
       additionalProperties: false
+      description: |
+        Sanitized portability export matching `BACKUP_FORMAT.md` schema v2 (omits internal database
+        secrets and token hashes). Shared category memberships and invite metadata will be added
+        additively once sharing endpoints are implemented.
       required: [schemaVersion, appVersion, exportedAt, categories, taskSections, tasks, habits, habitChains, habitChainMembers, settings, focusSessions]
       properties:
         schemaVersion:
@@ -1434,6 +1643,7 @@ components:
           default: backend
         exportedAt:
           type: string
+          pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?$"
           description: ISO-8601 local date-time string without offset, per `BACKUP_FORMAT.md`.
         categories:
           type: array
@@ -1517,10 +1727,6 @@ components:
         - TASK_ATTACHMENT
         - USER_SETTINGS
 
-    SyncOperation:
-      type: string
-      enum: [UPSERT, DELETE]
-
     SyncPushOutcome:
       type: string
       enum: [APPLIED, MERGED, TOMBSTONED, REJECTED]
@@ -1547,10 +1753,14 @@ components:
       required: [uid, entityType, version, deleted, updatedAt]
       description: |
         Canonical server record or tombstone returned by pull and push responses.
-        When `deleted` is `true`, `deletedAt` is set and `payload` is omitted/`null`.
+        `SyncRecordEnvelope.updatedAt` is the authoritative server-clamped effective timestamp
+        (matching `payload.updatedAt` when `deleted = false`).
+        When `deleted` is `true`, `deletedAt` is non-null and `payload` is omitted/`null`.
       properties:
         uid:
           type: string
+          minLength: 1
+          maxLength: 128
           description: Canonical lowercase UUID for standard entities; deterministic composite key for `HABIT_COMPLETION`, `HABIT_CHAIN_MEMBER`, or `USER_SETTINGS`.
         entityType:
           $ref: "#/components/schemas/SyncEntityType"
@@ -1625,21 +1835,24 @@ components:
             $ref: "#/components/schemas/SyncRecordEnvelope"
         memberships:
           type: array
-          description: Current shared category memberships and effective roles for the account.
+          description: Current shared category memberships and effective roles for the account. Clients diff this list against locally tracked shared categories to detect unshare or membership revocation.
           items:
             $ref: "#/components/schemas/CategoryMembershipSummary"
 
-    SyncPushMutation:
+    SyncUpsertMutation:
       type: object
       additionalProperties: false
-      required: [uid, entityType, operation, baseVersion, clientUpdatedAt]
+      required: [uid, entityType, operation, baseVersion, clientUpdatedAt, patch]
       properties:
         uid:
           type: string
+          minLength: 1
+          maxLength: 128
         entityType:
           $ref: "#/components/schemas/SyncEntityType"
         operation:
-          $ref: "#/components/schemas/SyncOperation"
+          type: string
+          enum: [UPSERT]
         baseVersion:
           type: integer
           minimum: 0
@@ -1649,9 +1862,40 @@ components:
           format: int64
           description: Client UTC epoch milliseconds. Clamped server-side to `min(clientUpdatedAt, serverNow + 300000)`.
         patch:
-          anyOf:
-            - $ref: "#/components/schemas/SyncEntityPatch"
-            - type: "null"
+          $ref: "#/components/schemas/SyncEntityPatch"
+
+    SyncDeleteMutation:
+      type: object
+      additionalProperties: false
+      required: [uid, entityType, operation, clientUpdatedAt]
+      properties:
+        uid:
+          type: string
+          minLength: 1
+          maxLength: 128
+        entityType:
+          $ref: "#/components/schemas/SyncEntityType"
+        operation:
+          type: string
+          enum: [DELETE]
+        baseVersion:
+          type: integer
+          minimum: 0
+          description: Optional client's last-synced server version (ignored for delete-wins semantics).
+        clientUpdatedAt:
+          type: integer
+          format: int64
+          description: Client UTC epoch milliseconds. Clamped server-side to `min(clientUpdatedAt, serverNow + 300000)`.
+
+    SyncPushMutation:
+      oneOf:
+        - $ref: "#/components/schemas/SyncUpsertMutation"
+        - $ref: "#/components/schemas/SyncDeleteMutation"
+      discriminator:
+        propertyName: operation
+        mapping:
+          UPSERT: "#/components/schemas/SyncUpsertMutation"
+          DELETE: "#/components/schemas/SyncDeleteMutation"
 
     SyncPushRequest:
       type: object
@@ -1664,6 +1908,8 @@ components:
           description: Client-generated UUID reused across retries so a retried push never double-applies.
         cursor:
           type: [string, "null"]
+          minLength: 1
+          maxLength: 512
           description: Client's last successful sync cursor; if older than the 180-day tombstone window, the batch is rejected with `410 SYNC_CURSOR_EXPIRED`.
         mutations:
           type: array
@@ -1679,6 +1925,8 @@ components:
       properties:
         uid:
           type: string
+          minLength: 1
+          maxLength: 128
         entityType:
           $ref: "#/components/schemas/SyncEntityType"
         status:
@@ -1752,12 +2000,17 @@ components:
           maxLength: 200
         color:
           type: [string, "null"]
+          maxLength: 64
         icon:
           type: [string, "null"]
+          maxLength: 64
         sectionsEnabled:
           type: boolean
         rank:
           type: string
+          minLength: 1
+          maxLength: 128
+          pattern: "^[!-~]+$"
           description: Lexicographical fractional index key tie-broken by `uid ASC`.
         createdAt:
           type: integer
@@ -1776,12 +2029,17 @@ components:
           maxLength: 200
         color:
           type: [string, "null"]
+          maxLength: 64
         icon:
           type: [string, "null"]
+          maxLength: 64
         sectionsEnabled:
           type: boolean
         rank:
           type: string
+          minLength: 1
+          maxLength: 128
+          pattern: "^[!-~]+$"
 
     TaskSectionRecord:
       type: object
@@ -1797,6 +2055,9 @@ components:
           maxLength: 200
         rank:
           type: string
+          minLength: 1
+          maxLength: 128
+          pattern: "^[!-~]+$"
         createdAt:
           type: integer
           format: int64
@@ -1817,6 +2078,9 @@ components:
           maxLength: 200
         rank:
           type: string
+          minLength: 1
+          maxLength: 128
+          pattern: "^[!-~]+$"
 
     TaskRecord:
       type: object
@@ -1840,6 +2104,7 @@ components:
           type: boolean
         completedAt:
           type: [string, "null"]
+          pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?$"
           description: ISO-8601 local date-time string without offset (e.g. `2026-07-21T10:00`).
         categoryUid:
           type: string
@@ -1856,6 +2121,7 @@ components:
             - type: "null"
         reminderDate:
           type: [string, "null"]
+          pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?$"
           description: ISO-8601 local date-time string without offset.
         periodicity:
           oneOf:
@@ -1867,6 +2133,8 @@ components:
           default: 1
         repeatDays:
           type: [array, "null"]
+          maxItems: 7
+          uniqueItems: true
           description: ISO day numbers (`1` = Monday ... `7` = Sunday).
           items:
             type: integer
@@ -1882,6 +2150,9 @@ components:
           description: Inclusive last occurrence local date (`YYYY-MM-DD`, `#509`).
         rank:
           type: string
+          minLength: 1
+          maxLength: 128
+          pattern: "^[!-~]+$"
         nextInstanceUid:
           type: [string, "null"]
           format: uuid
@@ -1919,6 +2190,7 @@ components:
           type: boolean
         completedAt:
           type: [string, "null"]
+          pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?$"
         categoryUid:
           type: string
           format: uuid
@@ -1934,6 +2206,7 @@ components:
             - type: "null"
         reminderDate:
           type: [string, "null"]
+          pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?$"
         periodicity:
           oneOf:
             - $ref: "#/components/schemas/TaskPeriodicity"
@@ -1943,6 +2216,8 @@ components:
           minimum: 1
         repeatDays:
           type: [array, "null"]
+          maxItems: 7
+          uniqueItems: true
           items:
             type: integer
             minimum: 1
@@ -1956,6 +2231,9 @@ components:
           format: date
         rank:
           type: string
+          minLength: 1
+          maxLength: 128
+          pattern: "^[!-~]+$"
         nextInstanceUid:
           type: [string, "null"]
           format: uuid
@@ -1974,19 +2252,29 @@ components:
       properties:
         name:
           type: string
+          minLength: 1
           maxLength: 200
         icon:
           type: [string, "null"]
+          maxLength: 64
         color:
           type: [string, "null"]
+          maxLength: 64
         rank:
           type: string
+          minLength: 1
+          maxLength: 128
+          pattern: "^[!-~]+$"
         enabledTabs:
           type: array
+          maxItems: 16
           items:
             type: string
+            minLength: 1
+            maxLength: 64
         defaultTab:
           type: [string, "null"]
+          maxLength: 64
         createdAt:
           type: integer
           format: int64
@@ -2000,19 +2288,29 @@ components:
       properties:
         name:
           type: string
+          minLength: 1
           maxLength: 200
         icon:
           type: [string, "null"]
+          maxLength: 64
         color:
           type: [string, "null"]
+          maxLength: 64
         rank:
           type: string
+          minLength: 1
+          maxLength: 128
+          pattern: "^[!-~]+$"
         enabledTabs:
           type: array
+          maxItems: 16
           items:
             type: string
+            minLength: 1
+            maxLength: 64
         defaultTab:
           type: [string, "null"]
+          maxLength: 64
 
     # -------------------------------------------------------------------------
     # 3.0 Additive Schemas: Full Account Sync (#276, #309, #310)
@@ -2024,21 +2322,30 @@ components:
       properties:
         title:
           type: string
+          minLength: 1
+          maxLength: 500
         description:
           type: string
+          maxLength: 10000
         icon:
           type: [string, "null"]
+          maxLength: 64
         colorKey:
           type: [string, "null"]
+          maxLength: 64
         reminderDate:
           type: [string, "null"]
+          pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?$"
         habitType:
           $ref: "#/components/schemas/HabitType"
         createdDate:
           type: string
+          pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?$"
           description: ISO-8601 local date-time string without offset.
         repeatDays:
           type: [array, "null"]
+          maxItems: 7
+          uniqueItems: true
           items:
             type: integer
             minimum: 1
@@ -2059,18 +2366,30 @@ components:
       properties:
         title:
           type: string
+          minLength: 1
+          maxLength: 500
         description:
           type: string
+          maxLength: 10000
         icon:
           type: [string, "null"]
+          maxLength: 64
         colorKey:
           type: [string, "null"]
+          maxLength: 64
         reminderDate:
           type: [string, "null"]
+          pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?$"
         habitType:
           $ref: "#/components/schemas/HabitType"
+        createdDate:
+          type: string
+          pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?$"
+          description: Required when `baseVersion = 0` (create); immutable thereafter.
         repeatDays:
           type: [array, "null"]
+          maxItems: 7
+          uniqueItems: true
           items:
             type: integer
             minimum: 1
@@ -2086,18 +2405,27 @@ components:
       properties:
         title:
           type: string
+          minLength: 1
+          maxLength: 500
         description:
           type: string
+          maxLength: 10000
         colorKey:
           type: [string, "null"]
+          maxLength: 64
         icon:
           type: [string, "null"]
+          maxLength: 64
         periodicReminder:
           type: [string, "null"]
+          pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?$"
         createdDate:
           type: string
+          pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?$"
         repeatDays:
           type: [array, "null"]
+          maxItems: 7
+          uniqueItems: true
           items:
             type: integer
             minimum: 1
@@ -2118,16 +2446,28 @@ components:
       properties:
         title:
           type: string
+          minLength: 1
+          maxLength: 500
         description:
           type: string
+          maxLength: 10000
         colorKey:
           type: [string, "null"]
+          maxLength: 64
         icon:
           type: [string, "null"]
+          maxLength: 64
         periodicReminder:
           type: [string, "null"]
+          pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?$"
+        createdDate:
+          type: string
+          pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?$"
+          description: Required when `baseVersion = 0` (create); immutable thereafter.
         repeatDays:
           type: [array, "null"]
+          maxItems: 7
+          uniqueItems: true
           items:
             type: integer
             minimum: 1
@@ -2162,6 +2502,18 @@ components:
       type: object
       additionalProperties: false
       properties:
+        ownerUid:
+          type: string
+          format: uuid
+          description: Required when `baseVersion = 0` (create); immutable thereafter.
+        ownerType:
+          type: string
+          enum: [HABIT, HABIT_CHAIN]
+          description: Required when `baseVersion = 0` (create); immutable thereafter.
+        localDate:
+          type: string
+          format: date
+          description: Required when `baseVersion = 0` (create); immutable thereafter.
         state:
           type: string
           enum: [COMPLETED, REMOVED]
@@ -2182,6 +2534,9 @@ components:
           enum: [PRESENT, REMOVED]
         rank:
           type: string
+          minLength: 1
+          maxLength: 128
+          pattern: "^[!-~]+$"
         updatedAt:
           type: integer
           format: int64
@@ -2190,11 +2545,22 @@ components:
       type: object
       additionalProperties: false
       properties:
+        chainUid:
+          type: string
+          format: uuid
+          description: Required when `baseVersion = 0` (create); immutable thereafter.
+        habitUid:
+          type: string
+          format: uuid
+          description: Required when `baseVersion = 0` (create); immutable thereafter.
         state:
           type: string
           enum: [PRESENT, REMOVED]
         rank:
           type: string
+          minLength: 1
+          maxLength: 128
+          pattern: "^[!-~]+$"
 
     FocusSessionRecord:
       type: object
@@ -2203,15 +2569,20 @@ components:
       properties:
         title:
           type: string
+          minLength: 1
+          maxLength: 200
         focusMinutes:
           type: integer
           minimum: 1
+          maximum: 1440
         breakMinutes:
           type: integer
           minimum: 0
+          maximum: 1440
         rounds:
           type: integer
           minimum: 1
+          maximum: 100
         lastUsedAt:
           type: integer
           format: int64
@@ -2229,15 +2600,20 @@ components:
       properties:
         title:
           type: string
+          minLength: 1
+          maxLength: 200
         focusMinutes:
           type: integer
           minimum: 1
+          maximum: 1440
         breakMinutes:
           type: integer
           minimum: 0
+          maximum: 1440
         rounds:
           type: integer
           minimum: 1
+          maximum: 100
         lastUsedAt:
           type: integer
           format: int64
@@ -2252,14 +2628,18 @@ components:
           format: uuid
         displayName:
           type: string
+          minLength: 1
+          maxLength: 255
         mimeType:
           type: [string, "null"]
+          maxLength: 255
         sizeBytes:
           type: integer
           format: int64
           minimum: 0
         contentSha256:
           type: string
+          pattern: "^[0-9a-f]{64}$"
           description: Hex-encoded SHA-256 digest of the immutable binary blob.
         createdAt:
           type: integer
@@ -2272,8 +2652,27 @@ components:
       type: object
       additionalProperties: false
       properties:
+        taskUid:
+          type: string
+          format: uuid
+          description: Required when `baseVersion = 0` (create); immutable thereafter.
         displayName:
           type: string
+          minLength: 1
+          maxLength: 255
+        mimeType:
+          type: [string, "null"]
+          maxLength: 255
+          description: Create-only metadata supplied when `baseVersion = 0`; immutable thereafter.
+        sizeBytes:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Required when `baseVersion = 0` (create); immutable thereafter.
+        contentSha256:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+          description: Required when `baseVersion = 0` (create); immutable thereafter.
 
     CompletedTaskRetentionSetting:
       type: object
@@ -2312,10 +2711,13 @@ components:
           $ref: "#/components/schemas/ThemeMode"
         appLanguage:
           type: [string, "null"]
+          minLength: 2
+          maxLength: 35
         completedTaskRetention:
           $ref: "#/components/schemas/CompletedTaskRetentionSetting"
         vacationPeriods:
           type: array
+          maxItems: 200
           items:
             $ref: "#/components/schemas/VacationPeriodSetting"
         updatedAt:
@@ -2330,10 +2732,13 @@ components:
           $ref: "#/components/schemas/ThemeMode"
         appLanguage:
           type: [string, "null"]
+          minLength: 2
+          maxLength: 35
         completedTaskRetention:
           $ref: "#/components/schemas/CompletedTaskRetentionSetting"
         vacationPeriods:
           type: array
+          maxItems: 200
           items:
             $ref: "#/components/schemas/VacationPeriodSetting"
 
@@ -2359,16 +2764,28 @@ components:
           maxLength: 200
         color:
           type: [string, "null"]
+          maxLength: 64
         icon:
           type: [string, "null"]
+          maxLength: 64
         sectionsEnabled:
           type: boolean
           default: false
+        rank:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: "^[!-~]+$"
+          description: Optional initial fractional index key; server defaults if omitted.
+        createdAt:
+          type: integer
+          format: int64
+          description: Optional client creation timestamp in UTC epoch milliseconds.
 
     SharedCategorySummary:
       type: object
       additionalProperties: false
-      required: [categoryUid, name, role, sharedAt, memberCount]
+      required: [categoryUid, name, role, version, rank, sharedAt, memberCount]
       properties:
         categoryUid:
           type: string
@@ -2377,10 +2794,21 @@ components:
           type: string
         color:
           type: [string, "null"]
+          maxLength: 64
         icon:
           type: [string, "null"]
+          maxLength: 64
         role:
           $ref: "#/components/schemas/CategoryRole"
+        version:
+          type: integer
+          minimum: 1
+          description: Server-assigned monotonic revision number for the shared category record so clients can seed `synced_records`.
+        rank:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: "^[!-~]+$"
         sharedAt:
           type: string
           format: date-time
@@ -2455,7 +2883,20 @@ components:
         maxUses:
           type: [integer, "null"]
           minimum: 1
+          maximum: 1000
           description: Optional maximum number of redemptions (`null` means unlimited until expiry or revocation).
+
+    InviteTokenRequest:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token:
+          type: string
+          minLength: 22
+          maxLength: 128
+          pattern: "^[A-Za-z0-9_-]+$"
+          description: High-entropy base64url invite bearer token.
 
     CategoryInviteDto:
       type: object
