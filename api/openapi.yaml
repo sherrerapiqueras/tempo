@@ -22,6 +22,9 @@ info:
     Milestone **2.1 Spaces** (`SPACE`) and **3.0 Full Account Sync** (`HABIT`, `HABIT_CHAIN`,
     `HABIT_COMPLETION`, `HABIT_CHAIN_MEMBER`, `FOCUS_SESSION`, `TASK_ATTACHMENT`, `USER_SETTINGS`)
     schemas are declared additively so v1 endpoints extend without breaking changes.
+
+    Browser-only HTML routes (`GET`/`POST /account/delete` for Google Play web account-deletion
+    compliance) are intentionally excluded from this JSON API contract.
   contact:
     name: Tempo Maintainers
     url: https://github.com/sherrerapiqueras/tempo
@@ -439,6 +442,8 @@ paths:
           headers:
             X-Request-Id:
               $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
           content:
             application/json:
               schema:
@@ -546,6 +551,8 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
     delete:
       operationId: unshareCategory
       tags: [Sharing]
@@ -570,6 +577,8 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /v1/categories/{categoryUid}/members:
     get:
@@ -600,6 +609,8 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /v1/categories/{categoryUid}/members/{accountId}:
     patch:
@@ -641,6 +652,8 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
     delete:
       operationId: removeCategoryMember
       tags: [Sharing]
@@ -668,6 +681,8 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /v1/categories/{categoryUid}/leave:
     post:
@@ -694,6 +709,8 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /v1/categories/{categoryUid}/invites:
     post:
@@ -734,6 +751,8 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
     get:
       operationId: listCategoryInvites
       tags: [Invites]
@@ -762,6 +781,8 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /v1/categories/{categoryUid}/invites/{inviteId}:
     delete:
@@ -795,6 +816,8 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /v1/invites/{token}:
     get:
@@ -825,6 +848,8 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /v1/invites/{token}/redeem:
     post:
@@ -858,6 +883,8 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
 components:
   securitySchemes:
@@ -909,6 +936,16 @@ components:
       schema:
         type: string
         maxLength: 128
+    RetryAfter:
+      description: Minimum number of seconds the client must wait before retrying (`>= 1`).
+      schema:
+        type: integer
+        minimum: 1
+    CacheControlNoStore:
+      description: Prevents intermediary caching of private synced user data.
+      schema:
+        type: string
+        example: no-store
 
   responses:
     InvalidRequest:
@@ -988,6 +1025,8 @@ components:
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
       content:
         application/problem+json:
           schema:
@@ -1091,7 +1130,8 @@ components:
     # -------------------------------------------------------------------------
     IdentityProvider:
       type: string
-      enum: [GOOGLE, APPLE]
+      description: Lowercase wire name matching `IdentityProvider.wireName` in `:backend` (requests accept case-insensitive input).
+      enum: [google, apple]
 
     RefreshTokenRequest:
       type: object
@@ -1114,6 +1154,8 @@ components:
           minLength: 1
         nonce:
           type: [string, "null"]
+          minLength: 1
+          maxLength: 256
 
     AuthTokensResponse:
       type: object
@@ -1199,6 +1241,8 @@ components:
           default: false
         nonce:
           type: [string, "null"]
+          minLength: 1
+          maxLength: 256
 
     AccountLinkOutcome:
       type: string
@@ -1278,7 +1322,7 @@ components:
           default: backend
         exportedAt:
           type: string
-          format: date-time
+          description: ISO-8601 local date-time string without offset, per `BACKUP_FORMAT.md`.
         categories:
           type: array
           items:
@@ -1372,14 +1416,18 @@ components:
     SyncItemError:
       type: object
       additionalProperties: false
-      required: [code, message, retryable]
+      required: [code, detail, retryable]
       properties:
         code:
           $ref: "#/components/schemas/ErrorCode"
-        message:
+        detail:
           type: string
         retryable:
           type: boolean
+        errors:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/FieldError"
 
     SyncRecordEnvelope:
       type: object
@@ -1452,9 +1500,9 @@ components:
         hasMore:
           type: boolean
         serverTime:
-          type: integer
-          format: int64
-          description: Current server epoch milliseconds UTC.
+          type: string
+          format: date-time
+          description: Current server UTC timestamp (ISO-8601 instant).
         tombstoneRetentionDays:
           type: integer
           default: 180
@@ -1489,7 +1537,9 @@ components:
           format: int64
           description: Client UTC epoch milliseconds. Clamped server-side to `min(clientUpdatedAt, serverNow + 300000)`.
         patch:
-          $ref: "#/components/schemas/SyncEntityPatch"
+          anyOf:
+            - $ref: "#/components/schemas/SyncEntityPatch"
+            - type: "null"
 
     SyncPushRequest:
       type: object
@@ -1522,9 +1572,13 @@ components:
         status:
           $ref: "#/components/schemas/SyncPushOutcome"
         record:
-          $ref: "#/components/schemas/SyncRecordEnvelope"
+          oneOf:
+            - $ref: "#/components/schemas/SyncRecordEnvelope"
+            - type: "null"
         error:
-          $ref: "#/components/schemas/SyncItemError"
+          oneOf:
+            - $ref: "#/components/schemas/SyncItemError"
+            - type: "null"
 
     SyncPushResponse:
       type: object
@@ -1535,8 +1589,9 @@ components:
           type: string
           format: uuid
         serverTime:
-          type: integer
-          format: int64
+          type: string
+          format: date-time
+          description: Current server UTC timestamp (ISO-8601 instant).
         cursor:
           type: string
         results:

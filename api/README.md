@@ -33,3 +33,5 @@ Tempo uses a **three-track versioning model** (`docs/agents/BACKEND.md`):
   have additive entity schemas declared in `components/schemas` (`SPACE`, `HABIT`, `HABIT_CHAIN`,
   `HABIT_COMPLETION`, `HABIT_CHAIN_MEMBER`, `FOCUS_SESSION`, `TASK_ATTACHMENT`, `USER_SETTINGS`).
   User-scoped `spaceUid` must **never** travel inside shared category payloads.
+- Browser-only HTML routes (`GET`/`POST /account/delete` for Google Play web account-deletion
+  compliance) are intentionally outside this JSON API contract.
