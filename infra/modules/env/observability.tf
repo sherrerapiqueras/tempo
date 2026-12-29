@@ -270,7 +270,7 @@ resource "google_monitoring_alert_policy" "high_error_rate" {
     display_name = "5xx ratio > 5% with >= 10 requests over 5m"
 
     condition_prometheus_query_language {
-      query                     = "(sum by (service_name) (rate(run_googleapis_com:request_count{service_name=\"${local.cloud_run_service_name}\",response_code_class=\"5xx\"}[5m])) / sum by (service_name) (rate(run_googleapis_com:request_count{service_name=\"${local.cloud_run_service_name}\"}[5m]))) > 0.05 and sum by (service_name) (increase(run_googleapis_com:request_count{service_name=\"${local.cloud_run_service_name}\"}[5m])) >= 10"
+      query                     = "(sum by (service_name) (rate(run_googleapis_com:request_count{monitored_resource=\"cloud_run_revision\",service_name=\"${local.cloud_run_service_name}\",response_code_class=\"5xx\"}[5m])) / sum by (service_name) (rate(run_googleapis_com:request_count{monitored_resource=\"cloud_run_revision\",service_name=\"${local.cloud_run_service_name}\"}[5m]))) > 0.05 and sum by (service_name) (increase(run_googleapis_com:request_count{monitored_resource=\"cloud_run_revision\",service_name=\"${local.cloud_run_service_name}\"}[5m])) >= 10"
       duration                  = "300s"
       evaluation_interval       = "60s"
       disable_metric_validation = true
