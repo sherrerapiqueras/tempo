@@ -276,14 +276,17 @@ class SyncService(
         nowMs: Long,
     ) {
         val oldestAllowedMs = nowMs - SyncConstants.TOMBSTONE_RETENTION_MS
-        val cursorTxid =
-            if (cursor.fullResync) {
-                (cursor.ceilingTxid ?: cursor.baseTxid).toULong()
-            } else {
-                cursor.baseTxid.toULong()
-            }
         val minValidTxid = watermark.minValidTxid.toULong()
-        if (cursor.issuedAtMs < oldestAllowedMs || (minValidTxid > 0UL && cursorTxid < minValidTxid)) {
+        val txidExpired =
+            if (minValidTxid == 0UL) {
+                false
+            } else if (cursor.fullResync) {
+                (cursor.ceilingTxid ?: cursor.baseTxid).toULong() <= minValidTxid
+            } else {
+                val baseTxid = cursor.baseTxid.toULong()
+                baseTxid < minValidTxid || (baseTxid == minValidTxid && cursor.baseSeq < Long.MAX_VALUE)
+            }
+        if (cursor.issuedAtMs < oldestAllowedMs || txidExpired) {
             throw SyncCursorExpiredException()
         }
     }

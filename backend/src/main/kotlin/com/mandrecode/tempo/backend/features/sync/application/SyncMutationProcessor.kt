@@ -219,7 +219,7 @@ internal class SyncMutationProcessor(
         ctx: MergeContext,
         strategies: MutableList<String>,
     ): SyncPushItemResultDto {
-        val destCat = patch.categoryUid ?: checkNotNull(current).categoryUid
+        val destCat = patch.categoryUid ?: current?.categoryUid
         val rejection =
             evaluateSectionRejection(
                 memberships = memberships,
@@ -363,11 +363,6 @@ internal class SyncMutationProcessor(
         }
         return cleared
     }
-
-    private fun canWriteChildren(
-        scope: AccountTransactionScope,
-        categoryUid: UUID,
-    ): Boolean = memberships.findRole(scope, categoryUid)?.canWriteChildren == true
 }
 
 private fun extractPatchCategoryUid(patch: JsonObject?): UUID? =
@@ -403,10 +398,13 @@ private fun evaluateSectionRejection(
     queryRepository: SyncQueryRepository,
     scope: AccountTransactionScope,
     current: SyncTaskSection?,
-    destCat: UUID,
+    destCat: UUID?,
     patch: ParsedSectionPatch,
     baseVersion: Long,
 ): SyncItemRejection? {
+    if (destCat == null) {
+        return SyncItemRejection(ErrorCode.FORBIDDEN, SyncMutationResults.FORBIDDEN_CATEGORY_DETAIL)
+    }
     val forbidden =
         (current != null && memberships.findRole(scope, current.categoryUid)?.canWriteChildren != true) ||
             memberships.findRole(scope, destCat)?.canWriteChildren != true
@@ -445,7 +443,7 @@ private fun evaluateTaskAuthorization(
 ): SyncItemRejection? =
     when {
         destCat == null -> {
-            SyncItemRejection(ErrorCode.VALIDATION_FAILED, "Field 'categoryUid' is required.")
+            SyncItemRejection(ErrorCode.FORBIDDEN, SyncMutationResults.FORBIDDEN_CATEGORY_DETAIL)
         }
 
         current != null && memberships.findRole(scope, current.placement.categoryUid)?.canWriteChildren != true -> {

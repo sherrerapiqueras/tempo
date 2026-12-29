@@ -415,4 +415,47 @@ class SyncRegressionsIntegrationTest {
             ).isEqualTo(catB.toString())
             assertThat(movedChild.payload?.containsKey("sectionUid")).isFalse()
         }
+
+    @Test
+    fun `detached child survives stale parent upsert and sparse missing section returns FORBIDDEN`() =
+        testApplication {
+            application { module(testDeps()) }
+            val (ownerId, ownerJwt) = createIdentity()
+            val catUid = seedSharedCategory(ownerId, name = "CatA")
+            val parentUid = UUID.randomUUID()
+            val childUid = UUID.randomUUID()
+
+            val sparseMissingSec =
+                """{"uid":"${UUID.randomUUID()}","entityType":"TASK_SECTION","operation":"UPSERT",""" +
+                    """"baseVersion":1,"clientUpdatedAt":$baseMs,"patch":{"name":"Missing"}}"""
+            val secErr = push(ownerJwt, sparseMissingSec).results.single().error
+            assertThat(secErr?.code).isEqualTo(ErrorCode.FORBIDDEN)
+
+            push(
+                ownerJwt,
+                taskCreateJson(parentUid, catUid, "Parent") + "," +
+                    taskCreateJson(childUid, catUid, "Child", parentTaskUid = parentUid),
+            )
+            val detachChild =
+                """{"uid":"$childUid","entityType":"TASK","operation":"UPSERT","baseVersion":1,""" +
+                    """"clientUpdatedAt":${baseMs + 100},"patch":{"parentTaskUid":null}}"""
+            push(ownerJwt, detachChild)
+            push(ownerJwt, deleteJson(parentUid, "TASK", baseMs + 200))
+
+            val staleChildUpsert =
+                """{"uid":"$childUid","entityType":"TASK","operation":"UPSERT","baseVersion":1,""" +
+                    """"clientUpdatedAt":${baseMs + 50},"patch":{"parentTaskUid":"$parentUid",""" +
+                    """"description":"Offline note"}}"""
+            val merged = push(ownerJwt, staleChildUpsert).results.single()
+            assertThat(merged.status).isEqualTo(SyncPushOutcome.MERGED)
+            assertThat(merged.record?.deleted).isFalse()
+            assertThat(merged.record?.payload?.containsKey("parentTaskUid")).isFalse()
+            val desc =
+                merged.record
+                    ?.payload
+                    ?.get("description")
+                    ?.jsonPrimitive
+                    ?.content
+            assertThat(desc).isEqualTo("Offline note")
+        }
 }

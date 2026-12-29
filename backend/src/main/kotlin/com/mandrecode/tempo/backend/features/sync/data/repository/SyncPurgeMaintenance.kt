@@ -153,7 +153,6 @@ object SyncPurgeMaintenance {
         maxPurgedTxid: String,
         now: Instant,
     ): String {
-        val nextMinValidTxid = (maxPurgedTxid.toULong() + 1UL).toString()
         val sql =
             """
             UPDATE public.sync_purge_watermark
@@ -163,10 +162,10 @@ object SyncPurgeMaintenance {
             RETURNING min_valid_txid::text
             """.trimIndent()
         return connection.prepareStatement(sql).use { stmt ->
-            stmt.setString(1, nextMinValidTxid)
+            stmt.setString(1, maxPurgedTxid)
             stmt.setObject(2, now.toUtcOffsetDateTime())
             stmt.executeQuery().use { rs ->
-                if (rs.next()) rs.getString(1) else nextMinValidTxid
+                if (rs.next()) rs.getString(1) else maxPurgedTxid
             }
         }
     }

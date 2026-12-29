@@ -8,6 +8,7 @@ import com.mandrecode.tempo.backend.core.db.DatabaseClient
 import com.mandrecode.tempo.backend.core.db.SystemTransactionScope
 import com.mandrecode.tempo.backend.core.http.ErrorCode
 import com.mandrecode.tempo.backend.core.http.InvalidRequestException
+import com.mandrecode.tempo.backend.core.http.SyncCursorExpiredException
 import com.mandrecode.tempo.backend.core.http.UnauthorizedException
 import com.mandrecode.tempo.backend.core.http.ValidationException
 import com.mandrecode.tempo.backend.core.observability.BackendMetrics
@@ -315,6 +316,46 @@ class SyncServiceTest {
             val res = f.service.push(principal, pushJson("$withPatch,$negVersion"))
             assertThat(res.results[0].error?.code).isEqualTo(ErrorCode.VALIDATION_FAILED)
             assertThat(res.results[1].error?.code).isEqualTo(ErrorCode.VALIDATION_FAILED)
+        }
+
+    @Test
+    fun `sparse upsert on missing section or task without categoryUid returns FORBIDDEN`() =
+        runTest {
+            val f = buildFixture()
+            val secUpsert =
+                """{"uid":"${UUID.randomUUID()}","entityType":"TASK_SECTION","operation":"UPSERT",""" +
+                    """"baseVersion":1,"clientUpdatedAt":$nowMs,"patch":{"name":"Renamed"}}"""
+            val taskUpsert =
+                """{"uid":"${UUID.randomUUID()}","entityType":"TASK","operation":"UPSERT",""" +
+                    """"baseVersion":1,"clientUpdatedAt":$nowMs,"patch":{"title":"Renamed"}}"""
+
+            val res = f.service.push(principal, pushJson("$secUpsert,$taskUpsert"))
+            assertThat(res.results.map { it.error?.code })
+                .containsExactly(ErrorCode.FORBIDDEN, ErrorCode.FORBIDDEN)
+                .inOrder()
+        }
+
+    @Test
+    fun `cursor watermark treats consumed txid as valid and unconsumed txid as expired`() =
+        runTest {
+            val f = buildFixture()
+            every { f.queryRepo.readPurgeWatermark(any()) } returns SyncPurgeWatermark("100", now - 1.days, 180)
+            every { f.queryRepo.pullPage(any(), any()) } returns
+                com.mandrecode.tempo.backend.features.sync.domain.model.SyncPullPage(
+                    items = emptyList(),
+                    memberships = emptyList(),
+                    hasMore = false,
+                    nextCursor = SyncCursorPayload(baseTxid = "100", baseSeq = Long.MAX_VALUE, issuedAtMs = nowMs),
+                )
+
+            val consumedPayload = SyncCursorPayload(baseTxid = "100", baseSeq = Long.MAX_VALUE, issuedAtMs = nowMs)
+            val consumed = codec.encode(consumedPayload)
+            val sameTxUnconsumed = codec.encode(SyncCursorPayload(baseTxid = "100", baseSeq = 0L, issuedAtMs = nowMs))
+            val olderTx = codec.encode(SyncCursorPayload(baseTxid = "99", baseSeq = Long.MAX_VALUE, issuedAtMs = nowMs))
+
+            f.service.pull(principal, consumed, 10, false)
+            assertThrows<SyncCursorExpiredException> { f.service.pull(principal, sameTxUnconsumed, 10, false) }
+            assertThrows<SyncCursorExpiredException> { f.service.pull(principal, olderTx, 10, false) }
         }
 
     @Test

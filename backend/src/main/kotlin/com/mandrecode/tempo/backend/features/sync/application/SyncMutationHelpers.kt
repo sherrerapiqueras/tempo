@@ -12,6 +12,8 @@ import com.mandrecode.tempo.backend.features.sync.domain.repository.SyncQueryRep
 import com.mandrecode.tempo.backend.features.sync.domain.repository.SyncWriteRepository
 import com.mandrecode.tempo.backend.features.sync.domain.service.MergeContext
 import com.mandrecode.tempo.backend.features.sync.domain.service.ParsedTaskPatch
+import com.mandrecode.tempo.backend.features.sync.domain.service.SyncMergeEngine
+import com.mandrecode.tempo.backend.features.sync.domain.service.SyncPatchValidator
 import com.mandrecode.tempo.backend.features.sync.dto.SyncDtoMapper.toDto
 import com.mandrecode.tempo.backend.features.sync.dto.SyncDtoMapper.toEnvelopeDto
 import com.mandrecode.tempo.backend.features.sync.dto.SyncPushItemResultDto
@@ -249,10 +251,33 @@ internal class SyncTaskLinkValidator(
         current: com.mandrecode.tempo.backend.features.sync.domain.model.SyncTask?,
         ctx: MergeContext,
     ): TaskLinkCheckResult {
-        val parentUid = if ("parentTaskUid" in parsed.present) parsed.links.parentTaskUid else current?.parentTaskUid
-        val parentResult = parentUid?.let { checkParentTaskLink(scope, taskUid, it, destCat, current, ctx) }
-        return parentResult ?: checkSectionLink(scope, destCat, parsed)
+        val incomingParentWins = "parentTaskUid" in parsed.present && willFieldWin(current, "parentTaskUid", ctx)
+        val effectiveParentUid = if (incomingParentWins) parsed.links.parentTaskUid else current?.parentTaskUid
+        val incomingPlacementWins =
+            parsed.placement != null && willFieldWin(current, SyncPatchValidator.GROUP_PLACEMENT, ctx)
+        val effectiveDestCat = if (incomingPlacementWins) destCat else (current?.placement?.categoryUid ?: destCat)
+        val parentResult =
+            effectiveParentUid?.let { checkParentTaskLink(scope, taskUid, it, effectiveDestCat, current, ctx) }
+        return when {
+            parentResult != null -> parentResult
+            incomingPlacementWins -> checkSectionLink(scope, effectiveDestCat, parsed)
+            else -> TaskLinkCheckResult.Ok(parsed)
+        }
     }
+
+    private fun willFieldWin(
+        current: com.mandrecode.tempo.backend.features.sync.domain.model.SyncTask?,
+        fieldKey: String,
+        ctx: MergeContext,
+    ): Boolean =
+        current == null ||
+            ctx.baseVersion == current.sync.version ||
+            SyncMergeEngine.shouldIncomingWin(
+                existing = current.sync.fieldMeta[fieldKey],
+                baseVersion = ctx.baseVersion,
+                incomingEffectiveMs = ctx.effectiveUpdatedAtMs,
+                incomingActorId = ctx.actorId,
+            )
 
     private fun checkParentTaskLink(
         scope: AccountTransactionScope,
