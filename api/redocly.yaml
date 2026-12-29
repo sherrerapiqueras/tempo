@@ -1,0 +1,17 @@
+apis:
+  tempo-v1:
+    root: ./openapi.yaml
+
+extends:
+  - recommended
+
+rules:
+  operation-operationId: error
+  operation-summary: error
+  operation-description: warn
+  operation-4xx-response: off # Health probes (/health/live, /health/ready) intentionally return no 4xx responses.
+  no-unresolved-refs: error
+  no-unused-components: error
+  security-defined: error
+  info-license: off
+  no-server-example.com: off

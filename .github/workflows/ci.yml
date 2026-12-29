@@ -495,6 +495,9 @@ jobs:
           fi
           echo "Verified: no backend/detekt-baseline.xml present"
 
+      - name: Validate OpenAPI contract
+        run: npx --yes @redocly/cli@2.99.0 lint api/openapi.yaml --config=api/redocly.yaml
+
       - name: Run backend ktlint check
         run: ./gradlew :backend:ktlintCheck --scan
 

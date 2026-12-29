@@ -1,0 +1,2378 @@
+openapi: 3.1.0
+
+info:
+  title: Tempo Sync & Accounts API
+  version: 1.0.0
+  summary: Hand-written API contract for Tempo & Habits cloud sync, shared lists, and account management.
+  description: |
+    Single source of truth between `:backend` (Ktor + PostgreSQL), `:app` (Android), and future
+    3.0 clients (iOS `#6`, Web `#7`).
+
+    Governing design documents:
+    - `docs/design/sync-boundary.md` (`#278`): 2.0 syncs shared `categories`, `task_sections`,
+      `tasks`, and provenance-filtered `tombstones`; rejects Inbox `uid`
+      `00000000-0000-4000-8000-000000000001`; enforces a 180-day tombstone window.
+    - `docs/design/conflict-resolution.md` (`#29`): server-authoritative 3-way field-level merge,
+      sparse field patches + `baseVersion`, atomic field groups, server-clamped LWW (`+5 min` skew
+      tolerance), delete-wins tombstones, fractional `rank`, deterministic UUIDv5 recurring spawns,
+      and idempotency keys per push batch.
+    - `docs/agents/BACKEND.md`: RFC 9457 `application/problem+json` error contract and `ErrorCode`
+      catalog.
+
+    Milestone **2.1 Spaces** (`SPACE`) and **3.0 Full Account Sync** (`HABIT`, `HABIT_CHAIN`,
+    `HABIT_COMPLETION`, `HABIT_CHAIN_MEMBER`, `FOCUS_SESSION`, `TASK_ATTACHMENT`, `USER_SETTINGS`)
+    schemas are declared additively so v1 endpoints extend without breaking changes.
+  contact:
+    name: Tempo Maintainers
+    url: https://github.com/sherrerapiqueras/tempo
+
+servers:
+  - url: https://api.tempo.mandrecode.com
+    description: Production API (EU, provisioned in #651)
+  - url: https://tempo-backend-testing-igifxy6tfq-ew.a.run.app
+    description: Testing API (EU Cloud Run europe-west1)
+  - url: http://localhost:8080
+    description: Local backend development server
+
+tags:
+  - name: Health
+    description: Unauthenticated liveness and readiness probes.
+  - name: Accounts
+    description: Anonymous device accounts, token rotation, identity linking, export, and deletion.
+  - name: Sync
+    description: Delta sync pull and idempotent sparse-patch push endpoints.
+  - name: Sharing
+    description: Shared category ownership, membership roles, and leave operations.
+  - name: Invites
+    description: Expiring, revocable bearer invite links for joining shared categories.
+
+security:
+  - BearerAuth: []
+
+paths:
+  /health/live:
+    get:
+      operationId: getHealthLive
+      tags: [Health]
+      summary: Liveness probe
+      description: Returns 200 OK without touching external dependencies.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+      responses:
+        "200":
+          description: Service process is alive.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+              example:
+                status: ok
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /health/ready:
+    get:
+      operationId: getHealthReady
+      tags: [Health]
+      summary: Readiness probe
+      description: Evaluates database readiness within `READINESS_TIMEOUT_MS`.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+      responses:
+        "200":
+          description: Service dependencies are ready.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+              example:
+                status: ready
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/accounts:
+    post:
+      operationId: createAnonymousAccount
+      tags: [Accounts]
+      summary: Create an anonymous device account
+      description: Provisions a new anonymous account and device registration, returning access and refresh tokens. Rate-limited per client IP hash.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+      responses:
+        "201":
+          description: Anonymous account created.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthTokensResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/auth/refresh:
+    post:
+      operationId: refreshAuthTokens
+      tags: [Accounts]
+      summary: Rotate access and refresh tokens
+      description: Exchanges a valid opaque refresh token for a rotated refresh token and fresh HS256 access JWT. Rate-limited per client IP hash.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshTokenRequest"
+      responses:
+        "200":
+          description: Fresh tokens issued.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthTokensResponse"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/auth/sign-in:
+    post:
+      operationId: signInWithIdentity
+      tags: [Accounts]
+      summary: Sign in with a linked Google or Apple identity
+      description: Verifies an OIDC ID token and issues fresh device tokens for the linked account. Rate-limited per client IP hash.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SignInRequest"
+      responses:
+        "200":
+          description: Signed in successfully.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthTokensResponse"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/account:
+    get:
+      operationId: getAccountSummary
+      tags: [Accounts]
+      summary: Get current account summary
+      description: Returns sanitized account metadata omitting secrets, emails, and token hashes.
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+      responses:
+        "200":
+          description: Account summary returned.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountSummaryResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      operationId: deleteAccount
+      tags: [Accounts]
+      summary: Delete current account
+      description: Permanently deletes the authenticated account, registered devices, linked identities, and associated cloud data.
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+      responses:
+        "204":
+          description: Account deleted.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/account/link:
+    post:
+      operationId: linkAccountIdentity
+      tags: [Accounts]
+      summary: Link Google or Apple identity to current account
+      description: |
+        Links an external OIDC identity to the authenticated anonymous account. If the identity
+        already belongs to another account and `confirmMerge` is `false`, returns `409 Conflict`
+        with `code = "ACCOUNT_MERGE_REQUIRED"`. Fresh tokens are included only when `outcome` is
+        `SWITCHED` or `MERGED`.
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccountLinkRequest"
+      responses:
+        "200":
+          description: Identity linked, already linked, switched, or merged.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountLinkResponse"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/account/devices:
+    get:
+      operationId: listAccountDevices
+      tags: [Accounts]
+      summary: List registered devices
+      description: Returns sanitized device registrations for the authenticated account.
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+      responses:
+        "200":
+          description: Device list returned.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/account/devices/{deviceId}:
+    delete:
+      operationId: revokeAccountDevice
+      tags: [Accounts]
+      summary: Revoke a registered device
+      description: Revokes the specified device registration and invalidates its refresh token.
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+        - name: deviceId
+          in: path
+          required: true
+          description: UUID of the registered device to revoke.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Device revoked.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/account/export:
+    get:
+      operationId: exportAccountData
+      tags: [Accounts]
+      summary: Export account data
+      description: Downloads a sanitized portability export envelope containing account metadata, registered devices, and a `BACKUP_FORMAT.md` schema v2 payload.
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+      responses:
+        "200":
+          description: Account export downloaded.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Content-Disposition:
+              description: Attachment header suggesting filename `tempo-cloud-export.json`.
+              schema:
+                type: string
+                example: attachment; filename="tempo-cloud-export.json"
+            Cache-Control:
+              description: Prevents intermediary caching of exported account data.
+              schema:
+                type: string
+                example: no-store
+            X-Content-Type-Options:
+              description: Prevents MIME type sniffing.
+              schema:
+                type: string
+                example: nosniff
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountExportResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/sync/pull:
+    get:
+      operationId: pullSyncChanges
+      tags: [Sync]
+      summary: Pull delta changes since a server cursor
+      description: |
+        Returns paged changes (upserts and tombstones) across categories shared with the
+        authenticated account since the opaque monotonic `cursor`. When `cursor` is omitted or
+        `fullResync=true`, streams the full current shared snapshot.
+
+        If `cursor` predates the server's 180-day tombstone purge watermark, returns `410 Gone`
+        with `code = "SYNC_CURSOR_EXPIRED"` forcing the client to perform a full resync where
+        server state wins for shared rows.
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque base64url monotonic server cursor returned by a previous pull or push.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 512
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of record envelopes returned in this page.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+        - name: fullResync
+          in: query
+          required: false
+          description: When `true`, ignores `cursor` and streams a full snapshot of authorized shared records.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Delta or snapshot page returned.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncPullResponse"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "410":
+          $ref: "#/components/responses/SyncCursorExpired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/sync/push:
+    post:
+      operationId: pushSyncMutations
+      tags: [Sync]
+      summary: Push an idempotent batch of local mutations
+      description: |
+        Applies up to 100 sparse-patch `UPSERT` or `DELETE` mutations using server-authoritative
+        3-way field-level merging with `+5 min` clock clamping and delete-wins tombstones.
+
+        Replaying a batch with the same `idempotencyKey` returns the cached result without
+        double-applying mutations. Per-item outcomes (`APPLIED`, `MERGED`, `TOMBSTONED`,
+        `REJECTED`) allow clients to retire journal rows individually.
+        If `cursor` predates the 180-day tombstone purge watermark, the entire batch is rejected
+        with `410 Gone` (`SYNC_CURSOR_EXPIRED`).
+
+        In milestone 2.0, only `CATEGORY`, `TASK_SECTION`, and `TASK` (plus tombstones for known
+        UIDs) are accepted; deferred entity types return per-item `REJECTED`.
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SyncPushRequest"
+      responses:
+        "200":
+          description: Batch processed with per-item outcomes.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncPushResponse"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "410":
+          $ref: "#/components/responses/SyncCursorExpired"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/categories/{categoryUid}/share:
+    post:
+      operationId: shareCategory
+      tags: [Sharing]
+      summary: Enable sharing for a category
+      description: |
+        Marks the category as shared with the authenticated account as `OWNER`.
+        Rejects the well-known seeded Inbox `uid` (`00000000-0000-4000-8000-000000000001`) with
+        `422 Unprocessable Entity` and `code = "INBOX_NOT_SHAREABLE"`.
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+        - $ref: "#/components/parameters/CategoryUidPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShareCategoryRequest"
+      responses:
+        "200":
+          description: Category sharing enabled.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SharedCategorySummary"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/InboxNotShareable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      operationId: unshareCategory
+      tags: [Sharing]
+      summary: Stop sharing a category
+      description: Owner-only. Stops future sync and revokes outstanding invites and non-owner memberships for this category.
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+        - $ref: "#/components/parameters/CategoryUidPath"
+      responses:
+        "204":
+          description: Category unshared.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/categories/{categoryUid}/members:
+    get:
+      operationId: listCategoryMembers
+      tags: [Sharing]
+      summary: List members of a shared category
+      description: Returns members and roles for a shared category. Accessible to any current member.
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+        - $ref: "#/components/parameters/CategoryUidPath"
+      responses:
+        "200":
+          description: Member list returned.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CategoryMemberListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/categories/{categoryUid}/members/{accountId}:
+    patch:
+      operationId: updateCategoryMemberRole
+      tags: [Sharing]
+      summary: Update a member's role
+      description: Owner-only. Changes a non-owner member's role between `EDITOR` and `VIEWER`.
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+        - $ref: "#/components/parameters/CategoryUidPath"
+        - $ref: "#/components/parameters/MemberAccountIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateMemberRoleRequest"
+      responses:
+        "200":
+          description: Member role updated.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CategoryMemberDto"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      operationId: removeCategoryMember
+      tags: [Sharing]
+      summary: Remove a member from a shared category
+      description: Owner-only. Immediately revokes the member's read and write access to the shared category.
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+        - $ref: "#/components/parameters/CategoryUidPath"
+        - $ref: "#/components/parameters/MemberAccountIdPath"
+      responses:
+        "204":
+          description: Member removed.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/categories/{categoryUid}/leave:
+    post:
+      operationId: leaveSharedCategory
+      tags: [Sharing]
+      summary: Leave a shared category
+      description: Allows an `EDITOR` or `VIEWER` to leave voluntarily. Returns `409 Conflict` if called by the `OWNER` (owners must unshare or delete the category).
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+        - $ref: "#/components/parameters/CategoryUidPath"
+      responses:
+        "204":
+          description: Left shared category.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/categories/{categoryUid}/invites:
+    post:
+      operationId: createCategoryInvite
+      tags: [Invites]
+      summary: Create an expiring invite link
+      description: Owner-only. Creates a cryptographically random bearer invite with role, expiry, and optional use limit. The raw `token` and `inviteUrl` are returned only in this creation response.
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+        - $ref: "#/components/parameters/CategoryUidPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCategoryInviteRequest"
+      responses:
+        "201":
+          description: Invite created.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CategoryInviteCreatedResponse"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    get:
+      operationId: listCategoryInvites
+      tags: [Invites]
+      summary: List active invites for a shared category
+      description: Owner-only. Lists outstanding invites without exposing raw bearer tokens.
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+        - $ref: "#/components/parameters/CategoryUidPath"
+      responses:
+        "200":
+          description: Invite list returned.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CategoryInviteListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/categories/{categoryUid}/invites/{inviteId}:
+    delete:
+      operationId: revokeCategoryInvite
+      tags: [Invites]
+      summary: Revoke an invite link
+      description: Owner-only. Revocation takes effect immediately even for links already sent.
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+        - $ref: "#/components/parameters/CategoryUidPath"
+        - name: inviteId
+          in: path
+          required: true
+          description: UUID of the invite record to revoke.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Invite revoked.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/invites/{token}:
+    get:
+      operationId: previewCategoryInvite
+      tags: [Invites]
+      summary: Preview a category invite link
+      description: |
+        Unauthenticated, rate-limited preview returning only category display metadata, granted
+        role, and expiry. Never leaks tasks, sections, members, or owner PII.
+        Returns `404 Not Found` identically for unknown, expired, revoked, or exhausted tokens.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+        - $ref: "#/components/parameters/InviteTokenPath"
+      responses:
+        "200":
+          description: Safe invite preview returned.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitePreviewResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/invites/{token}/redeem:
+    post:
+      operationId: redeemCategoryInvite
+      tags: [Invites]
+      summary: Redeem a category invite link
+      description: |
+        Requires `BearerAuth`; clients without an account first call `POST /v1/accounts` to obtain
+        an anonymous device account before redeeming. Rate-limited. Enforces expiry, revocation,
+        and `maxUses` server-side.
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+        - $ref: "#/components/parameters/InviteTokenPath"
+      responses:
+        "200":
+          description: Invite redeemed and account added as member.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InviteRedeemResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Short-lived HS256 access JWT issued by `/v1/accounts`, `/v1/auth/refresh`, `/v1/auth/sign-in`, or `/v1/account/link`.
+
+  parameters:
+    XRequestIdHeader:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: Optional client correlation ID (`[A-Za-z0-9._-]`, max 128 chars). Replaced with a generated UUID if absent or unsafe.
+      schema:
+        type: string
+        maxLength: 128
+        pattern: "^[A-Za-z0-9._-]+$"
+    CategoryUidPath:
+      name: categoryUid
+      in: path
+      required: true
+      description: Stable global UUID of the category (must not be the seeded Inbox `00000000-0000-4000-8000-000000000001`).
+      schema:
+        type: string
+        format: uuid
+    MemberAccountIdPath:
+      name: accountId
+      in: path
+      required: true
+      description: UUID of the target member account.
+      schema:
+        type: string
+        format: uuid
+    InviteTokenPath:
+      name: token
+      in: path
+      required: true
+      description: High-entropy base64url invite bearer token.
+      schema:
+        type: string
+        minLength: 22
+        maxLength: 128
+
+  headers:
+    XRequestId:
+      description: Effective request correlation ID echoed by the server on every response.
+      schema:
+        type: string
+        maxLength: 128
+
+  responses:
+    InvalidRequest:
+      description: Malformed request syntax, invalid parameter, or unsupported HTTP method (`INVALID_REQUEST`).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    ValidationFailed:
+      description: Semantic field validation failed (`VALIDATION_FAILED`).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    InboxNotShareable:
+      description: Attempted to share or sync the well-known seeded Inbox category (`INBOX_NOT_SHAREABLE`).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    Unauthorized:
+      description: Missing, expired, or invalid authentication credential (`UNAUTHORIZED`).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    Forbidden:
+      description: Authenticated account lacks permission for this category or action (`FORBIDDEN`).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    NotFound:
+      description: Requested resource does not exist or is not visible to the caller (`NOT_FOUND`).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    Conflict:
+      description: State conflict (`CONFLICT` or `ACCOUNT_MERGE_REQUIRED`).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    SyncCursorExpired:
+      description: Supplied sync cursor predates the 180-day tombstone purge watermark (`SYNC_CURSOR_EXPIRED`). Client must run a full resync.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    RateLimited:
+      description: Request rate limit exceeded (`RATE_LIMITED`, retryable).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    InternalError:
+      description: Unexpected server error (`INTERNAL_ERROR`, retryable). Never leaks stack traces.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    ServiceUnavailable:
+      description: Required dependency is unavailable or timed out (`SERVICE_UNAVAILABLE`, retryable).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+
+  schemas:
+    # -------------------------------------------------------------------------
+    # Error contract (RFC 9457, core/http/ProblemDetails.kt & ErrorCode.kt)
+    # -------------------------------------------------------------------------
+    ErrorCode:
+      type: string
+      description: Stable machine-readable error code catalog shared across `:backend` and clients.
+      enum:
+        - INVALID_REQUEST
+        - VALIDATION_FAILED
+        - UNAUTHORIZED
+        - FORBIDDEN
+        - NOT_FOUND
+        - CONFLICT
+        - ACCOUNT_MERGE_REQUIRED
+        - SYNC_CURSOR_EXPIRED
+        - INBOX_NOT_SHAREABLE
+        - RATE_LIMITED
+        - INTERNAL_ERROR
+        - SERVICE_UNAVAILABLE
+
+    FieldError:
+      type: object
+      additionalProperties: false
+      required: [field, message]
+      properties:
+        field:
+          type: string
+        message:
+          type: string
+
+    ProblemDetails:
+      type: object
+      additionalProperties: false
+      required: [type, title, status, detail, instance, code, retryable]
+      properties:
+        type:
+          type: string
+          format: uri
+          example: https://tempo.mandrecode.com/errors/sync-cursor-expired
+        title:
+          type: string
+          example: Sync Cursor Expired
+        status:
+          type: integer
+          example: 410
+        detail:
+          type: string
+        instance:
+          type: string
+          description: Request path without query string.
+          example: /v1/sync/pull
+        code:
+          $ref: "#/components/schemas/ErrorCode"
+        retryable:
+          type: boolean
+        correlationId:
+          type: [string, "null"]
+        errors:
+          type: [array, "null"]
+          items:
+            $ref: "#/components/schemas/FieldError"
+
+    # -------------------------------------------------------------------------
+    # Health
+    # -------------------------------------------------------------------------
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok, ready]
+
+    # -------------------------------------------------------------------------
+    # Accounts & Auth (features/accounts/dto/AccountDtos.kt)
+    # -------------------------------------------------------------------------
+    IdentityProvider:
+      type: string
+      enum: [GOOGLE, APPLE]
+
+    RefreshTokenRequest:
+      type: object
+      additionalProperties: false
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+          minLength: 1
+
+    SignInRequest:
+      type: object
+      additionalProperties: false
+      required: [provider, idToken]
+      properties:
+        provider:
+          $ref: "#/components/schemas/IdentityProvider"
+        idToken:
+          type: string
+          minLength: 1
+        nonce:
+          type: [string, "null"]
+
+    AuthTokensResponse:
+      type: object
+      additionalProperties: false
+      required: [accountId, deviceId, accessToken, refreshToken, tokenType, expiresAt]
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        deviceId:
+          type: string
+          format: uuid
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        tokenType:
+          type: string
+          default: Bearer
+          example: Bearer
+        expiresAt:
+          type: string
+          format: date-time
+
+    DeviceSummaryDto:
+      type: object
+      additionalProperties: false
+      required: [id, createdAt, lastSeenAt, isCurrent]
+      properties:
+        id:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        lastSeenAt:
+          type: string
+          format: date-time
+        isCurrent:
+          type: boolean
+
+    DeviceListResponse:
+      type: object
+      additionalProperties: false
+      required: [devices]
+      properties:
+        devices:
+          type: array
+          items:
+            $ref: "#/components/schemas/DeviceSummaryDto"
+
+    AccountSummaryResponse:
+      type: object
+      additionalProperties: false
+      required: [accountId, createdAt, linkedProviders, deviceCount]
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        linkedProviders:
+          type: array
+          items:
+            $ref: "#/components/schemas/IdentityProvider"
+        deviceCount:
+          type: integer
+          minimum: 0
+
+    AccountLinkRequest:
+      type: object
+      additionalProperties: false
+      required: [provider, idToken]
+      properties:
+        provider:
+          $ref: "#/components/schemas/IdentityProvider"
+        idToken:
+          type: string
+          minLength: 1
+        confirmMerge:
+          type: boolean
+          default: false
+        nonce:
+          type: [string, "null"]
+
+    AccountLinkOutcome:
+      type: string
+      enum: [LINKED, ALREADY_LINKED, SWITCHED, MERGED]
+
+    AccountLinkResponse:
+      type: object
+      additionalProperties: false
+      required: [outcome, accountId, linkedProviders]
+      properties:
+        outcome:
+          $ref: "#/components/schemas/AccountLinkOutcome"
+        accountId:
+          type: string
+          format: uuid
+        linkedProviders:
+          type: array
+          items:
+            $ref: "#/components/schemas/IdentityProvider"
+        deviceId:
+          type: [string, "null"]
+          format: uuid
+        accessToken:
+          type: [string, "null"]
+        refreshToken:
+          type: [string, "null"]
+        tokenType:
+          type: [string, "null"]
+        expiresAt:
+          type: [string, "null"]
+          format: date-time
+
+    # -------------------------------------------------------------------------
+    # Account Export (features/accounts/dto/AccountExportDtos.kt)
+    # -------------------------------------------------------------------------
+    AccountExportAccountDto:
+      type: object
+      additionalProperties: false
+      required: [accountId, createdAt, linkedProviders]
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        linkedProviders:
+          type: array
+          items:
+            $ref: "#/components/schemas/IdentityProvider"
+
+    AccountExportDeviceDto:
+      type: object
+      additionalProperties: false
+      required: [id, createdAt, lastSeenAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        lastSeenAt:
+          type: string
+          format: date-time
+
+    AccountExportBackupDto:
+      type: object
+      additionalProperties: false
+      required: [schemaVersion, appVersion, exportedAt, categories, taskSections, tasks, habits, habitChains, habitChainMembers, settings, focusSessions]
+      properties:
+        schemaVersion:
+          type: integer
+          default: 2
+        appVersion:
+          type: string
+          default: backend
+        exportedAt:
+          type: string
+          format: date-time
+        categories:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        taskSections:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        tasks:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        habits:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        habitChains:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        habitChainMembers:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        settings:
+          type: [object, "null"]
+          additionalProperties: true
+        focusSessions:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+
+    AccountExportResponse:
+      type: object
+      additionalProperties: false
+      required: [exportVersion, exportedAt, account, devices, backup]
+      properties:
+        exportVersion:
+          type: integer
+          default: 1
+        exportedAt:
+          type: string
+          format: date-time
+        account:
+          $ref: "#/components/schemas/AccountExportAccountDto"
+        devices:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccountExportDeviceDto"
+        backup:
+          $ref: "#/components/schemas/AccountExportBackupDto"
+
+    # -------------------------------------------------------------------------
+    # Sync Protocol (#29, #278, #296)
+    # -------------------------------------------------------------------------
+    SyncEntityType:
+      type: string
+      description: |
+        - **2.0 active:** `CATEGORY`, `TASK_SECTION`, `TASK`
+        - **2.1 additive:** `SPACE`
+        - **3.0 additive:** `HABIT`, `HABIT_CHAIN`, `HABIT_COMPLETION`, `HABIT_CHAIN_MEMBER`,
+          `FOCUS_SESSION`, `TASK_ATTACHMENT`, `USER_SETTINGS`
+      enum:
+        - CATEGORY
+        - TASK_SECTION
+        - TASK
+        - SPACE
+        - HABIT
+        - HABIT_CHAIN
+        - HABIT_COMPLETION
+        - HABIT_CHAIN_MEMBER
+        - FOCUS_SESSION
+        - TASK_ATTACHMENT
+        - USER_SETTINGS
+
+    SyncOperation:
+      type: string
+      enum: [UPSERT, DELETE]
+
+    SyncPushOutcome:
+      type: string
+      enum: [APPLIED, MERGED, TOMBSTONED, REJECTED]
+
+    SyncItemError:
+      type: object
+      additionalProperties: false
+      required: [code, message, retryable]
+      properties:
+        code:
+          $ref: "#/components/schemas/ErrorCode"
+        message:
+          type: string
+        retryable:
+          type: boolean
+
+    SyncRecordEnvelope:
+      type: object
+      additionalProperties: false
+      required: [uid, entityType, version, deleted, updatedAt]
+      description: |
+        Canonical server record or tombstone returned by pull and push responses.
+        When `deleted` is `true`, `deletedAt` is set and `payload` is omitted/`null`.
+      properties:
+        uid:
+          type: string
+          description: Canonical lowercase UUID for standard entities; deterministic composite key for `HABIT_COMPLETION`, `HABIT_CHAIN_MEMBER`, or `USER_SETTINGS`.
+        entityType:
+          $ref: "#/components/schemas/SyncEntityType"
+        version:
+          type: integer
+          minimum: 1
+          description: Server-assigned monotonic revision number.
+        deleted:
+          type: boolean
+        deletedAt:
+          type: [integer, "null"]
+          format: int64
+          description: Epoch milliseconds UTC when tombstoned; `null` when live.
+        updatedAt:
+          type: integer
+          format: int64
+          description: Server-clamped effective `updatedAt` in epoch milliseconds UTC.
+        payload:
+          oneOf:
+            - $ref: "#/components/schemas/CategoryRecord"
+            - $ref: "#/components/schemas/TaskSectionRecord"
+            - $ref: "#/components/schemas/TaskRecord"
+            - $ref: "#/components/schemas/SpaceRecord"
+            - $ref: "#/components/schemas/HabitRecord"
+            - $ref: "#/components/schemas/HabitChainRecord"
+            - $ref: "#/components/schemas/HabitCompletionRecord"
+            - $ref: "#/components/schemas/HabitChainMemberRecord"
+            - $ref: "#/components/schemas/FocusSessionRecord"
+            - $ref: "#/components/schemas/TaskAttachmentRecord"
+            - $ref: "#/components/schemas/UserSettingsRecord"
+            - type: "null"
+
+    SyncEntityPatch:
+      description: |
+        Sparse merge-patch payload containing only modified fields (or full record when
+        `baseVersion = 0`). Interpreted according to the sibling `entityType` field; atomic field
+        groups must be patched together when changed.
+      anyOf:
+        - $ref: "#/components/schemas/CategoryPatch"
+        - $ref: "#/components/schemas/TaskSectionPatch"
+        - $ref: "#/components/schemas/TaskPatch"
+        - $ref: "#/components/schemas/SpacePatch"
+        - $ref: "#/components/schemas/HabitPatch"
+        - $ref: "#/components/schemas/HabitChainPatch"
+        - $ref: "#/components/schemas/HabitCompletionPatch"
+        - $ref: "#/components/schemas/HabitChainMemberPatch"
+        - $ref: "#/components/schemas/FocusSessionPatch"
+        - $ref: "#/components/schemas/TaskAttachmentPatch"
+        - $ref: "#/components/schemas/UserSettingsPatch"
+
+    SyncPullResponse:
+      type: object
+      additionalProperties: false
+      required: [cursor, hasMore, serverTime, tombstoneRetentionDays, changes, memberships]
+      properties:
+        cursor:
+          type: string
+          description: Opaque base64url monotonic server cursor to persist for the next incremental pull.
+        hasMore:
+          type: boolean
+        serverTime:
+          type: integer
+          format: int64
+          description: Current server epoch milliseconds UTC.
+        tombstoneRetentionDays:
+          type: integer
+          default: 180
+          description: Guaranteed server tombstone retention window in days (`#278`).
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/SyncRecordEnvelope"
+        memberships:
+          type: array
+          description: Current shared category memberships and effective roles for the account.
+          items:
+            $ref: "#/components/schemas/CategoryMembershipSummary"
+
+    SyncPushMutation:
+      type: object
+      additionalProperties: false
+      required: [uid, entityType, operation, baseVersion, clientUpdatedAt]
+      properties:
+        uid:
+          type: string
+        entityType:
+          $ref: "#/components/schemas/SyncEntityType"
+        operation:
+          $ref: "#/components/schemas/SyncOperation"
+        baseVersion:
+          type: integer
+          minimum: 0
+          description: Client's last-synced server version (`0` for newly created records).
+        clientUpdatedAt:
+          type: integer
+          format: int64
+          description: Client UTC epoch milliseconds. Clamped server-side to `min(clientUpdatedAt, serverNow + 300000)`.
+        patch:
+          $ref: "#/components/schemas/SyncEntityPatch"
+
+    SyncPushRequest:
+      type: object
+      additionalProperties: false
+      required: [idempotencyKey, mutations]
+      properties:
+        idempotencyKey:
+          type: string
+          format: uuid
+          description: Client-generated UUID reused across retries so a retried push never double-applies.
+        cursor:
+          type: [string, "null"]
+          description: Client's last successful sync cursor; if older than the 180-day tombstone window, the batch is rejected with `410 SYNC_CURSOR_EXPIRED`.
+        mutations:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/SyncPushMutation"
+
+    SyncPushItemResult:
+      type: object
+      additionalProperties: false
+      required: [uid, entityType, status]
+      properties:
+        uid:
+          type: string
+        entityType:
+          $ref: "#/components/schemas/SyncEntityType"
+        status:
+          $ref: "#/components/schemas/SyncPushOutcome"
+        record:
+          $ref: "#/components/schemas/SyncRecordEnvelope"
+        error:
+          $ref: "#/components/schemas/SyncItemError"
+
+    SyncPushResponse:
+      type: object
+      additionalProperties: false
+      required: [idempotencyKey, serverTime, cursor, results]
+      properties:
+        idempotencyKey:
+          type: string
+          format: uuid
+        serverTime:
+          type: integer
+          format: int64
+        cursor:
+          type: string
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/SyncPushItemResult"
+
+    # -------------------------------------------------------------------------
+    # Shared Domain Enums
+    # -------------------------------------------------------------------------
+    TaskPriority:
+      type: string
+      enum: [HIGH, MEDIUM, LOW]
+
+    TaskPeriodicity:
+      type: string
+      enum: [HOURLY, DAILY, WEEKLY, MONTHLY, YEARLY]
+
+    MonthDayOption:
+      type: string
+      enum: [SAME_DAY, FIRST_DAY, LAST_DAY]
+
+    HabitType:
+      type: string
+      enum: [BUILD, QUIT]
+
+    ThemeMode:
+      type: string
+      enum: [LIGHT, DARK, SYSTEM]
+
+    # -------------------------------------------------------------------------
+    # 2.0 Synced Entities (shared categories only)
+    # -------------------------------------------------------------------------
+    CategoryRecord:
+      type: object
+      additionalProperties: false
+      description: |
+        Shared category payload. Omits local `id`, `isDefault`, and user-scoped `spaceUid`
+        (`feat-324-spaces`). Seeded Inbox `uid` (`00000000-0000-4000-8000-000000000001`) is never
+        accepted.
+      required: [name, sectionsEnabled, rank, createdAt, updatedAt]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        color:
+          type: [string, "null"]
+        icon:
+          type: [string, "null"]
+        sectionsEnabled:
+          type: boolean
+        rank:
+          type: string
+          description: Lexicographical fractional index key tie-broken by `uid ASC`.
+        createdAt:
+          type: integer
+          format: int64
+        updatedAt:
+          type: integer
+          format: int64
+
+    CategoryPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        color:
+          type: [string, "null"]
+        icon:
+          type: [string, "null"]
+        sectionsEnabled:
+          type: boolean
+        rank:
+          type: string
+
+    TaskSectionRecord:
+      type: object
+      additionalProperties: false
+      required: [categoryUid, name, rank, createdAt, updatedAt]
+      properties:
+        categoryUid:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        rank:
+          type: string
+        createdAt:
+          type: integer
+          format: int64
+        updatedAt:
+          type: integer
+          format: int64
+
+    TaskSectionPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        categoryUid:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        rank:
+          type: string
+
+    TaskRecord:
+      type: object
+      additionalProperties: false
+      description: |
+        Task or subtask inside a shared category. Local IDs never travel; all links use `uid`.
+        Atomic merge groups (`docs/design/conflict-resolution.md`):
+        - **Completion:** `(isCompleted, completedAt)`
+        - **Recurrence:** `(periodicity, periodicityInterval, repeatDays, monthDayOption, periodicityEndDate)`
+        - **Placement:** `(categoryUid, sectionUid)`
+      required: [title, description, isCompleted, categoryUid, periodicityInterval, rank, spawnEpoch, createdAt, updatedAt]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 500
+        description:
+          type: string
+          maxLength: 10000
+        isCompleted:
+          type: boolean
+        completedAt:
+          type: [string, "null"]
+          description: ISO-8601 local date-time string without offset (e.g. `2026-07-21T10:00`).
+        categoryUid:
+          type: string
+          format: uuid
+        sectionUid:
+          type: [string, "null"]
+          format: uuid
+        parentTaskUid:
+          type: [string, "null"]
+          format: uuid
+        priority:
+          oneOf:
+            - $ref: "#/components/schemas/TaskPriority"
+            - type: "null"
+        reminderDate:
+          type: [string, "null"]
+          description: ISO-8601 local date-time string without offset.
+        periodicity:
+          oneOf:
+            - $ref: "#/components/schemas/TaskPeriodicity"
+            - type: "null"
+        periodicityInterval:
+          type: integer
+          minimum: 1
+          default: 1
+        repeatDays:
+          type: [array, "null"]
+          description: ISO day numbers (`1` = Monday ... `7` = Sunday).
+          items:
+            type: integer
+            minimum: 1
+            maximum: 7
+        monthDayOption:
+          oneOf:
+            - $ref: "#/components/schemas/MonthDayOption"
+            - type: "null"
+        periodicityEndDate:
+          type: [string, "null"]
+          format: date
+          description: Inclusive last occurrence local date (`YYYY-MM-DD`, `#509`).
+        rank:
+          type: string
+        nextInstanceUid:
+          type: [string, "null"]
+          format: uuid
+          description: Deterministic UUIDv5 link to the next spawned occurrence; dangling links null on apply.
+        spawnEpoch:
+          type: integer
+          minimum: 0
+          default: 0
+          description: Monotonic epoch incremented when undoing an already-synced periodic spawn.
+        createdAt:
+          type: integer
+          format: int64
+        updatedAt:
+          type: integer
+          format: int64
+
+    TaskPatch:
+      type: object
+      additionalProperties: false
+      description: |
+        Sparse task patch. When patching any field inside an atomic group, clients MUST include
+        all fields of that group:
+        - **Completion:** `(isCompleted, completedAt)`
+        - **Recurrence:** `(periodicity, periodicityInterval, repeatDays, monthDayOption, periodicityEndDate)`
+        - **Placement:** `(categoryUid, sectionUid)`
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 500
+        description:
+          type: string
+          maxLength: 10000
+        isCompleted:
+          type: boolean
+        completedAt:
+          type: [string, "null"]
+        categoryUid:
+          type: string
+          format: uuid
+        sectionUid:
+          type: [string, "null"]
+          format: uuid
+        parentTaskUid:
+          type: [string, "null"]
+          format: uuid
+        priority:
+          oneOf:
+            - $ref: "#/components/schemas/TaskPriority"
+            - type: "null"
+        reminderDate:
+          type: [string, "null"]
+        periodicity:
+          oneOf:
+            - $ref: "#/components/schemas/TaskPeriodicity"
+            - type: "null"
+        periodicityInterval:
+          type: integer
+          minimum: 1
+        repeatDays:
+          type: [array, "null"]
+          items:
+            type: integer
+            minimum: 1
+            maximum: 7
+        monthDayOption:
+          oneOf:
+            - $ref: "#/components/schemas/MonthDayOption"
+            - type: "null"
+        periodicityEndDate:
+          type: [string, "null"]
+          format: date
+        rank:
+          type: string
+        nextInstanceUid:
+          type: [string, "null"]
+          format: uuid
+        spawnEpoch:
+          type: integer
+          minimum: 0
+
+    # -------------------------------------------------------------------------
+    # 2.1 Additive Schema: Spaces (#324) — user-scoped only, never shared
+    # -------------------------------------------------------------------------
+    SpaceRecord:
+      type: object
+      additionalProperties: false
+      description: Additive 2.1 user-scoped Space entity (`#324`). Never travels inside shared category payloads.
+      required: [name, rank, createdAt, updatedAt]
+      properties:
+        name:
+          type: string
+          maxLength: 200
+        icon:
+          type: [string, "null"]
+        color:
+          type: [string, "null"]
+        rank:
+          type: string
+        enabledTabs:
+          type: array
+          items:
+            type: string
+        defaultTab:
+          type: [string, "null"]
+        createdAt:
+          type: integer
+          format: int64
+        updatedAt:
+          type: integer
+          format: int64
+
+    SpacePatch:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 200
+        icon:
+          type: [string, "null"]
+        color:
+          type: [string, "null"]
+        rank:
+          type: string
+        enabledTabs:
+          type: array
+          items:
+            type: string
+        defaultTab:
+          type: [string, "null"]
+
+    # -------------------------------------------------------------------------
+    # 3.0 Additive Schemas: Full Account Sync (#276, #309, #310)
+    # -------------------------------------------------------------------------
+    HabitRecord:
+      type: object
+      additionalProperties: false
+      required: [title, description, habitType, createdDate, createdAt, updatedAt]
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        icon:
+          type: [string, "null"]
+        colorKey:
+          type: [string, "null"]
+        reminderDate:
+          type: [string, "null"]
+        habitType:
+          $ref: "#/components/schemas/HabitType"
+        createdDate:
+          type: string
+          description: ISO-8601 local date-time string without offset.
+        repeatDays:
+          type: [array, "null"]
+          items:
+            type: integer
+            minimum: 1
+            maximum: 7
+        spaceUid:
+          type: [string, "null"]
+          format: uuid
+        createdAt:
+          type: integer
+          format: int64
+        updatedAt:
+          type: integer
+          format: int64
+
+    HabitPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        icon:
+          type: [string, "null"]
+        colorKey:
+          type: [string, "null"]
+        reminderDate:
+          type: [string, "null"]
+        habitType:
+          $ref: "#/components/schemas/HabitType"
+        repeatDays:
+          type: [array, "null"]
+          items:
+            type: integer
+            minimum: 1
+            maximum: 7
+        spaceUid:
+          type: [string, "null"]
+          format: uuid
+
+    HabitChainRecord:
+      type: object
+      additionalProperties: false
+      required: [title, description, createdDate, createdAt, updatedAt]
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        colorKey:
+          type: [string, "null"]
+        icon:
+          type: [string, "null"]
+        periodicReminder:
+          type: [string, "null"]
+        createdDate:
+          type: string
+        repeatDays:
+          type: [array, "null"]
+          items:
+            type: integer
+            minimum: 1
+            maximum: 7
+        spaceUid:
+          type: [string, "null"]
+          format: uuid
+        createdAt:
+          type: integer
+          format: int64
+        updatedAt:
+          type: integer
+          format: int64
+
+    HabitChainPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        colorKey:
+          type: [string, "null"]
+        icon:
+          type: [string, "null"]
+        periodicReminder:
+          type: [string, "null"]
+        repeatDays:
+          type: [array, "null"]
+          items:
+            type: integer
+            minimum: 1
+            maximum: 7
+        spaceUid:
+          type: [string, "null"]
+          format: uuid
+
+    HabitCompletionRecord:
+      type: object
+      additionalProperties: false
+      description: Per-date LWW register replacing opaque CSV `completionHistory` (`#309`).
+      required: [ownerUid, ownerType, localDate, state, updatedAt]
+      properties:
+        ownerUid:
+          type: string
+          format: uuid
+        ownerType:
+          type: string
+          enum: [HABIT, HABIT_CHAIN]
+        localDate:
+          type: string
+          format: date
+        state:
+          type: string
+          enum: [COMPLETED, REMOVED]
+        updatedAt:
+          type: integer
+          format: int64
+
+    HabitCompletionPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        state:
+          type: string
+          enum: [COMPLETED, REMOVED]
+
+    HabitChainMemberRecord:
+      type: object
+      additionalProperties: false
+      required: [chainUid, habitUid, state, rank, updatedAt]
+      properties:
+        chainUid:
+          type: string
+          format: uuid
+        habitUid:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum: [PRESENT, REMOVED]
+        rank:
+          type: string
+        updatedAt:
+          type: integer
+          format: int64
+
+    HabitChainMemberPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        state:
+          type: string
+          enum: [PRESENT, REMOVED]
+        rank:
+          type: string
+
+    FocusSessionRecord:
+      type: object
+      additionalProperties: false
+      required: [title, focusMinutes, breakMinutes, rounds, lastUsedAt, createdAt, updatedAt]
+      properties:
+        title:
+          type: string
+        focusMinutes:
+          type: integer
+          minimum: 1
+        breakMinutes:
+          type: integer
+          minimum: 0
+        rounds:
+          type: integer
+          minimum: 1
+        lastUsedAt:
+          type: integer
+          format: int64
+          description: Merged via monotonic `max(lastUsedAt)`.
+        createdAt:
+          type: integer
+          format: int64
+        updatedAt:
+          type: integer
+          format: int64
+
+    FocusSessionPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+        focusMinutes:
+          type: integer
+          minimum: 1
+        breakMinutes:
+          type: integer
+          minimum: 0
+        rounds:
+          type: integer
+          minimum: 1
+        lastUsedAt:
+          type: integer
+          format: int64
+
+    TaskAttachmentRecord:
+      type: object
+      additionalProperties: false
+      required: [taskUid, displayName, sizeBytes, contentSha256, createdAt, updatedAt]
+      properties:
+        taskUid:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        mimeType:
+          type: [string, "null"]
+        sizeBytes:
+          type: integer
+          format: int64
+          minimum: 0
+        contentSha256:
+          type: string
+          description: Hex-encoded SHA-256 digest of the immutable binary blob.
+        createdAt:
+          type: integer
+          format: int64
+        updatedAt:
+          type: integer
+          format: int64
+
+    TaskAttachmentPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        displayName:
+          type: string
+
+    CompletedTaskRetentionSetting:
+      type: object
+      additionalProperties: false
+      description: Atomic field group — `enabled` and `retentionDays` must be patched together.
+      required: [enabled, retentionDays]
+      properties:
+        enabled:
+          type: boolean
+        retentionDays:
+          type: integer
+          minimum: 1
+
+    VacationPeriodSetting:
+      type: object
+      additionalProperties: false
+      required: [uid, start]
+      properties:
+        uid:
+          type: string
+          format: uuid
+        start:
+          type: string
+          format: date
+        end:
+          type: [string, "null"]
+          format: date
+
+    UserSettingsRecord:
+      type: object
+      additionalProperties: false
+      description: User-scoped settings only; device-scoped preferences never sync (`docs/design/sync-boundary.md`).
+      required: [updatedAt]
+      properties:
+        themeMode:
+          $ref: "#/components/schemas/ThemeMode"
+        appLanguage:
+          type: [string, "null"]
+        completedTaskRetention:
+          $ref: "#/components/schemas/CompletedTaskRetentionSetting"
+        vacationPeriods:
+          type: array
+          items:
+            $ref: "#/components/schemas/VacationPeriodSetting"
+        updatedAt:
+          type: integer
+          format: int64
+
+    UserSettingsPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        themeMode:
+          $ref: "#/components/schemas/ThemeMode"
+        appLanguage:
+          type: [string, "null"]
+        completedTaskRetention:
+          $ref: "#/components/schemas/CompletedTaskRetentionSetting"
+        vacationPeriods:
+          type: array
+          items:
+            $ref: "#/components/schemas/VacationPeriodSetting"
+
+    # -------------------------------------------------------------------------
+    # Sharing, Membership & Invites (#298, #299)
+    # -------------------------------------------------------------------------
+    CategoryRole:
+      type: string
+      enum: [OWNER, EDITOR, VIEWER]
+
+    ShareableRole:
+      type: string
+      enum: [EDITOR, VIEWER]
+
+    ShareCategoryRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        color:
+          type: [string, "null"]
+        icon:
+          type: [string, "null"]
+        sectionsEnabled:
+          type: boolean
+          default: false
+
+    SharedCategorySummary:
+      type: object
+      additionalProperties: false
+      required: [categoryUid, name, role, sharedAt, memberCount]
+      properties:
+        categoryUid:
+          type: string
+          format: uuid
+        name:
+          type: string
+        color:
+          type: [string, "null"]
+        icon:
+          type: [string, "null"]
+        role:
+          $ref: "#/components/schemas/CategoryRole"
+        sharedAt:
+          type: string
+          format: date-time
+        memberCount:
+          type: integer
+          minimum: 1
+
+    CategoryMembershipSummary:
+      type: object
+      additionalProperties: false
+      required: [categoryUid, role, joinedAt]
+      properties:
+        categoryUid:
+          type: string
+          format: uuid
+        role:
+          $ref: "#/components/schemas/CategoryRole"
+        joinedAt:
+          type: string
+          format: date-time
+
+    CategoryMemberDto:
+      type: object
+      additionalProperties: false
+      required: [accountId, role, joinedAt, isCurrent]
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        role:
+          $ref: "#/components/schemas/CategoryRole"
+        joinedAt:
+          type: string
+          format: date-time
+        isCurrent:
+          type: boolean
+
+    CategoryMemberListResponse:
+      type: object
+      additionalProperties: false
+      required: [categoryUid, members]
+      properties:
+        categoryUid:
+          type: string
+          format: uuid
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/CategoryMemberDto"
+
+    UpdateMemberRoleRequest:
+      type: object
+      additionalProperties: false
+      required: [role]
+      properties:
+        role:
+          $ref: "#/components/schemas/ShareableRole"
+
+    CreateCategoryInviteRequest:
+      type: object
+      additionalProperties: false
+      required: [role]
+      properties:
+        role:
+          $ref: "#/components/schemas/ShareableRole"
+        expiresInSeconds:
+          type: integer
+          minimum: 300
+          maximum: 2592000
+          default: 604800
+          description: Lifetime in seconds (default 7 days, min 5 minutes, max 30 days).
+        maxUses:
+          type: [integer, "null"]
+          minimum: 1
+          description: Optional maximum number of redemptions (`null` means unlimited until expiry or revocation).
+
+    CategoryInviteDto:
+      type: object
+      additionalProperties: false
+      required: [inviteId, categoryUid, role, createdAt, expiresAt, useCount]
+      properties:
+        inviteId:
+          type: string
+          format: uuid
+        categoryUid:
+          type: string
+          format: uuid
+        role:
+          $ref: "#/components/schemas/ShareableRole"
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        maxUses:
+          type: [integer, "null"]
+          minimum: 1
+        useCount:
+          type: integer
+          minimum: 0
+
+    CategoryInviteCreatedResponse:
+      type: object
+      additionalProperties: false
+      required: [invite, token, inviteUrl]
+      properties:
+        invite:
+          $ref: "#/components/schemas/CategoryInviteDto"
+        token:
+          type: string
+          description: One-time raw bearer invite token; never returned again by list endpoints.
+        inviteUrl:
+          type: string
+          format: uri
+
+    CategoryInviteListResponse:
+      type: object
+      additionalProperties: false
+      required: [categoryUid, invites]
+      properties:
+        categoryUid:
+          type: string
+          format: uuid
+        invites:
+          type: array
+          items:
+            $ref: "#/components/schemas/CategoryInviteDto"
+
+    InvitePreviewResponse:
+      type: object
+      additionalProperties: false
+      description: Safe preview returned without authentication; reveals zero tasks, sections, members, or owner PII.
+      required: [categoryName, role, expiresAt]
+      properties:
+        categoryName:
+          type: string
+        categoryColor:
+          type: [string, "null"]
+        categoryIcon:
+          type: [string, "null"]
+        role:
+          $ref: "#/components/schemas/ShareableRole"
+        expiresAt:
+          type: string
+          format: date-time
+
+    InviteRedeemResponse:
+      type: object
+      additionalProperties: false
+      required: [categoryUid, categoryName, role, joinedAt]
+      properties:
+        categoryUid:
+          type: string
+          format: uuid
+        categoryName:
+          type: string
+        role:
+          $ref: "#/components/schemas/ShareableRole"
+        joinedAt:
+          type: string
+          format: date-time
