@@ -31,5 +31,5 @@ interface CategoryRepository {
 
     suspend fun setDefaultCategory(id: Long)
 
-    suspend fun getMaxSortOrder(): Int
+    suspend fun getMaxRank(): String?
 }

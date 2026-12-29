@@ -15,7 +15,7 @@ class CategoryMapperTest {
                 color = "blue",
                 icon = "WORK",
                 isDefault = true,
-                sortOrder = 2,
+                rank = "a2",
             )
 
         val domain = entity.toDomain()
@@ -25,7 +25,7 @@ class CategoryMapperTest {
         assertThat(domain.color).isEqualTo("blue")
         assertThat(domain.icon).isEqualTo("WORK")
         assertThat(domain.isDefault).isTrue()
-        assertThat(domain.sortOrder).isEqualTo(2)
+        assertThat(domain.rank).isEqualTo("a2")
     }
 
     @Test
@@ -37,7 +37,7 @@ class CategoryMapperTest {
                 color = "green",
                 icon = "HOME",
                 isDefault = false,
-                sortOrder = 1,
+                rank = "a1",
             )
 
         val entity = domain.toEntity()
@@ -47,7 +47,7 @@ class CategoryMapperTest {
         assertThat(entity.color).isEqualTo("green")
         assertThat(entity.icon).isEqualTo("HOME")
         assertThat(entity.isDefault).isFalse()
-        assertThat(entity.sortOrder).isEqualTo(1)
+        assertThat(entity.rank).isEqualTo("a1")
     }
 
     @Test
@@ -59,7 +59,7 @@ class CategoryMapperTest {
                 color = "orange",
                 icon = "LIST",
                 isDefault = true,
-                sortOrder = 3,
+                rank = "a3",
             )
 
         val result = original.toEntity().toDomain()

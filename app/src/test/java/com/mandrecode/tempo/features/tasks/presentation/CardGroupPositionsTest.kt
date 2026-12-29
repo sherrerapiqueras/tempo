@@ -114,7 +114,7 @@ class CardGroupPositionsTest {
             id = id,
             title = "Task",
             description = "",
-            sortOrder = id.toInt(),
+            rank = "a$id",
         )
 
     private fun sectionedList(

@@ -35,9 +35,9 @@ class TasksSectionedContentTest {
     val composeTestRule = createComposeRule()
 
     private val sv = Category(id = 3, name = "S&V", isDefault = true)
-    private val cat = TaskSection(id = 10, categoryId = 3, name = "Cat", sortOrder = 0)
-    private val chores = TaskSection(id = 11, categoryId = 3, name = "Home chores", sortOrder = 1)
-    private val garden = TaskSection(id = 12, categoryId = 3, name = "Garden", sortOrder = 2)
+    private val cat = TaskSection(id = 10, categoryId = 3, name = "Cat", rank = "a0")
+    private val chores = TaskSection(id = 11, categoryId = 3, name = "Home chores", rank = "a1")
+    private val garden = TaskSection(id = 12, categoryId = 3, name = "Garden", rank = "a2")
     private val events = mutableListOf<TasksContract.UiEvent>()
 
     private fun task(

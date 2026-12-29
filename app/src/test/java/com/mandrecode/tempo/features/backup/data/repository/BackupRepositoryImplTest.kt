@@ -436,7 +436,7 @@ class BackupRepositoryImplTest : BackupRepositoryTestBase() {
             repository.importFromJson(encryptedJsonOf(json), ImportMode.MERGE, testPassphrase)
 
             assertThat(insertedSections.single())
-                .isEqualTo(TaskSectionEntity(categoryId = 10L, name = "Cat", sortOrder = 0))
+                .isEqualTo(TaskSectionEntity(categoryId = 10L, name = "Cat", rank = "a0"))
             assertThat(insertedTasks.first { it.title == "Buy litter" }.sectionId).isEqualTo(50L)
             assertThat(insertedTasks.first { it.title == "Stray" }.sectionId).isNull()
         }

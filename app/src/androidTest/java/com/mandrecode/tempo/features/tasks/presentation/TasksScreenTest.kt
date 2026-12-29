@@ -84,10 +84,10 @@ class TasksScreenTest {
             categoryId = 1L,
             priority = Priority.HIGH,
             isCompleted = false,
-            sortOrder = 1,
+            rank = "a1",
         )
 
-    private val inboxCategory = Category(id = -1, name = "Inbox", isDefault = true, sortOrder = -1)
+    private val inboxCategory = Category(id = -1, name = "Inbox", isDefault = true, rank = "a0")
     private val testCategory = Category(id = 1, name = "Work")
 
     @Before

@@ -124,8 +124,8 @@ class MutationJournalTest {
         runTest {
             val db = database.openHelper.writableDatabase
             val uid = "0195a1b2-c3d4-7e5f-8a6b-0000000000bb"
-            db.execSQL("INSERT INTO categories (id, name, isDefault, sortOrder, uid) VALUES (50, 'C', 0, 0, '$uid')")
-            db.execSQL("INSERT INTO task_sections (id, categoryId, name, sortOrder, uid) VALUES (60, 50, 'S', 0, '$uid')")
+            db.execSQL("INSERT INTO categories (id, name, isDefault, rank, uid) VALUES (50, 'C', 0, 'a0', '$uid')")
+            db.execSQL("INSERT INTO task_sections (id, categoryId, name, rank, uid) VALUES (60, 50, 'S', 'a0', '$uid')")
             db.execSQL("DELETE FROM task_sections WHERE id = 60")
 
             val pending = pendingFor(uid).associate { it.entityType to it.operation }
@@ -150,12 +150,12 @@ class MutationJournalTest {
     /** A minimal row for each identity table, and a column to edit on it. */
     private val rowsByTable =
         mapOf(
-            "categories" to ("INSERT INTO categories (id, name, isDefault, sortOrder) VALUES (900, 'C', 0, 0)" to "name = 'C2'"),
+            "categories" to ("INSERT INTO categories (id, name, isDefault, rank) VALUES (900, 'C', 0, 'a0')" to "name = 'C2'"),
             "tasks" to (
-                "INSERT INTO tasks (id, title, description, isCompleted, categoryId, periodicityInterval, sortOrder) " +
-                    "VALUES (900, 'T', '', 0, 900, 1, 0)" to "title = 'T2'"
+                "INSERT INTO tasks (id, title, description, isCompleted, categoryId, periodicityInterval, rank) " +
+                    "VALUES (900, 'T', '', 0, 900, 1, 'a0')" to "title = 'T2'"
             ),
-            "task_sections" to ("INSERT INTO task_sections (id, categoryId, name, sortOrder) VALUES (900, 900, 'S', 0)" to "name = 'S2'"),
+            "task_sections" to ("INSERT INTO task_sections (id, categoryId, name, rank) VALUES (900, 900, 'S', 'a0')" to "name = 'S2'"),
             "habits" to (
                 "INSERT INTO habits (id, title, description, isCompleted, habitType, createdDate, completionHistory) " +
                     "VALUES (900, 'H', '', 0, 'BUILD', '2026-01-01T08:00', '')" to "title = 'H2'"
@@ -209,9 +209,30 @@ class MutationJournalTest {
             val ids = List(3) { tasks.insertTask(Task(title = "T$it", description = "", categoryId = categoryId)) }
             val before = ids.associate { tasks.getTaskById(it)!!.uid to pendingFor(tasks.getTaskById(it)!!.uid).single().seq }
 
-            database.openHelper.writableDatabase.execSQL("UPDATE tasks SET sortOrder = sortOrder + 1")
+            database.openHelper.writableDatabase.execSQL("UPDATE tasks SET rank = rank || 'z'")
 
             before.forEach { (uid, seq) -> assertThat(pendingFor(uid).single().seq).isGreaterThan(seq) }
+        }
+
+    @Test
+    fun singleRowRankUpdateJournalsOnlyTheMovedTask() =
+        runTest {
+            val categoryId = categories.insertCategory(Category(name = "Work"))
+            val idA = tasks.insertTask(Task(title = "A", description = "", categoryId = categoryId, rank = "a0"))
+            val idB = tasks.insertTask(Task(title = "B", description = "", categoryId = categoryId, rank = "a1"))
+            val idC = tasks.insertTask(Task(title = "C", description = "", categoryId = categoryId, rank = "a2"))
+            val uidA = tasks.getTaskById(idA)!!.uid
+            val uidB = tasks.getTaskById(idB)!!.uid
+            val uidC = tasks.getTaskById(idC)!!.uid
+            val seqBefore = listOf(uidA, uidB, uidC).associateWith { pendingFor(it).single().seq }
+
+            database.taskDao().updateTaskRank(idC, "a0V")
+
+            val changed =
+                listOf(uidA, uidB, uidC).filter { uid ->
+                    pendingFor(uid).single().seq > seqBefore.getValue(uid)
+                }
+            assertThat(changed).containsExactly(uidC)
         }
 
     @Test

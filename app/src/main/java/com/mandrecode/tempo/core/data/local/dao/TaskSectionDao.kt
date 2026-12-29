@@ -10,10 +10,10 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 @Suppress("TooManyFunctions")
 interface TaskSectionDao {
-    @Query("SELECT * FROM task_sections ORDER BY categoryId ASC, sortOrder ASC, id ASC")
+    @Query("SELECT * FROM task_sections ORDER BY categoryId ASC, rank ASC, uid ASC")
     fun getAllSections(): Flow<List<TaskSectionEntity>>
 
-    @Query("SELECT * FROM task_sections WHERE categoryId = :categoryId ORDER BY sortOrder ASC, id ASC")
+    @Query("SELECT * FROM task_sections WHERE categoryId = :categoryId ORDER BY rank ASC, uid ASC")
     suspend fun getSectionsByCategorySync(categoryId: Long): List<TaskSectionEntity>
 
     @Query("SELECT * FROM task_sections WHERE id = :id")
@@ -22,8 +22,8 @@ interface TaskSectionDao {
     @Query("SELECT * FROM task_sections WHERE id IN (:ids)")
     suspend fun getSectionsByIds(ids: List<Long>): List<TaskSectionEntity>
 
-    @Query("SELECT MAX(sortOrder) FROM task_sections WHERE categoryId = :categoryId")
-    suspend fun getMaxSortOrder(categoryId: Long): Int?
+    @Query("SELECT MAX(rank) FROM task_sections WHERE categoryId = :categoryId")
+    suspend fun getMaxRank(categoryId: Long): String?
 
     @Insert
     suspend fun insertSection(section: TaskSectionEntity): Long
@@ -37,10 +37,10 @@ interface TaskSectionDao {
         name: String,
     )
 
-    @Query("UPDATE task_sections SET sortOrder = :sortOrder WHERE id = :id")
-    suspend fun updateSortOrder(
+    @Query("UPDATE task_sections SET rank = :rank WHERE id = :id")
+    suspend fun updateRank(
         id: Long,
-        sortOrder: Int,
+        rank: String,
     )
 
     @Delete

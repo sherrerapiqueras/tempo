@@ -34,14 +34,14 @@ import kotlinx.collections.immutable.toPersistentList
 // and color, which would pin reference images that do not look like the app.
 private val categories =
     listOf(
-        Category(id = 1L, name = "Inbox", icon = "inbox", isDefault = true, sortOrder = 0),
-        Category(id = 2L, name = "Work", color = "color_m3_blue", icon = "work", sortOrder = 1),
+        Category(id = 1L, name = "Inbox", icon = "inbox", isDefault = true, rank = "a0"),
+        Category(id = 2L, name = "Work", color = "color_m3_blue", icon = "work", rank = "a1"),
         Category(
             id = 3L,
             name = "Personal",
             color = "color_m3_green",
             icon = "home",
-            sortOrder = 2,
+            rank = "a2",
         ),
     )
 
@@ -53,7 +53,7 @@ private val editedTask =
         categoryId = 2L,
         priority = Priority.HIGH,
         isCompleted = false,
-        sortOrder = 1,
+        rank = "a1",
     )
 
 private val listTasks =
@@ -64,7 +64,7 @@ private val listTasks =
             title = "Book dentist appointment",
             description = "",
             categoryId = 2L,
-            sortOrder = 2,
+            rank = "a2",
         ),
         Task(
             id = 3L,
@@ -72,7 +72,7 @@ private val listTasks =
             description = "",
             categoryId = 2L,
             priority = Priority.MEDIUM,
-            sortOrder = 3,
+            rank = "a3",
         ),
     )
 

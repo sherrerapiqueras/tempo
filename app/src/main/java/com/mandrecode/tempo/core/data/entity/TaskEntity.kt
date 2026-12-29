@@ -10,6 +10,7 @@ import com.mandrecode.tempo.core.domain.model.Periodicity
 import com.mandrecode.tempo.core.domain.model.Priority
 import com.mandrecode.tempo.core.domain.model.UNSET_TIMESTAMP
 import com.mandrecode.tempo.core.domain.model.UNSET_UID
+import com.mandrecode.tempo.core.domain.util.FractionalRank
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 
@@ -20,8 +21,8 @@ import kotlinx.datetime.LocalDateTime
         Index("parentTaskId"),
         Index("sectionId"),
         Index(value = ["uid"], unique = true),
-        Index(value = ["categoryId", "parentTaskId", "isCompleted", "sortOrder"]),
-        Index(value = ["parentTaskId", "sortOrder"]),
+        Index(value = ["categoryId", "parentTaskId", "isCompleted", "rank", "uid"]),
+        Index(value = ["parentTaskId", "rank", "uid"]),
         Index("reminderDate"),
         Index(value = ["isCompleted", "parentTaskId", "completedAt"]),
     ],
@@ -42,12 +43,19 @@ data class TaskEntity(
     // The last date the series may have an occurrence on, inclusive (#509). Null means no end.
     val periodicityEndDate: LocalDate? = null,
     val parentTaskId: Long? = null,
-    val sortOrder: Int = 0,
+    @ColumnInfo(defaultValue = "'a0'")
+    val rank: String = FractionalRank.FIRST_KEY,
     val completedAt: LocalDateTime? = null,
     // When this task was archived as part of a periodic-completion flow, this id points to
     // the spawned next-occurrence task. Used to roll back the spawn (and restore recurrence
     // fields from the next instance) when the user unchecks the archived task.
     val nextInstanceId: Long? = null,
+    /**
+     * Monotonic epoch incremented when detaching an already-synced periodic spawn so a later
+     * re-completion derives a distinct deterministic UUIDv5 (#659).
+     */
+    @ColumnInfo(defaultValue = "0")
+    val spawnEpoch: Int = 0,
     // The task's section inside its category (#61), or null when unsectioned. Only meaningful
     // for top-level tasks; cleared whenever the task changes category.
     val sectionId: Long? = null,

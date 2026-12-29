@@ -7,6 +7,7 @@ import androidx.room.PrimaryKey
 import com.mandrecode.tempo.core.domain.model.DEFAULT_INBOX_UID
 import com.mandrecode.tempo.core.domain.model.UNSET_TIMESTAMP
 import com.mandrecode.tempo.core.domain.model.UNSET_UID
+import com.mandrecode.tempo.core.domain.util.FractionalRank
 
 @Entity(
     tableName = "categories",
@@ -19,7 +20,8 @@ data class CategoryEntity(
     val color: String? = null,
     val icon: String? = null,
     val isDefault: Boolean = false,
-    val sortOrder: Int = 0,
+    @ColumnInfo(defaultValue = "'a0'")
+    val rank: String = FractionalRank.FIRST_KEY,
     /**
      * Whether this category's list is split into sections (#61). Off by default: opt-in. The SQL
      * default matters as much as the Kotlin one: raw inserts that predate the column, such as the
@@ -52,6 +54,6 @@ val DEFAULT_INBOX_CATEGORY_ENTITY =
         name = "Inbox",
         icon = "inbox",
         isDefault = true,
-        sortOrder = -1,
+        rank = FractionalRank.FIRST_KEY,
         uid = DEFAULT_INBOX_UID,
     )

@@ -253,7 +253,7 @@ internal fun TasksViewModel.loadData() {
                     }
                 }
 
-            val subtaskComparator = compareBy<Task> { it.sortOrder }.thenBy { it.id }
+            val subtaskComparator = compareBy<Task>({ it.rank }, { it.uid }, { it.id })
             val subtasksMap: ImmutableMap<Long, ImmutableList<Task>> =
                 rawSubtasksByParent
                     .mapValues { (_, subtasks) ->

@@ -600,9 +600,9 @@ class TasksViewModelTest {
     @Test
     fun `reorderTasks performs batch update`() =
         runTest {
-            val task1 = Task(id = 1, title = "Task 1", description = "", sortOrder = 1)
-            val task2 = Task(id = 2, title = "Task 2", description = "", sortOrder = 2)
-            val task3 = Task(id = 3, title = "Task 3", description = "", sortOrder = 3)
+            val task1 = Task(id = 1, title = "Task 1", description = "", rank = "a1")
+            val task2 = Task(id = 2, title = "Task 2", description = "", rank = "a2")
+            val task3 = Task(id = 3, title = "Task 3", description = "", rank = "a3")
             val tasks = listOf(task1, task2, task3)
 
             // Move Task 1 (index 0) to end (index 2) -> 2, 3, 1
@@ -615,9 +615,9 @@ class TasksViewModelTest {
     @Test
     fun `reorderSubtasks delegates to reorder use case`() =
         runTest {
-            val subtask1 = Task(id = 10, title = "Sub 1", description = "", parentTaskId = 1, sortOrder = 0)
-            val subtask2 = Task(id = 11, title = "Sub 2", description = "", parentTaskId = 1, sortOrder = 1)
-            val subtask3 = Task(id = 12, title = "Sub 3", description = "", parentTaskId = 1, sortOrder = 2)
+            val subtask1 = Task(id = 10, title = "Sub 1", description = "", parentTaskId = 1, rank = "a0")
+            val subtask2 = Task(id = 11, title = "Sub 2", description = "", parentTaskId = 1, rank = "a1")
+            val subtask3 = Task(id = 12, title = "Sub 3", description = "", parentTaskId = 1, rank = "a2")
             val subtasks = listOf(subtask1, subtask2, subtask3)
 
             viewModel.onEvent(TasksContract.UiEvent.ReorderSubtasks(0, 2, subtasks))
@@ -1551,7 +1551,7 @@ class TasksViewModelTest {
                     isCompleted = true,
                     completedAt = date1,
                     categoryId = TEST_INBOX_CATEGORY.id,
-                    sortOrder = 0,
+                    rank = "a0",
                 )
             val taskToday2 =
                 Task(
@@ -1561,7 +1561,7 @@ class TasksViewModelTest {
                     isCompleted = true,
                     completedAt = date2,
                     categoryId = TEST_INBOX_CATEGORY.id,
-                    sortOrder = 1,
+                    rank = "a1",
                 )
             val taskYesterday =
                 Task(
@@ -1571,7 +1571,7 @@ class TasksViewModelTest {
                     isCompleted = true,
                     completedAt = date3,
                     categoryId = TEST_INBOX_CATEGORY.id,
-                    sortOrder = 2,
+                    rank = "a2",
                 )
             val taskNoDate =
                 Task(
@@ -1581,7 +1581,7 @@ class TasksViewModelTest {
                     isCompleted = true,
                     completedAt = null,
                     categoryId = TEST_INBOX_CATEGORY.id,
-                    sortOrder = 3,
+                    rank = "a3",
                 )
 
             coEvery { taskRepository.getAllTasks() } returns
@@ -1622,7 +1622,7 @@ class TasksViewModelTest {
                     isCompleted = true,
                     priority = Priority.HIGH,
                     categoryId = TEST_INBOX_CATEGORY.id,
-                    sortOrder = 0,
+                    rank = "a0",
                 )
             val taskMedium =
                 Task(
@@ -1632,7 +1632,7 @@ class TasksViewModelTest {
                     isCompleted = true,
                     priority = Priority.MEDIUM,
                     categoryId = TEST_INBOX_CATEGORY.id,
-                    sortOrder = 1,
+                    rank = "a1",
                 )
             val taskLow =
                 Task(
@@ -1642,7 +1642,7 @@ class TasksViewModelTest {
                     isCompleted = true,
                     priority = Priority.LOW,
                     categoryId = TEST_INBOX_CATEGORY.id,
-                    sortOrder = 2,
+                    rank = "a2",
                 )
             val taskNoPriority =
                 Task(
@@ -1652,7 +1652,7 @@ class TasksViewModelTest {
                     isCompleted = true,
                     priority = null,
                     categoryId = TEST_INBOX_CATEGORY.id,
-                    sortOrder = 3,
+                    rank = "a3",
                 )
 
             coEvery { taskRepository.getAllTasks() } returns
@@ -1689,7 +1689,7 @@ class TasksViewModelTest {
                     description = "",
                     isCompleted = true,
                     categoryId = TEST_INBOX_CATEGORY.id,
-                    sortOrder = 0,
+                    rank = "a0",
                 )
             val task2 =
                 Task(
@@ -1698,7 +1698,7 @@ class TasksViewModelTest {
                     description = "",
                     isCompleted = true,
                     categoryId = TEST_INBOX_CATEGORY.id,
-                    sortOrder = 1,
+                    rank = "a1",
                 )
 
             coEvery { taskRepository.getAllTasks() } returns flowOf(listOf(task1, task2))
@@ -1728,7 +1728,7 @@ class TasksViewModelTest {
                     description = "",
                     isCompleted = true,
                     categoryId = TEST_INBOX_CATEGORY.id,
-                    sortOrder = 0,
+                    rank = "a0",
                 )
             val task2 =
                 Task(
@@ -1737,7 +1737,7 @@ class TasksViewModelTest {
                     description = "",
                     isCompleted = true,
                     categoryId = TEST_INBOX_CATEGORY.id,
-                    sortOrder = 1,
+                    rank = "a1",
                 )
 
             coEvery { taskRepository.getAllTasks() } returns flowOf(listOf(task1, task2))
@@ -2193,7 +2193,7 @@ class TasksViewModelTest {
                     title = "Task 1",
                     description = "",
                     categoryId = TEST_INBOX_CATEGORY.id,
-                    sortOrder = 0,
+                    rank = "a0",
                 )
             val task2 =
                 Task(
@@ -2201,7 +2201,7 @@ class TasksViewModelTest {
                     title = "Task 2",
                     description = "",
                     categoryId = TEST_INBOX_CATEGORY.id,
-                    sortOrder = 1,
+                    rank = "a1",
                 )
 
             coEvery { taskRepository.getAllTasks() } returns
@@ -2233,15 +2233,15 @@ class TasksViewModelTest {
                     priority = Priority.HIGH,
                     reminderDate = sameMoment,
                     categoryId = TEST_INBOX_CATEGORY.id,
-                    sortOrder = 0,
+                    rank = "a0",
                 )
-            val tiedSecond = tiedFirst.copy(id = 2, title = "Tied second", sortOrder = 1)
+            val tiedSecond = tiedFirst.copy(id = 2, title = "Tied second", rank = "a1")
             val distinguishable =
                 tiedFirst.copy(
                     id = 3,
                     title = "Due later",
                     reminderDate = LocalDateTime(2025, 6, 2, 9, 0),
-                    sortOrder = 2,
+                    rank = "a2",
                 )
 
             coEvery { taskRepository.getAllTasks() } returns
@@ -2272,11 +2272,11 @@ class TasksViewModelTest {
                     description = "",
                     priority = Priority.HIGH,
                     categoryId = TEST_INBOX_CATEGORY.id,
-                    sortOrder = 0,
+                    rank = "a0",
                 )
-            val task2 = task1.copy(id = 2, title = "Task 2", priority = null, sortOrder = 1)
+            val task2 = task1.copy(id = 2, title = "Task 2", priority = null, rank = "a1")
             val completed =
-                task1.copy(id = 3, title = "Done", isCompleted = true, sortOrder = 2)
+                task1.copy(id = 3, title = "Done", isCompleted = true, rank = "a2")
 
             coEvery { taskRepository.getAllTasks() } returns
                 flowOf(listOf(task1, task2, completed))
@@ -2614,15 +2614,15 @@ class TasksViewModelTest {
     fun `sharing a task emits ShareTask effect with live edits and ordered subtasks across categories`() =
         runTest {
             val inbox = TEST_INBOX_CATEGORY
-            val work = Category(id = 2L, name = "Work", sortOrder = 1)
+            val work = Category(id = 2L, name = "Work", rank = "a1")
             val parent = Task(id = 10L, title = "Old title", description = "Old desc", categoryId = work.id)
             val tasks =
                 listOf(
                     parent,
-                    shareSubtask(id = 11L, title = "Eggs", isCompleted = true, parentId = 10L, sortOrder = 2),
-                    shareSubtask(id = 13L, title = "Bread", isCompleted = false, parentId = 10L, sortOrder = 1),
-                    shareSubtask(id = 12L, title = "Milk", isCompleted = false, parentId = 10L, sortOrder = 1),
-                    shareSubtask(id = 14L, title = "Other", isCompleted = false, parentId = 99L, sortOrder = 0),
+                    shareSubtask(id = 11L, title = "Eggs", isCompleted = true, parentId = 10L, rank = "a2"),
+                    shareSubtask(id = 13L, title = "Bread", isCompleted = false, parentId = 10L, rank = "a1"),
+                    shareSubtask(id = 12L, title = "Milk", isCompleted = false, parentId = 10L, rank = "a1"),
+                    shareSubtask(id = 14L, title = "Other", isCompleted = false, parentId = 99L, rank = "a0"),
                 )
             coEvery { categoryRepository.getAllCategories() } returns flowOf(listOf(inbox, work))
             coEvery { taskRepository.getAllTasks() } returns flowOf(tasks)
@@ -2666,7 +2666,7 @@ class TasksViewModelTest {
         title: String,
         isCompleted: Boolean,
         parentId: Long,
-        sortOrder: Int,
+        rank: String,
     ) = Task(
         id = id,
         title = title,
@@ -2674,7 +2674,7 @@ class TasksViewModelTest {
         isCompleted = isCompleted,
         categoryId = 2L,
         parentTaskId = parentId,
-        sortOrder = sortOrder,
+        rank = rank,
     )
 
     @Test

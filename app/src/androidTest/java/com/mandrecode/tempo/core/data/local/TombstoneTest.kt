@@ -123,9 +123,9 @@ class TombstoneTest {
         runTest {
             // A uid is unique per table, not across tables: an explicit restore could reuse one.
             val db = database.openHelper.writableDatabase
-            db.execSQL("INSERT INTO categories (id, name, isDefault, sortOrder, uid) VALUES (50, 'C', 0, 0, '$SHARED_UID')")
+            db.execSQL("INSERT INTO categories (id, name, isDefault, rank, uid) VALUES (50, 'C', 0, 'a0', '$SHARED_UID')")
             db.execSQL(
-                "INSERT INTO task_sections (id, categoryId, name, sortOrder, uid) VALUES (60, 50, 'S', 0, '$SHARED_UID')",
+                "INSERT INTO task_sections (id, categoryId, name, rank, uid) VALUES (60, 50, 'S', 'a0', '$SHARED_UID')",
             )
 
             db.execSQL("DELETE FROM categories WHERE id = 50")
@@ -134,7 +134,7 @@ class TombstoneTest {
                 .containsExactly("categories", "task_sections")
 
             // Restoring one kind clears only its own tombstone.
-            db.execSQL("INSERT INTO categories (id, name, isDefault, sortOrder, uid) VALUES (50, 'C', 0, 0, '$SHARED_UID')")
+            db.execSQL("INSERT INTO categories (id, name, isDefault, rank, uid) VALUES (50, 'C', 0, 'a0', '$SHARED_UID')")
             assertThat(database.tombstoneDao().get(SHARED_UID, "categories")).isNull()
             assertThat(database.tombstoneDao().get(SHARED_UID, "task_sections")).isNotNull()
         }
@@ -162,6 +162,25 @@ class TombstoneTest {
                 reopened.close()
                 context.deleteDatabase(name)
             }
+        }
+
+    @Test
+    fun tombstoneSyncedAtDefaultsNullAndMarkSyncedFlipsIsSynced() =
+        runTest {
+            val categoryId = categories.insertCategory(Category(name = "Work"))
+            val taskId = tasks.insertTask(Task(title = "Sync me", description = "", categoryId = categoryId))
+            val uid = tasks.getTaskById(taskId)!!.uid
+
+            tasks.deleteTaskWithSnapshot(taskId)
+            val dao = database.tombstoneDao()
+            val stored = dao.get(uid, "tasks")
+            assertThat(stored).isNotNull()
+            assertThat(stored!!.syncedAt).isNull()
+            assertThat(dao.isSynced(uid, "tasks")).isFalse()
+
+            dao.markSynced(uid, "tasks", 1_700_000_000_000L)
+            assertThat(dao.get(uid, "tasks")!!.syncedAt).isEqualTo(1_700_000_000_000L)
+            assertThat(dao.isSynced(uid, "tasks")).isTrue()
         }
 
     private companion object {

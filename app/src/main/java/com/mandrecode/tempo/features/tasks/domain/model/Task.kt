@@ -6,6 +6,7 @@ import com.mandrecode.tempo.core.domain.model.Periodicity
 import com.mandrecode.tempo.core.domain.model.Priority
 import com.mandrecode.tempo.core.domain.model.UNSET_TIMESTAMP
 import com.mandrecode.tempo.core.domain.model.UNSET_UID
+import com.mandrecode.tempo.core.domain.util.FractionalRank
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 
@@ -27,7 +28,7 @@ data class Task(
      */
     val periodicityEndDate: LocalDate? = null,
     val parentTaskId: Long? = null,
-    val sortOrder: Int = 0,
+    val rank: String = FractionalRank.FIRST_KEY,
     val completedAt: LocalDateTime? = null,
     /**
      * When this task was archived as part of a periodic-completion flow, points to the
@@ -35,6 +36,11 @@ data class Task(
      * (delete next instance, restore recurrence) when the user unchecks the archived task.
      */
     val nextInstanceId: Long? = null,
+    /**
+     * Monotonic epoch incremented when detaching an already-synced periodic spawn so a future
+     * re-completion derives a distinct deterministic UUIDv5 (#659).
+     */
+    val spawnEpoch: Int = 0,
     /**
      * Whether any file is attached (#380), for the card's paperclip. Read from the attachments
      * table when tasks are loaded, never stored on the task itself.
@@ -56,15 +62,27 @@ data class Task(
      * This record saved as a *new* one: no local id and no identity, so the database assigns both.
      * Any copy that becomes another row must go through here — reusing the source's uid fails (#30).
      */
-    fun asNew(): Task = copy(id = 0, uid = UNSET_UID, createdAt = UNSET_TIMESTAMP, updatedAt = UNSET_TIMESTAMP)
+    fun asNew(): Task =
+        copy(
+            id = 0,
+            uid = UNSET_UID,
+            spawnEpoch = 0,
+            createdAt = UNSET_TIMESTAMP,
+            updatedAt = UNSET_TIMESTAMP,
+        )
 
     /** The next occurrence of this series, as a new task due on [reminderDate]. */
-    fun asNextOccurrence(reminderDate: LocalDateTime): Task =
+    fun asNextOccurrence(
+        reminderDate: LocalDateTime,
+        uid: String = UNSET_UID,
+    ): Task =
         asNew().copy(
+            uid = uid,
             isCompleted = false,
             completedAt = null,
             reminderDate = reminderDate,
             nextInstanceId = null,
+            spawnEpoch = 0,
         )
 
     /** This task as a one-off: only the latest occurrence of a series holds these fields. */

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
+import com.mandrecode.tempo.core.domain.util.FractionalRank
 import com.mandrecode.tempo.core.ui.theme.TempoTheme
 import com.mandrecode.tempo.features.tasks.TEST_INBOX_CATEGORY
 import com.mandrecode.tempo.features.tasks.domain.model.Category
@@ -41,17 +42,19 @@ class TasksCategoryScrollTest {
         prefix: String,
         idOffset: Long,
         count: Int = taskCount,
-    ): ImmutableList<Task> =
-        (1..count)
+    ): ImmutableList<Task> {
+        val ranks = FractionalRank.generateNKeys(count)
+        return (1..count)
             .map { index ->
                 Task(
                     id = idOffset + index,
                     title = "%s %02d".format(prefix, index),
                     description = "",
                     categoryId = category.id,
-                    sortOrder = index,
+                    rank = ranks[index - 1],
                 )
             }.toPersistentList()
+    }
 
     private fun flatState(
         category: Category,

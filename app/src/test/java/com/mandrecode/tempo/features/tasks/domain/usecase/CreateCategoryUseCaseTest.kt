@@ -19,6 +19,7 @@ class CreateCategoryUseCaseTest {
     fun setup() {
         categoryRepository = mockk(relaxed = true)
         coEvery { categoryRepository.getCategoryByName(any()) } returns null
+        coEvery { categoryRepository.getMaxRank() } returns null
         useCase = CreateCategoryUseCase(categoryRepository)
     }
 

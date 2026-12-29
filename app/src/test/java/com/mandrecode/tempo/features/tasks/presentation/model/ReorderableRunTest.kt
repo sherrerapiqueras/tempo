@@ -106,6 +106,6 @@ class ReorderableRunTest {
         description = "",
         priority = priority,
         reminderDate = reminderDate,
-        sortOrder = id.toInt(),
+        rank = "a$id",
     )
 }

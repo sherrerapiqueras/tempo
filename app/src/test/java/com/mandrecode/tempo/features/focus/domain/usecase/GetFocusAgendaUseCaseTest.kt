@@ -43,14 +43,14 @@ class GetFocusAgendaUseCaseTest {
         hour: Int = 9,
         isCompleted: Boolean = false,
         parentTaskId: Long? = null,
-        sortOrder: Int = 0,
+        rank: String = "a0",
     ) = Task(
         id = id,
         title = "Task $id",
         description = "",
         isCompleted = isCompleted,
         parentTaskId = parentTaskId,
-        sortOrder = sortOrder,
+        rank = rank,
         reminderDate = date?.let { LocalDateTime(it, LocalTime(hour, 0)) },
     )
 
@@ -144,9 +144,9 @@ class GetFocusAgendaUseCaseTest {
                     listOf(
                         task(1, today),
                         // As the task query hands them over: descending id, so last step first.
-                        task(4, null, parentTaskId = 1, sortOrder = 2),
-                        task(3, null, parentTaskId = 1, sortOrder = 1),
-                        task(2, null, parentTaskId = 1, sortOrder = 0),
+                        task(4, null, parentTaskId = 1, rank = "a2"),
+                        task(3, null, parentTaskId = 1, rank = "a1"),
+                        task(2, null, parentTaskId = 1, rank = "a0"),
                     ),
             ) {
                 val entry = it.today.single() as FocusAgendaItem.TaskEntry

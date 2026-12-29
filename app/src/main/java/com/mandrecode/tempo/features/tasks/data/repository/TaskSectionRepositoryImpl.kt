@@ -6,6 +6,8 @@ import com.mandrecode.tempo.core.data.local.TempoDatabase
 import com.mandrecode.tempo.core.data.local.dao.TaskDao
 import com.mandrecode.tempo.core.data.local.dao.TaskSectionDao
 import com.mandrecode.tempo.core.di.IoDispatcher
+import com.mandrecode.tempo.core.domain.model.UNSET_TIMESTAMP
+import com.mandrecode.tempo.core.domain.util.FractionalRank
 import com.mandrecode.tempo.features.tasks.data.mapper.toDomain
 import com.mandrecode.tempo.features.tasks.data.mapper.toEntity
 import com.mandrecode.tempo.features.tasks.domain.model.SectionDeletionSnapshot
@@ -16,6 +18,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import java.util.UUID
 import javax.inject.Inject
 
 class TaskSectionRepositoryImpl
@@ -45,27 +48,34 @@ class TaskSectionRepositoryImpl
             afterSectionId: Long?,
         ): Long =
             database.withTransaction {
-                val nextSortOrder = (sectionDao.getMaxSortOrder(categoryId) ?: -1) + 1
-                val id =
-                    sectionDao.insertSection(
-                        TaskSectionEntity(categoryId = categoryId, name = name, sortOrder = nextSortOrder),
-                    )
-                if (afterSectionId != null) {
-                    val ordered = sectionDao.getSectionsByCategorySync(categoryId).toMutableList()
-                    val anchorIndex = ordered.indexOfFirst { it.id == afterSectionId }
-                    val insertedIndex = ordered.indexOfFirst { it.id == id }
-                    if (anchorIndex >= 0 && insertedIndex >= 0) {
-                        val inserted = ordered.removeAt(insertedIndex)
-                        val targetIndex = ordered.indexOfFirst { it.id == afterSectionId } + 1
-                        ordered.add(targetIndex, inserted)
-                        ordered.forEachIndexed { index, section ->
-                            if (section.sortOrder != index) {
-                                sectionDao.updateSortOrder(section.id, index)
-                            }
-                        }
+                val existing = sectionDao.getSectionsByCategorySync(categoryId)
+                val anchorIndex = afterSectionId?.let { target -> existing.indexOfFirst { it.id == target } } ?: -1
+                if (anchorIndex >= 0) {
+                    val prev = existing[anchorIndex].rank
+                    val next = existing.getOrNull(anchorIndex + 1)?.rank
+                    val candidate = FractionalRank.tryBetweenOrNull(prev, next)
+                    if (candidate != null) {
+                        return@withTransaction sectionDao.insertSection(
+                            TaskSectionEntity(categoryId = categoryId, name = name, rank = candidate),
+                        )
                     }
+                    // Collision or length guard: rebalance existing sections around the new slot
+                    // before inserting so the new section is written once with its final rank.
+                    val ranks = FractionalRank.generateNKeys(existing.size + 1)
+                    val insertSlot = anchorIndex + 1
+                    existing.forEachIndexed { index, section ->
+                        val targetRank = ranks[if (index < insertSlot) index else index + 1]
+                        if (section.rank != targetRank) sectionDao.updateRank(section.id, targetRank)
+                    }
+                    sectionDao.insertSection(
+                        TaskSectionEntity(categoryId = categoryId, name = name, rank = ranks[insertSlot]),
+                    )
+                } else {
+                    val nextRank = FractionalRank.after(existing.lastOrNull()?.rank)
+                    sectionDao.insertSection(
+                        TaskSectionEntity(categoryId = categoryId, name = name, rank = nextRank),
+                    )
                 }
-                id
             }
 
         override suspend fun renameSection(
@@ -73,9 +83,14 @@ class TaskSectionRepositoryImpl
             name: String,
         ) = sectionDao.renameSection(id, name)
 
-        override suspend fun updateSortOrders(orderedIds: List<Long>) {
+        override suspend fun updateRank(
+            id: Long,
+            rank: String,
+        ) = sectionDao.updateRank(id, rank)
+
+        override suspend fun updateRanks(ranks: Map<Long, String>) {
             database.withTransaction {
-                orderedIds.forEachIndexed { index, id -> sectionDao.updateSortOrder(id, index) }
+                ranks.forEach { (id, rank) -> sectionDao.updateRank(id, rank) }
             }
         }
 
@@ -91,7 +106,21 @@ class TaskSectionRepositoryImpl
         override suspend fun restoreDeletedSection(snapshot: SectionDeletionSnapshot) {
             database.withTransaction {
                 if (sectionDao.getSectionById(snapshot.section.id) == null) {
-                    sectionDao.insertSection(snapshot.section.toEntity())
+                    val raw = snapshot.section.toEntity()
+                    val isSynced =
+                        raw.uid.isNotEmpty() &&
+                            database.tombstoneDao().isSynced(raw.uid, TABLE_TASK_SECTIONS)
+                    val entity =
+                        if (isSynced) {
+                            raw.copy(
+                                uid = UUID.randomUUID().toString(),
+                                createdAt = UNSET_TIMESTAMP,
+                                updatedAt = UNSET_TIMESTAMP,
+                            )
+                        } else {
+                            raw
+                        }
+                    sectionDao.insertSection(entity)
                 }
                 if (snapshot.taskIds.isNotEmpty()) {
                     // Tasks that left the category (or were deleted) in the meantime stay as they are.
@@ -115,14 +144,25 @@ class TaskSectionRepositoryImpl
                     taskDao
                         .getActiveTopLevelTasksInSection(task.categoryId, sectionId)
                         .filterNot { it.id == taskId }
-                val ordered = others.toMutableList().apply { add(index.coerceIn(0, others.size), task) }
-                val base = ordered.minOfOrNull { it.sortOrder } ?: 0
-                ordered.forEachIndexed { position, entity ->
-                    val newSortOrder = base + position
-                    if (entity.id == taskId || entity.sortOrder != newSortOrder) {
-                        taskDao.updateTaskSectionAndSortOrder(entity.id, sectionId, newSortOrder)
+                val targetIndex = index.coerceIn(0, others.size)
+                val prev = others.getOrNull(targetIndex - 1)?.rank
+                val next = others.getOrNull(targetIndex)?.rank
+                val candidate = FractionalRank.tryBetweenOrNull(prev, next)
+                if (candidate != null) {
+                    taskDao.updateTaskSectionAndRank(taskId, sectionId, candidate)
+                } else {
+                    val ordered = others.toMutableList().apply { add(targetIndex, task) }
+                    val ranks = FractionalRank.rebalanceSlice(ordered.map { it.rank }, ordered.size)
+                    ordered.zip(ranks).forEach { (entity, newRank) ->
+                        if (entity.id == taskId || entity.rank != newRank) {
+                            taskDao.updateTaskSectionAndRank(entity.id, sectionId, newRank)
+                        }
                     }
                 }
                 true
             }
+
+        private companion object {
+            const val TABLE_TASK_SECTIONS = "task_sections"
+        }
     }

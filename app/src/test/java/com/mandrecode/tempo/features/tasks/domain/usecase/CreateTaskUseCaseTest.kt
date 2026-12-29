@@ -27,7 +27,8 @@ class CreateTaskUseCaseTest {
     fun setup() {
         taskRepository = mockk(relaxed = true)
         taskReminderScheduler = mockk(relaxed = true)
-        coEvery { taskRepository.getMaxSortOrder(any()) } returns 0
+        coEvery { taskRepository.getMaxRank(any()) } returns null
+        coEvery { taskRepository.getMaxSubtaskRank(any()) } returns null
         coEvery { taskRepository.insertTask(any()) } returns 1L
         coEvery { taskReminderScheduler.schedule(any()) } returns ScheduleResult.Skipped
 
@@ -175,10 +176,10 @@ class CreateTaskUseCaseTest {
         }
 
     @Test
-    fun `creating subtask uses parent max sort order`() =
+    fun `creating subtask appends rank after parent max subtask rank`() =
         runTest {
             coEvery { taskRepository.getTaskById(10L) } returns topLevelTask(10L)
-            coEvery { taskRepository.getMaxSubtaskSortOrder(10L) } returns 5
+            coEvery { taskRepository.getMaxSubtaskRank(10L) } returns "a5"
 
             val taskSlot = slot<Task>()
             coEvery { taskRepository.insertTask(capture(taskSlot)) } returns 2L
@@ -193,9 +194,9 @@ class CreateTaskUseCaseTest {
             val result = useCase(subtask)
 
             assertThat(result).isInstanceOf(CreateTaskUseCase.Result.Success::class.java)
-            assertThat(taskSlot.captured.sortOrder).isEqualTo(6)
-            coVerify(exactly = 0) { taskRepository.getMaxSortOrder(any()) }
-            coVerify { taskRepository.getMaxSubtaskSortOrder(10L) }
+            assertThat(taskSlot.captured.rank).isGreaterThan("a5")
+            coVerify(exactly = 0) { taskRepository.getMaxRank(any()) }
+            coVerify { taskRepository.getMaxSubtaskRank(10L) }
         }
 
     /**
@@ -208,7 +209,7 @@ class CreateTaskUseCaseTest {
             coEvery { taskRepository.getTaskById(20L) } returns
                 topLevelTask(20L).copy(parentTaskId = 10L)
             coEvery { taskRepository.getTaskById(10L) } returns topLevelTask(10L)
-            coEvery { taskRepository.getMaxSubtaskSortOrder(10L) } returns 2
+            coEvery { taskRepository.getMaxSubtaskRank(10L) } returns "a2"
 
             val taskSlot = slot<Task>()
             coEvery { taskRepository.insertTask(capture(taskSlot)) } returns 3L
@@ -216,8 +217,8 @@ class CreateTaskUseCaseTest {
             useCase(Task(title = "Step", description = "", parentTaskId = 20L))
 
             assertThat(taskSlot.captured.parentTaskId).isEqualTo(10L)
-            assertThat(taskSlot.captured.sortOrder).isEqualTo(3)
-            coVerify(exactly = 0) { taskRepository.getMaxSubtaskSortOrder(20L) }
+            assertThat(taskSlot.captured.rank).isGreaterThan("a2")
+            coVerify(exactly = 0) { taskRepository.getMaxSubtaskRank(20L) }
         }
 
     @Test

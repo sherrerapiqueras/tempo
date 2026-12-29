@@ -7,10 +7,13 @@ import com.mandrecode.tempo.core.domain.model.Periodicity
 import com.mandrecode.tempo.core.domain.model.Priority
 import com.mandrecode.tempo.core.domain.model.ThemeMode
 import com.mandrecode.tempo.core.domain.model.VacationPeriod
+import com.mandrecode.tempo.core.domain.util.FractionalRank
 import com.mandrecode.tempo.features.backup.data.model.BackupFileDto
+import com.mandrecode.tempo.features.backup.data.model.CategoryBackupDto
 import com.mandrecode.tempo.features.backup.data.model.FocusSessionBackupDto
 import com.mandrecode.tempo.features.backup.data.model.SettingsBackupDto
 import com.mandrecode.tempo.features.backup.data.model.TaskBackupDto
+import com.mandrecode.tempo.features.backup.data.model.TaskSectionBackupDto
 import com.mandrecode.tempo.features.backup.data.model.VacationPeriodBackupDto
 import com.mandrecode.tempo.features.backup.domain.model.BackupData
 import com.mandrecode.tempo.features.backup.domain.model.BackupSettings
@@ -29,7 +32,7 @@ import org.junit.Test
 
 class BackupMapperTest {
     private val workCategory =
-        Category(id = 1, name = "Work", color = "red", icon = "star", sortOrder = 2, sectionsEnabled = true)
+        Category(id = 1, name = "Work", color = "red", icon = "star", rank = "a2", sectionsEnabled = true)
 
     @Test
     fun `domain to dto to domain round trip preserves every field`() {
@@ -62,13 +65,14 @@ class BackupMapperTest {
                         monthDayOption = MonthDayOption.LAST_DAY,
                         periodicityEndDate = LocalDate(2027, 3, 31),
                         parentTaskId = null,
-                        sortOrder = 3,
+                        rank = "a3",
+                        spawnEpoch = 2,
                         completedAt = LocalDateTime(2026, 7, 1, 12, 30),
                         nextInstanceId = 11,
                         sectionId = 4,
                     ),
                 ),
-            sections = listOf(TaskSection(id = 4, categoryId = 1, name = "Q3", sortOrder = 1)),
+            sections = listOf(TaskSection(id = 4, categoryId = 1, name = "Q3", rank = "a1")),
             habits =
                 listOf(
                     Habit(
@@ -120,7 +124,7 @@ class BackupMapperTest {
     fun `minimal data with nulls and defaults round trips unchanged`() {
         val data =
             BackupData(
-                categories = listOf(Category(id = -1, name = "Inbox", isDefault = true, sortOrder = -1)),
+                categories = listOf(Category(id = -1, name = "Inbox", isDefault = true, rank = "a0")),
                 tasks = listOf(Task(id = 1, title = "Bare", description = "", categoryId = -1)),
                 habits =
                     listOf(
@@ -266,5 +270,141 @@ class BackupMapperTest {
     @Test
     fun `a file written before saved sessions existed decodes with none`() {
         assertThat(BackupFileDto(schemaVersion = 1).toDomain().focusSessions).isEmpty()
+    }
+
+    @Test
+    fun `importing legacy backup without rank derives strictly increasing ranks from sortOrder and id`() {
+        val dto =
+            BackupFileDto(
+                schemaVersion = 2,
+                categories =
+                    listOf(
+                        CategoryBackupDto(id = 2, name = "Work", sortOrder = 1, rank = null),
+                        CategoryBackupDto(id = 1, name = "Inbox", isDefault = true, sortOrder = 0, rank = null),
+                        CategoryBackupDto(id = 3, name = "Personal", sortOrder = 1, rank = null),
+                    ),
+                taskSections =
+                    listOf(
+                        TaskSectionBackupDto(id = 20, categoryId = 2, name = "Later", sortOrder = 2, rank = null),
+                        TaskSectionBackupDto(id = 10, categoryId = 2, name = "Now", sortOrder = 0, rank = null),
+                    ),
+                tasks =
+                    listOf(
+                        TaskBackupDto(id = 102, title = "Second", categoryId = 2, sortOrder = 5, rank = null),
+                        TaskBackupDto(id = 101, title = "First", categoryId = 2, sortOrder = 5, rank = null),
+                        TaskBackupDto(id = 100, title = "Zero", categoryId = 2, sortOrder = 1, rank = null),
+                    ),
+            )
+
+        val domain = dto.toDomain()
+
+        val catRanks = domain.categories.sortedBy { it.rank }.map { it.id }
+        assertThat(catRanks).containsExactly(1L, 2L, 3L).inOrder()
+        assertThat(domain.categories.all { FractionalRank.isValid(it.rank) }).isTrue()
+
+        val secRanks = domain.sections.sortedBy { it.rank }.map { it.id }
+        assertThat(secRanks).containsExactly(10L, 20L).inOrder()
+        assertThat(domain.sections.all { FractionalRank.isValid(it.rank) }).isTrue()
+
+        val taskRanks = domain.tasks.sortedBy { it.rank }.map { it.id }
+        assertThat(taskRanks).containsExactly(100L, 101L, 102L).inOrder()
+        assertThat(domain.tasks.all { FractionalRank.isValid(it.rank) }).isTrue()
+        assertThat(domain.tasks.all { it.spawnEpoch == 0 }).isTrue()
+    }
+
+    @Test
+    fun `export emits both rank and derived dense sortOrder`() {
+        val data =
+            BackupData(
+                categories =
+                    listOf(
+                        Category(id = 2, name = "B", rank = "a5"),
+                        Category(id = 1, name = "A", rank = "a1"),
+                    ),
+                sections =
+                    listOf(
+                        TaskSection(id = 20, categoryId = 2, name = "S2", rank = "a9"),
+                        TaskSection(id = 10, categoryId = 2, name = "S1", rank = "a2"),
+                    ),
+                tasks =
+                    listOf(
+                        Task(id = 102, title = "T2", description = "", categoryId = 2, rank = "b00"),
+                        Task(id = 101, title = "T1", description = "", categoryId = 2, rank = "a0"),
+                    ),
+                habits = emptyList(),
+                habitChains = emptyList(),
+                chainMemberships = emptyList(),
+            )
+
+        val dto = data.toDto(schemaVersion = 2, appVersion = "2.0.0", exportedAt = LocalDateTime(2026, 12, 1, 9, 0))
+
+        assertThat(dto.categories.associate { it.id to (it.rank to it.sortOrder) })
+            .containsExactlyEntriesIn(mapOf(1L to ("a1" to 0), 2L to ("a5" to 1)))
+        assertThat(dto.taskSections.associate { it.id to (it.rank to it.sortOrder) })
+            .containsExactlyEntriesIn(mapOf(10L to ("a2" to 0), 20L to ("a9" to 1)))
+        assertThat(dto.tasks.associate { it.id to (it.rank to it.sortOrder) })
+            .containsExactlyEntriesIn(mapOf(101L to ("a0" to 0), 102L to ("b00" to 1)))
+    }
+
+    @Test
+    fun `hand-edited invalid ranks fall back to sortOrder and negative spawnEpoch clamps to zero`() {
+        val dto =
+            BackupFileDto(
+                schemaVersion = 2,
+                categories =
+                    listOf(
+                        CategoryBackupDto(id = 1, name = "A", sortOrder = 0, rank = "1"),
+                        CategoryBackupDto(id = 2, name = "B", sortOrder = 1, rank = "b0"),
+                    ),
+                tasks =
+                    listOf(
+                        TaskBackupDto(
+                            id = 10,
+                            title = "First",
+                            categoryId = 1,
+                            sortOrder = 0,
+                            rank = "a00",
+                            spawnEpoch = -3,
+                        ),
+                        TaskBackupDto(
+                            id = 11,
+                            title = "Second",
+                            categoryId = 1,
+                            sortOrder = 1,
+                            rank = "!!!",
+                            spawnEpoch = 2,
+                        ),
+                    ),
+            )
+
+        val domain = dto.toDomain()
+
+        assertThat(domain.categories.all { FractionalRank.isValid(it.rank) }).isTrue()
+        assertThat(domain.categories.sortedBy { it.rank }.map { it.id }).containsExactly(1L, 2L).inOrder()
+        assertThat(domain.tasks.all { FractionalRank.isValid(it.rank) }).isTrue()
+        assertThat(domain.tasks.sortedBy { it.rank }.map { it.id }).containsExactly(10L, 11L).inOrder()
+        assertThat(domain.tasks.first { it.id == 10L }.spawnEpoch).isEqualTo(0)
+        assertThat(domain.tasks.first { it.id == 11L }.spawnEpoch).isEqualTo(2)
+    }
+
+    @Test
+    fun `export orders default category first with sortOrder zero even with higher rank`() {
+        val data =
+            BackupData(
+                categories =
+                    listOf(
+                        Category(id = 1, name = "Work", isDefault = false, rank = "a0"),
+                        Category(id = 2, name = "Inbox", isDefault = true, rank = "a9"),
+                    ),
+                tasks = emptyList(),
+                habits = emptyList(),
+                habitChains = emptyList(),
+                chainMemberships = emptyList(),
+            )
+
+        val dto = data.toDto(schemaVersion = 2, appVersion = "2.0.0", exportedAt = LocalDateTime(2026, 12, 1, 9, 0))
+
+        assertThat(dto.categories.associate { it.id to it.sortOrder })
+            .containsExactlyEntriesIn(mapOf(2L to 0, 1L to 1))
     }
 }

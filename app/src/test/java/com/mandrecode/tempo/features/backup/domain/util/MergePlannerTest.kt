@@ -143,39 +143,42 @@ class MergePlannerTest {
     }
 
     @Test
-    fun `inserted top-level tasks are offset past the local max sort order`() {
+    fun `inserted top-level tasks are ordered after the local max rank`() {
         val incoming =
             backupData(
                 categories = listOf(category(id = 1, name = "Work")),
                 tasks =
                     listOf(
-                        task(id = 10, categoryId = 1, title = "A", sortOrder = 0),
-                        task(id = 11, categoryId = 1, title = "B", sortOrder = 1),
+                        task(id = 10, categoryId = 1, title = "A", rank = "a0"),
+                        task(id = 11, categoryId = 1, title = "B", rank = "a1"),
                     ),
             )
         val local =
             backupData(
                 categories = listOf(category(id = 1, name = "Work")),
-                tasks = listOf(task(id = 50, categoryId = 1, title = "Existing", sortOrder = 4)),
+                tasks = listOf(task(id = 50, categoryId = 1, title = "Existing", rank = "a4")),
             )
 
         val plan = planner.plan(incoming, local)
 
-        assertThat(plan.tasksToInsert.map { it.sortOrder }).containsExactly(5, 6).inOrder()
+        val ranks = plan.tasksToInsert.map { it.rank }
+        assertThat(ranks).hasSize(2)
+        assertThat(ranks[0]).isGreaterThan("a4")
+        assertThat(ranks[1]).isGreaterThan(ranks[0])
     }
 
     @Test
-    fun `inserted categories are offset past the local max sort order and never default`() {
+    fun `inserted categories are ordered after the local max rank and never default`() {
         val incoming =
             backupData(
-                categories = listOf(category(id = 1, name = "New", isDefault = true, sortOrder = 0)),
+                categories = listOf(category(id = 1, name = "New", isDefault = true, rank = "a0")),
             )
-        val local = backupData(categories = listOf(category(id = 9, name = "Work", sortOrder = 2)))
+        val local = backupData(categories = listOf(category(id = 9, name = "Work", rank = "a2")))
 
         val plan = planner.plan(incoming, local)
 
         val inserted = plan.categoriesToInsert.single()
-        assertThat(inserted.sortOrder).isEqualTo(3)
+        assertThat(inserted.rank).isGreaterThan("a2")
         assertThat(inserted.isDefault).isFalse()
     }
 
@@ -242,27 +245,27 @@ class MergePlannerTest {
     }
 
     @Test
-    fun `tasks in newly inserted categories keep their incoming sort order`() {
+    fun `tasks in newly inserted categories keep their incoming rank`() {
         val incoming =
             backupData(
                 categories = listOf(category(id = 1, name = "Brand new")),
-                tasks = listOf(task(id = 10, categoryId = 1, title = "A", sortOrder = 3)),
+                tasks = listOf(task(id = 10, categoryId = 1, title = "A", rank = "a3")),
             )
 
         val plan = planner.plan(incoming, emptyData())
 
-        assertThat(plan.tasksToInsert.single().sortOrder).isEqualTo(3)
+        assertThat(plan.tasksToInsert.single().rank).isEqualTo("a3")
     }
 
     @Test
-    fun `subtask of a newly inserted parent is inserted with its incoming sort order`() {
+    fun `subtask of a newly inserted parent is inserted with its incoming rank`() {
         val incoming =
             backupData(
                 categories = listOf(category(id = 1, name = "Work")),
                 tasks =
                     listOf(
                         task(id = 10, categoryId = 1, title = "Parent"),
-                        task(id = 11, categoryId = 1, title = "Sub", parentTaskId = 10, sortOrder = 2),
+                        task(id = 11, categoryId = 1, title = "Sub", parentTaskId = 10, rank = "a2"),
                     ),
             )
         val local = backupData(categories = listOf(category(id = 1, name = "Work")))
@@ -270,7 +273,7 @@ class MergePlannerTest {
         val plan = planner.plan(incoming, local)
 
         assertThat(plan.tasksToInsert.map { it.title }).containsExactly("Parent", "Sub").inOrder()
-        assertThat(plan.tasksToInsert.last().sortOrder).isEqualTo(2)
+        assertThat(plan.tasksToInsert.last().rank).isEqualTo("a2")
     }
 
     @Test
@@ -376,8 +379,8 @@ class MergePlannerTest {
                 chainMemberships = emptyList(),
                 sections =
                     listOf(
-                        TaskSection(id = 5, categoryId = 1, name = "Q3", sortOrder = 0),
-                        TaskSection(id = 6, categoryId = 1, name = "Q3", sortOrder = 1),
+                        TaskSection(id = 5, categoryId = 1, name = "Q3", rank = "a0"),
+                        TaskSection(id = 6, categoryId = 1, name = "Q3", rank = "a1"),
                     ),
             )
 
@@ -456,8 +459,8 @@ class MergePlannerTest {
         name: String,
         color: String? = null,
         isDefault: Boolean = false,
-        sortOrder: Int = 0,
-    ) = Category(id = id, name = name, color = color, isDefault = isDefault, sortOrder = sortOrder)
+        rank: String = "a0",
+    ) = Category(id = id, name = name, color = color, isDefault = isDefault, rank = rank)
 
     private fun task(
         id: Long,
@@ -465,14 +468,14 @@ class MergePlannerTest {
         title: String,
         description: String = "",
         parentTaskId: Long? = null,
-        sortOrder: Int = 0,
+        rank: String = "a0",
     ) = Task(
         id = id,
         title = title,
         description = description,
         categoryId = categoryId,
         parentTaskId = parentTaskId,
-        sortOrder = sortOrder,
+        rank = rank,
     )
 
     private fun habit(

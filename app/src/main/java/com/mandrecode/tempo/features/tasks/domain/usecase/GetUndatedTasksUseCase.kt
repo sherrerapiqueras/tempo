@@ -49,12 +49,15 @@ class GetUndatedTasksUseCase
                 val subtasksByParent: Map<Long?, List<Task>> =
                     tasks.filter { it.parentTaskId != null }.groupBy { it.parentTaskId }
                 select(tasks)
-                    .sortedBy { it.sortOrder }
+                    .sortedWith(compareBy<Task>({ it.rank }, { it.uid }, { it.id }))
                     .map { task ->
                         UndatedTask(
                             task = task,
                             category = categoriesById[task.categoryId],
-                            subtasks = subtasksByParent[task.id].orEmpty().sortedBy { it.sortOrder },
+                            subtasks =
+                                subtasksByParent[task.id]
+                                    .orEmpty()
+                                    .sortedWith(compareBy<Task>({ it.rank }, { it.uid }, { it.id })),
                         )
                     }
             }

@@ -9,6 +9,7 @@ import com.mandrecode.tempo.core.data.local.TempoDatabase
 import com.mandrecode.tempo.core.data.local.dao.CategoryDao
 import com.mandrecode.tempo.core.data.local.dao.TaskDao
 import com.mandrecode.tempo.core.data.local.dao.TaskSectionDao
+import com.mandrecode.tempo.core.domain.model.UNSET_TIMESTAMP
 import com.mandrecode.tempo.features.tasks.data.mapper.toEntity
 import com.mandrecode.tempo.features.tasks.domain.model.Category
 import com.mandrecode.tempo.features.tasks.domain.model.CategoryDeletionSnapshot
@@ -21,6 +22,7 @@ import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
+import io.mockk.slot
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -226,12 +228,12 @@ class CategoryRepositoryTest {
             val category = Category(id = 3L, name = "S&V")
             coEvery { categoryDao.getCategoryById(3L) } returns category.toEntity()
             coEvery { sectionDao.getSectionsByCategorySync(3L) } returns
-                listOf(TaskSectionEntity(id = 8L, categoryId = 3L, name = "Cat", sortOrder = 0))
+                listOf(TaskSectionEntity(id = 8L, categoryId = 3L, name = "Cat", rank = "a0"))
 
             val result = repository.deleteCategoryWithSnapshot(category)
 
             assertThat(result.sections)
-                .containsExactly(TaskSection(id = 8L, categoryId = 3L, name = "Cat", sortOrder = 0))
+                .containsExactly(TaskSection(id = 8L, categoryId = 3L, name = "Cat", rank = "a0"))
             coVerify { sectionDao.deleteSectionsByCategory(3L) }
         }
 
@@ -239,7 +241,7 @@ class CategoryRepositoryTest {
     fun `restoreDeletedCategory restores sections before tasks`() =
         runTest {
             val category = Category(id = 3L, name = "S&V")
-            val section = TaskSection(id = 8L, categoryId = 3L, name = "Cat", sortOrder = 0)
+            val section = TaskSection(id = 8L, categoryId = 3L, name = "Cat", rank = "a0")
             val task = Task(id = 20L, title = "Buy litter", description = "", categoryId = 3L, sectionId = 8L)
             coEvery { categoryDao.getCategoryById(3L) } returns null
             coEvery { sectionDao.getSectionsByIds(listOf(8L)) } returns emptyList()
@@ -249,7 +251,7 @@ class CategoryRepositoryTest {
 
             coVerifyOrder {
                 sectionDao.insertSections(
-                    listOf(TaskSectionEntity(id = 8L, categoryId = 3L, name = "Cat", sortOrder = 0)),
+                    listOf(TaskSectionEntity(id = 8L, categoryId = 3L, name = "Cat", rank = "a0")),
                 )
                 taskDao.insertTasks(match { it.single().id == 20L && it.single().sectionId == 8L })
             }
@@ -259,10 +261,10 @@ class CategoryRepositoryTest {
     fun `restoreDeletedCategory rejects a reused section id`() =
         runTest {
             val category = Category(id = 3L, name = "S&V")
-            val section = TaskSection(id = 8L, categoryId = 3L, name = "Cat", sortOrder = 0)
+            val section = TaskSection(id = 8L, categoryId = 3L, name = "Cat", rank = "a0")
             coEvery { categoryDao.getCategoryById(3L) } returns CategoryEntity(id = 3L, name = "S&V")
             coEvery { sectionDao.getSectionsByIds(listOf(8L)) } returns
-                listOf(TaskSectionEntity(id = 8L, categoryId = 3L, name = "Unrelated", sortOrder = 0))
+                listOf(TaskSectionEntity(id = 8L, categoryId = 3L, name = "Unrelated", rank = "a0"))
 
             val result =
                 runCatching {
@@ -272,4 +274,124 @@ class CategoryRepositoryTest {
             assertThat(result.exceptionOrNull()).isInstanceOf(IllegalStateException::class.java)
             coVerify(exactly = 0) { sectionDao.insertSections(any()) }
         }
+
+    @Test
+    fun `restoreDeletedCategory preserves uids when tombstones are unsynced`() =
+        runTest {
+            val catUid = "11111111-1111-4111-8111-111111111111"
+            val secUid = "22222222-2222-4222-8222-222222222222"
+            val taskUid = "33333333-3333-4333-8333-333333333333"
+            val category = Category(id = 3L, name = "Work", uid = catUid)
+            val section = TaskSection(id = 8L, categoryId = 3L, name = "Todo", rank = "a0", uid = secUid)
+            val task =
+                Task(id = 20L, title = "Ship", description = "", categoryId = 3L, sectionId = 8L, uid = taskUid)
+            coEvery { categoryDao.getCategoryById(3L) } returns null
+            coEvery { sectionDao.getSectionsByIds(listOf(8L)) } returns emptyList()
+            coEvery { taskDao.getTasksByIds(listOf(20L)) } returns emptyList()
+            coEvery { database.tombstoneDao().isSynced(any(), any()) } returns false
+
+            repository.restoreDeletedCategory(CategoryDeletionSnapshot(category, listOf(task), listOf(section)))
+
+            coVerify { categoryDao.insertCategory(match { it.id == 3L && it.uid == catUid }) }
+            coVerify { sectionDao.insertSections(match { it.single().id == 8L && it.single().uid == secUid }) }
+            coVerify { taskDao.insertTasks(match { it.single().id == 20L && it.single().uid == taskUid }) }
+        }
+
+    @Test
+    fun `restoreDeletedCategory mints fresh uuid4 uids when tombstones are synced while keeping ids and fks`() =
+        runTest {
+            val catUid = "11111111-1111-4111-8111-111111111111"
+            val secUid = "22222222-2222-4222-8222-222222222222"
+            val taskUid = "33333333-3333-4333-8333-333333333333"
+            val category = Category(id = 3L, name = "Work", uid = catUid, createdAt = 1_000L, updatedAt = 2_000L)
+            val section =
+                TaskSection(
+                    id = 8L,
+                    categoryId = 3L,
+                    name = "Todo",
+                    rank = "a0",
+                    uid = secUid,
+                    createdAt = 1_000L,
+                    updatedAt = 2_000L,
+                )
+            val task =
+                Task(
+                    id = 20L,
+                    title = "Ship",
+                    description = "",
+                    categoryId = 3L,
+                    sectionId = 8L,
+                    uid = taskUid,
+                    spawnEpoch = 4,
+                    createdAt = 1_000L,
+                    updatedAt = 2_000L,
+                )
+            stubSyncedCategorySnapshot(catUid, secUid, taskUid)
+            val catSlot = slot<CategoryEntity>()
+            val secSlot = slot<List<TaskSectionEntity>>()
+            val taskSlot = slot<List<TaskEntity>>()
+
+            repository.restoreDeletedCategory(CategoryDeletionSnapshot(category, listOf(task), listOf(section)))
+
+            coVerify { categoryDao.insertCategory(capture(catSlot)) }
+            coVerify { sectionDao.insertSections(capture(secSlot)) }
+            coVerify { taskDao.insertTasks(capture(taskSlot)) }
+            assertFreshCategoryEntity(catSlot.captured, catUid)
+            assertFreshSectionEntity(secSlot.captured.single(), secUid)
+            assertFreshTaskEntity(taskSlot.captured.single(), taskUid)
+        }
+
+    private fun stubSyncedCategorySnapshot(
+        catUid: String,
+        secUid: String,
+        taskUid: String,
+    ) {
+        coEvery { categoryDao.getCategoryById(3L) } returns null
+        coEvery { sectionDao.getSectionsByIds(listOf(8L)) } returns emptyList()
+        coEvery { taskDao.getTasksByIds(listOf(20L)) } returns emptyList()
+        coEvery { database.tombstoneDao().isSynced(catUid, "categories") } returns true
+        coEvery { database.tombstoneDao().isSynced(secUid, "task_sections") } returns true
+        coEvery { database.tombstoneDao().isSynced(taskUid, "tasks") } returns true
+    }
+
+    private fun assertFreshCategoryEntity(
+        entity: CategoryEntity,
+        oldUid: String,
+    ) {
+        assertThat(entity.id).isEqualTo(3L)
+        assertThat(entity.uid).isNotEqualTo(oldUid)
+        assertThat(entity.uid).matches(UUID_V4_PATTERN)
+        assertThat(entity.createdAt).isEqualTo(UNSET_TIMESTAMP)
+        assertThat(entity.updatedAt).isEqualTo(UNSET_TIMESTAMP)
+    }
+
+    private fun assertFreshSectionEntity(
+        entity: TaskSectionEntity,
+        oldUid: String,
+    ) {
+        assertThat(entity.id).isEqualTo(8L)
+        assertThat(entity.categoryId).isEqualTo(3L)
+        assertThat(entity.uid).isNotEqualTo(oldUid)
+        assertThat(entity.uid).matches(UUID_V4_PATTERN)
+        assertThat(entity.createdAt).isEqualTo(UNSET_TIMESTAMP)
+        assertThat(entity.updatedAt).isEqualTo(UNSET_TIMESTAMP)
+    }
+
+    private fun assertFreshTaskEntity(
+        entity: TaskEntity,
+        oldUid: String,
+    ) {
+        assertThat(entity.id).isEqualTo(20L)
+        assertThat(entity.categoryId).isEqualTo(3L)
+        assertThat(entity.sectionId).isEqualTo(8L)
+        assertThat(entity.uid).isNotEqualTo(oldUid)
+        assertThat(entity.uid).matches(UUID_V4_PATTERN)
+        assertThat(entity.createdAt).isEqualTo(UNSET_TIMESTAMP)
+        assertThat(entity.updatedAt).isEqualTo(UNSET_TIMESTAMP)
+        assertThat(entity.spawnEpoch).isEqualTo(0)
+    }
+
+    private companion object {
+        const val UUID_V4_PATTERN = "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    }
 }

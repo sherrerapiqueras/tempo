@@ -82,7 +82,7 @@ class TasksContentTest {
                 title = "Buy groceries",
                 description = "",
                 categoryId = TEST_INBOX_CATEGORY.id,
-                sortOrder = 0,
+                rank = "a0",
             )
 
         composeTestRule.setContent {
@@ -137,7 +137,7 @@ class TasksContentTest {
                 description = "",
                 isCompleted = true,
                 categoryId = TEST_INBOX_CATEGORY.id,
-                sortOrder = 0,
+                rank = "a0",
             )
 
         composeTestRule.setContent {
@@ -173,7 +173,7 @@ class TasksContentTest {
                 description = "",
                 isCompleted = true,
                 categoryId = TEST_INBOX_CATEGORY.id,
-                sortOrder = 0,
+                rank = "a0",
             )
         val events = mutableListOf<TasksContract.UiEvent>()
         var showCompleted by mutableStateOf(false)
@@ -224,7 +224,7 @@ class TasksContentTest {
                 description = "",
                 isCompleted = true,
                 categoryId = TEST_INBOX_CATEGORY.id,
-                sortOrder = 0,
+                rank = "a0",
             )
 
         composeTestRule.setContent {
@@ -265,7 +265,7 @@ class TasksContentTest {
                 isCompleted = true,
                 priority = Priority.HIGH,
                 categoryId = TEST_INBOX_CATEGORY.id,
-                sortOrder = 0,
+                rank = "a0",
             )
         val lowTask =
             Task(
@@ -275,7 +275,7 @@ class TasksContentTest {
                 isCompleted = true,
                 priority = Priority.LOW,
                 categoryId = TEST_INBOX_CATEGORY.id,
-                sortOrder = 1,
+                rank = "a1",
             )
 
         composeTestRule.setContent {
@@ -317,7 +317,7 @@ class TasksContentTest {
                 description = "",
                 isCompleted = true,
                 categoryId = TEST_INBOX_CATEGORY.id,
-                sortOrder = 0,
+                rank = "a0",
             )
 
         composeTestRule.setContent {
@@ -358,7 +358,7 @@ class TasksContentTest {
                 description = "",
                 isCompleted = true,
                 categoryId = TEST_INBOX_CATEGORY.id,
-                sortOrder = 0,
+                rank = "a0",
             )
         val completedOnlyState =
             TasksContract.UiState(
@@ -379,7 +379,7 @@ class TasksContentTest {
                 title = "Active task",
                 description = "",
                 categoryId = TEST_INBOX_CATEGORY.id,
-                sortOrder = 0,
+                rank = "a0",
             )
         val activeOnlyState =
             TasksContract.UiState(
@@ -498,7 +498,7 @@ class TasksContentTest {
                 priority = Priority.HIGH,
                 reminderDate = LocalDateTime(2025, 6, 1, 9, 0),
                 categoryId = TEST_INBOX_CATEGORY.id,
-                sortOrder = index,
+                rank = "a$index",
             )
         }
 

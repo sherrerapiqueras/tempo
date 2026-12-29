@@ -116,6 +116,8 @@ data class CategoryBackupDto(
     val icon: String? = null,
     val isDefault: Boolean = false,
     val sortOrder: Int = 0,
+    /** Fractional lexicographical order key (#659); derived from [sortOrder] on import if absent. */
+    val rank: String? = null,
     /** Whether the category uses sections (#61); absent (off) in files written before them. */
     val sectionsEnabled: Boolean = false,
     /** Stable identity (#30, schema v2); absent in version-1 files. */
@@ -143,8 +145,12 @@ data class TaskBackupDto(
     val periodicityEndDate: String? = null,
     val parentTaskId: Long? = null,
     val sortOrder: Int = 0,
+    /** Fractional lexicographical order key (#659); derived from [sortOrder] on import if absent. */
+    val rank: String? = null,
     val completedAt: String? = null,
     val nextInstanceId: Long? = null,
+    /** Monotonic periodic-spawn epoch (#659); defaults to 0 in older files. */
+    val spawnEpoch: Int = 0,
     /** The task's section (#61); absent (unsectioned) in files written before sections existed. */
     val sectionId: Long? = null,
     /** Stable identity (#30, schema v2); absent in version-1 files. */
@@ -161,6 +167,8 @@ data class TaskSectionBackupDto(
     val categoryId: Long,
     val name: String,
     val sortOrder: Int = 0,
+    /** Fractional lexicographical order key (#659); derived from [sortOrder] on import if absent. */
+    val rank: String? = null,
     /** Stable identity (#30, schema v2); absent in version-1 files. */
     val uid: String? = null,
     /** Epoch millis UTC (#30, schema v2); absent in version-1 files. */

@@ -1,5 +1,6 @@
 package com.mandrecode.tempo.core.data.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 
@@ -20,4 +21,7 @@ data class TombstoneEntity(
     val entityType: String,
     /** Epoch millis UTC of the deletion. */
     val deletedAt: Long,
+    /** Epoch millis UTC when the sync engine acknowledged pushing this tombstone, or `null`. */
+    @ColumnInfo(defaultValue = "NULL")
+    val syncedAt: Long? = null,
 )

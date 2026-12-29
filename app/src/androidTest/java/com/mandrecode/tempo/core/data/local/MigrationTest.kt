@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.core.domain.model.DEFAULT_INBOX_UID
+import com.mandrecode.tempo.core.domain.util.FractionalRank
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
@@ -742,6 +743,134 @@ class MigrationTest {
                 assertThat(cursor.getString(0)).isEqualTo("Morning")
                 assertThat(cursor.getString(1)).isEqualTo("2026-12-28T07:00")
             }
+        }
+    }
+
+    @Test
+    fun migrate18To19_replacesSortOrderWithRankAddsSpawnEpochAndSyncTables() {
+        helper.createDatabase(DB_NAME, 18).use { db ->
+            db.execSQL(
+                "INSERT INTO categories (id, name, isDefault, sortOrder, uid, createdAt, updatedAt) " +
+                    "VALUES (1, 'Inbox', 1, 0, '$DEFAULT_INBOX_UID', 1, 1)",
+            )
+            db.execSQL(
+                "INSERT INTO categories (id, name, isDefault, sortOrder, uid, createdAt, updatedAt) " +
+                    "VALUES (2, 'Work', 0, 5, 'uid-cat-work', 1, 1)",
+            )
+            db.execSQL(
+                "INSERT INTO categories (id, name, isDefault, sortOrder, uid, createdAt, updatedAt) " +
+                    "VALUES (3, 'Personal', 0, 2, 'uid-cat-personal', 1, 1)",
+            )
+            db.execSQL(
+                "INSERT INTO task_sections (id, categoryId, name, sortOrder, uid, createdAt, updatedAt) " +
+                    "VALUES (10, 2, 'Later', 10, 'uid-sec-later', 1, 1)",
+            )
+            db.execSQL(
+                "INSERT INTO task_sections (id, categoryId, name, sortOrder, uid, createdAt, updatedAt) " +
+                    "VALUES (11, 2, 'Now', 1, 'uid-sec-now', 1, 1)",
+            )
+            db.execSQL(
+                """
+                INSERT INTO tasks (
+                    id, title, description, isCompleted, categoryId, parentTaskId,
+                    sortOrder, periodicityInterval, uid, createdAt, updatedAt
+                )
+                VALUES (100, 'Second', '', 0, 2, NULL, 9, 1, 'uid-task-2', 1, 1)
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                INSERT INTO tasks (
+                    id, title, description, isCompleted, categoryId, parentTaskId,
+                    sortOrder, periodicityInterval, uid, createdAt, updatedAt
+                )
+                VALUES (101, 'First', '', 0, 2, NULL, 1, 1, 'uid-task-1', 1, 1)
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                INSERT INTO tasks (
+                    id, title, description, isCompleted, categoryId, parentTaskId,
+                    sortOrder, periodicityInterval, uid, createdAt, updatedAt
+                )
+                VALUES (102, 'Sub B', '', 0, 2, 101, 4, 1, 'uid-sub-b', 1, 1)
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                INSERT INTO tasks (
+                    id, title, description, isCompleted, categoryId, parentTaskId,
+                    sortOrder, periodicityInterval, uid, createdAt, updatedAt
+                )
+                VALUES (103, 'Sub A', '', 0, 2, 101, 0, 1, 'uid-sub-a', 1, 1)
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "INSERT INTO tombstones (uid, entityType, deletedAt) VALUES ('gone-1', 'tasks', 12345)",
+            )
+        }
+
+        helper.runMigrationsAndValidate(DB_NAME, 19, true, TempoDatabase.MIGRATION_18_19).use { db ->
+            fun queryStrings(sql: String): List<String> =
+                buildList {
+                    db.query(sql).use { cursor ->
+                        while (cursor.moveToNext()) add(cursor.getString(0))
+                    }
+                }
+
+            assertThat(queryStrings("SELECT name FROM categories ORDER BY isDefault DESC, rank ASC, uid ASC"))
+                .containsExactly("Inbox", "Personal", "Work")
+                .inOrder()
+            assertThat(queryStrings("SELECT name FROM task_sections WHERE categoryId = 2 ORDER BY rank ASC, uid ASC"))
+                .containsExactly("Now", "Later")
+                .inOrder()
+            assertThat(
+                queryStrings(
+                    "SELECT title FROM tasks WHERE categoryId = 2 AND parentTaskId IS NULL ORDER BY rank ASC, uid ASC",
+                ),
+            ).containsExactly("First", "Second").inOrder()
+            assertThat(queryStrings("SELECT title FROM tasks WHERE parentTaskId = 101 ORDER BY rank ASC, uid ASC"))
+                .containsExactly("Sub A", "Sub B")
+                .inOrder()
+
+            val allRanks =
+                queryStrings("SELECT rank FROM categories") +
+                    queryStrings("SELECT rank FROM task_sections") +
+                    queryStrings("SELECT rank FROM tasks")
+            allRanks.forEach { rank -> assertThat(FractionalRank.isValid(rank)).isTrue() }
+
+            db.query("SELECT spawnEpoch FROM tasks").use { cursor ->
+                while (cursor.moveToNext()) assertThat(cursor.getInt(0)).isEqualTo(0)
+            }
+            db.query("SELECT syncedAt FROM tombstones WHERE uid = 'gone-1'").use { cursor ->
+                assertThat(cursor.moveToFirst()).isTrue()
+                assertThat(cursor.isNull(0)).isTrue()
+            }
+
+            db.execSQL(
+                "INSERT INTO synced_records (uid, entityType, serverVersion, lastSyncedSnapshotJson, syncedAt) " +
+                    "VALUES ('uid-task-1', 'tasks', 1, '{}', 999)",
+            )
+            db
+                .query("SELECT serverVersion FROM synced_records WHERE uid = 'uid-task-1' AND entityType = 'tasks'")
+                .use { cursor ->
+                    assertThat(cursor.moveToFirst()).isTrue()
+                    assertThat(cursor.getInt(0)).isEqualTo(1)
+                }
+
+            val taskIndexes =
+                buildSet {
+                    db.query("PRAGMA index_list('tasks')").use { cursor ->
+                        val nameCol = cursor.getColumnIndexOrThrow("name")
+                        while (cursor.moveToNext()) add(cursor.getString(nameCol))
+                    }
+                }
+            assertThat(taskIndexes).containsAtLeast(
+                "index_tasks_categoryId_parentTaskId_isCompleted_rank_uid",
+                "index_tasks_parentTaskId_rank_uid",
+            )
+            assertThat(taskIndexes).doesNotContain("index_tasks_categoryId_parentTaskId_isCompleted_sortOrder")
+            assertThat(taskIndexes).doesNotContain("index_tasks_parentTaskId_sortOrder")
         }
     }
 }

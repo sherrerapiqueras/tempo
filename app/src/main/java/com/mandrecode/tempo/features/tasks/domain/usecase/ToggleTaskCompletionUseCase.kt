@@ -1,12 +1,17 @@
 package com.mandrecode.tempo.features.tasks.domain.usecase
 
 import com.mandrecode.tempo.core.domain.model.ScheduleResult
+import com.mandrecode.tempo.core.domain.repository.SyncProvenanceStore
 import com.mandrecode.tempo.core.domain.usecase.DailyActivityRecorder
+import com.mandrecode.tempo.core.domain.util.FractionalRank
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskAttachmentRepository
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskRepository
 import com.mandrecode.tempo.features.tasks.domain.scheduler.TaskReminderScheduler
+import com.mandrecode.tempo.features.tasks.domain.util.RecurrenceSpawnIds
+import com.mandrecode.tempo.features.tasks.domain.util.SpawnTarget
 import com.mandrecode.tempo.features.tasks.domain.util.TaskReminderDateUtil
+import com.mandrecode.tempo.features.tasks.domain.util.resolveNextSpawnTarget
 import jakarta.inject.Inject
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
@@ -23,6 +28,7 @@ class ToggleTaskCompletionUseCase
         private val updateTaskUseCase: UpdateTaskUseCase,
         private val dailyActivityRecorder: DailyActivityRecorder,
         private val taskAttachmentRepository: TaskAttachmentRepository,
+        private val syncProvenanceStore: SyncProvenanceStore,
     ) {
         sealed class Result {
             data class PeriodicCompleted(
@@ -129,48 +135,53 @@ class ToggleTaskCompletionUseCase
                     }
                 }
 
+            var resolvedArchivedTask = archivedTask
             if (nextInstance == null) {
-                // `task` carries the occurrence being completed, which callers may have restored to
-                // the one that fired. No date means this was the last occurrence of the series.
                 val nextReminderDate =
                     TaskReminderDateUtil.nextOccurrenceWithinEnd(
                         currentTask.copy(reminderDate = task.reminderDate),
                         now,
                     )
                 if (nextReminderDate != null) {
-                    val nextTaskInstance = currentTask.asNextOccurrence(nextReminderDate)
-                    val newParentId = taskRepository.insertTask(nextTaskInstance)
-                    if (newParentId > 0) {
-                        taskRepository.updateTaskNextInstanceId(currentTask.id, newParentId)
-                        cloneSubtasksUnder(newParentId, subtasksBefore)
-                        // The next occurrence is the same piece of work, so it keeps the same files.
-                        taskAttachmentRepository.copyAttachments(currentTask.id, newParentId)
-                        nextInstance = nextTaskInstance.copy(id = newParentId)
-                    }
+                    val outcome =
+                        resolveOrSpawnNextInstance(
+                            currentTask = currentTask,
+                            archivedTask = archivedTask,
+                            nextReminderDate = nextReminderDate,
+                            taskRepository = taskRepository,
+                            taskAttachmentRepository = taskAttachmentRepository,
+                            isTombstoneSynced = { syncProvenanceStore.hasTombstoneSynced(it, TABLE_TASKS) },
+                        ) { newParentId, uid -> cloneSubtasksUnder(newParentId, uid, subtasksBefore) }
+                    resolvedArchivedTask = outcome.first
+                    nextInstance = outcome.second
                 }
             }
 
             return PeriodicCommit(
-                archivedTask = archivedTask.copy(nextInstanceId = nextInstance?.id),
+                archivedTask = resolvedArchivedTask.copy(nextInstanceId = nextInstance?.id),
                 nextInstance = nextInstance,
             )
         }
 
         private suspend fun cloneSubtasksUnder(
             newParentId: Long,
+            nextParentUid: String,
             subtasksBefore: List<Task>,
         ) {
             if (subtasksBefore.isEmpty()) return
-            val maxSortOrder = taskRepository.getMaxSubtaskSortOrder(newParentId)
+            val maxRank = taskRepository.getMaxSubtaskRank(newParentId)
+            val ranks = FractionalRank.generateNKeys(count = subtasksBefore.size, start = maxRank)
             val clones =
                 subtasksBefore.mapIndexed { index, subtask ->
+                    val cloneUid = RecurrenceSpawnIds.clonedSubtaskUid(nextParentUid, subtask.uid)
                     subtask.asNew().copy(
+                        uid = cloneUid,
                         isCompleted = false,
                         completedAt = null,
                         parentTaskId = newParentId,
                         reminderDate = null,
                         periodicity = null,
-                        sortOrder = maxSortOrder + index + 1,
+                        rank = ranks[index],
                         nextInstanceId = null,
                     )
                 }
@@ -218,18 +229,34 @@ class ToggleTaskCompletionUseCase
             archivedTask: Task,
             archivedSubtasks: List<Task>,
         ): DetachCommit {
+            val currentTask = taskRepository.getTaskById(archivedTask.id) ?: archivedTask
+            // Increment spawnEpoch when the spawned next occurrence (or its tombstone) has already
+            // synced, so re-completing this task later produces a distinct deterministic UUIDv5.
+            val spawnUid =
+                currentTask.nextInstanceId?.let { taskRepository.getTaskById(it)?.uid }
+                    ?: RecurrenceSpawnIds.nextOccurrenceUid(currentTask.uid, currentTask.spawnEpoch)
+            val spawnAlreadySynced =
+                spawnUid.isNotEmpty() &&
+                    (
+                        syncProvenanceStore.hasRecordSynced(spawnUid, TABLE_TASKS) ||
+                            syncProvenanceStore.hasTombstoneSynced(spawnUid, TABLE_TASKS)
+                    )
+            val nextSpawnEpoch =
+                if (spawnAlreadySynced) currentTask.spawnEpoch + 1 else currentTask.spawnEpoch
+
             // Keep the next occurrence independent. The archived occurrence retains its original
             // reminder date, but recurrence must remain stripped so only the next occurrence owns
             // future scheduling.
             val restoredTask =
-                archivedTask.withoutRecurrence().copy(
+                currentTask.withoutRecurrence().copy(
                     isCompleted = false,
                     completedAt = null,
                     nextInstanceId = null,
+                    spawnEpoch = nextSpawnEpoch,
                 )
             taskRepository.updateTask(restoredTask)
 
-            val restoredSubtasks = restoreAutoCompletedSubtasks(archivedTask.completedAt, archivedSubtasks)
+            val restoredSubtasks = restoreAutoCompletedSubtasks(currentTask.completedAt, archivedSubtasks)
 
             return DetachCommit(restoredTask, restoredSubtasks)
         }
@@ -307,4 +334,57 @@ class ToggleTaskCompletionUseCase
             val updateResult = updateTaskUseCase(updatedTask)
             return Result.SubtaskToggled(updateResult)
         }
+
+        private companion object {
+            const val TABLE_TASKS = "tasks"
+        }
     }
+
+private suspend fun resolveOrSpawnNextInstance(
+    currentTask: Task,
+    archivedTask: Task,
+    nextReminderDate: LocalDateTime,
+    taskRepository: TaskRepository,
+    taskAttachmentRepository: TaskAttachmentRepository,
+    isTombstoneSynced: suspend (String) -> Boolean,
+    cloneSubtasks: suspend (Long, String) -> Unit,
+): Pair<Task, Task?> {
+    val target =
+        resolveNextSpawnTarget(
+            sourceTask = currentTask,
+            findByUid = { taskRepository.getTaskByUid(it) },
+            isTombstoneSynced = isTombstoneSynced,
+        )
+    val resolvedEpoch =
+        when (target) {
+            is SpawnTarget.Reuse -> target.resolvedEpoch
+            is SpawnTarget.CreateNew -> target.resolvedEpoch
+        }
+    val resolvedArchived =
+        if (resolvedEpoch != currentTask.spawnEpoch) {
+            archivedTask.copy(spawnEpoch = resolvedEpoch).also { taskRepository.updateTask(it) }
+        } else {
+            archivedTask
+        }
+    val nextInstance =
+        when (target) {
+            is SpawnTarget.Reuse -> {
+                taskRepository.updateTaskNextInstanceId(currentTask.id, target.existing.id)
+                target.existing
+            }
+
+            is SpawnTarget.CreateNew -> {
+                val nextTaskInstance = currentTask.asNextOccurrence(nextReminderDate, uid = target.uid)
+                val newParentId = taskRepository.insertTask(nextTaskInstance)
+                if (newParentId > 0) {
+                    taskRepository.updateTaskNextInstanceId(currentTask.id, newParentId)
+                    cloneSubtasks(newParentId, target.uid)
+                    taskAttachmentRepository.copyAttachments(currentTask.id, newParentId)
+                    nextTaskInstance.copy(id = newParentId)
+                } else {
+                    null
+                }
+            }
+        }
+    return resolvedArchived to nextInstance
+}

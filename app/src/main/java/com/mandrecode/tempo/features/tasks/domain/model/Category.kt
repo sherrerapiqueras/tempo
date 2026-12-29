@@ -2,6 +2,7 @@ package com.mandrecode.tempo.features.tasks.domain.model
 
 import com.mandrecode.tempo.core.domain.model.UNSET_TIMESTAMP
 import com.mandrecode.tempo.core.domain.model.UNSET_UID
+import com.mandrecode.tempo.core.domain.util.FractionalRank
 
 /**
  * Stand-in for "no category chosen yet", while categories load or when none exist. It is never a
@@ -16,7 +17,7 @@ data class Category(
     val color: String? = null,
     val icon: String? = null,
     val isDefault: Boolean = false,
-    val sortOrder: Int = 0,
+    val rank: String = FractionalRank.FIRST_KEY,
     /**
      * Whether the list is split into sections (#61). Turning it off hides them without deleting
      * anything, so turning it back on restores every section and membership.

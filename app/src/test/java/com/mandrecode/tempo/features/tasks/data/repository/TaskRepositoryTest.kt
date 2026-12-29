@@ -5,6 +5,7 @@ import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.core.data.entity.TaskEntity
 import com.mandrecode.tempo.core.data.local.TempoDatabase
 import com.mandrecode.tempo.core.data.local.dao.TaskDao
+import com.mandrecode.tempo.core.domain.model.UNSET_TIMESTAMP
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.model.TaskDeletionSnapshot
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskRepository
@@ -316,5 +317,76 @@ class TaskRepositoryTest {
 
             coVerify(exactly = 0) { taskDao.updateSubtasksCategory(any(), any()) }
             coVerify { taskDao.updateTask(match { it.id == 5L && it.title == "Parent updated" }) }
+        }
+
+    @Test
+    fun `restoreDeletedTasks keeps uid when tombstone is unsynced`() =
+        runTest {
+            val rootUid = "11111111-1111-4111-8111-111111111111"
+            val root = Task(id = 30L, title = "Root", description = "", uid = rootUid)
+            coEvery { taskDao.getTasksByIds(listOf(30L)) } returns emptyList()
+            coEvery { database.tombstoneDao().isSynced(rootUid, "tasks") } returns false
+
+            repository.restoreDeletedTasks(
+                TaskDeletionSnapshot.TaskTree(rootTaskId = 30L, tasks = listOf(root)),
+            )
+
+            coVerify { taskDao.insertTasks(match { it.single().id == 30L && it.single().uid == rootUid }) }
+        }
+
+    @Test
+    fun `restoreDeletedTasks mints fresh uuid4 uids when tombstone is synced while keeping ids and parent links`() =
+        runTest {
+            val rootUid = "11111111-1111-4111-8111-111111111111"
+            val childUid = "22222222-2222-4222-8222-222222222222"
+            val root =
+                Task(
+                    id = 30L,
+                    title = "Root",
+                    description = "",
+                    uid = rootUid,
+                    spawnEpoch = 3,
+                    createdAt = 1_000L,
+                    updatedAt = 2_000L,
+                )
+            val child =
+                Task(
+                    id = 31L,
+                    title = "Child",
+                    description = "",
+                    parentTaskId = 30L,
+                    uid = childUid,
+                    spawnEpoch = 1,
+                    createdAt = 1_100L,
+                    updatedAt = 2_100L,
+                )
+            coEvery { taskDao.getTasksByIds(listOf(30L, 31L)) } returns emptyList()
+            coEvery { database.tombstoneDao().isSynced(rootUid, "tasks") } returns true
+            coEvery { database.tombstoneDao().isSynced(childUid, "tasks") } returns true
+
+            val uuidV4 = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+            repository.restoreDeletedTasks(
+                TaskDeletionSnapshot.TaskTree(rootTaskId = 30L, tasks = listOf(child, root)),
+            )
+
+            coVerify {
+                taskDao.insertTasks(
+                    match { inserted ->
+                        val insertedRoot = inserted.first { it.id == 30L }
+                        val insertedChild = inserted.first { it.id == 31L }
+                        insertedRoot.uid != rootUid &&
+                            uuidV4.matches(insertedRoot.uid) &&
+                            insertedRoot.createdAt == UNSET_TIMESTAMP &&
+                            insertedRoot.updatedAt == UNSET_TIMESTAMP &&
+                            insertedRoot.spawnEpoch == 0 &&
+                            insertedChild.uid != childUid &&
+                            uuidV4.matches(insertedChild.uid) &&
+                            insertedChild.createdAt == UNSET_TIMESTAMP &&
+                            insertedChild.updatedAt == UNSET_TIMESTAMP &&
+                            insertedChild.spawnEpoch == 0 &&
+                            insertedChild.parentTaskId == 30L
+                    },
+                )
+            }
         }
 }

@@ -36,7 +36,7 @@ class TaskRepositoryRoomIntegrationTest {
                         description = "Weekly metrics",
                         categoryId = 7L,
                         reminderDate = reminder,
-                        sortOrder = 4,
+                        rank = "a4",
                     ),
                 )
 
@@ -46,7 +46,7 @@ class TaskRepositoryRoomIntegrationTest {
             assertThat(fetched!!.title).isEqualTo("Prepare report")
             assertThat(fetched.categoryId).isEqualTo(7L)
             assertThat(fetched.reminderDate).isEqualTo(reminder)
-            assertThat(fetched.sortOrder).isEqualTo(4)
+            assertThat(fetched.rank).isEqualTo("a4")
         }
 
     @Test
@@ -93,7 +93,7 @@ class TaskRepositoryRoomIntegrationTest {
             val parentId = repository.insertTask(Task(title = "Parent", description = "", categoryId = 1))
             val childId =
                 repository.insertTask(
-                    Task(title = "Child", description = "", categoryId = 1, parentTaskId = parentId, sortOrder = 3),
+                    Task(title = "Child", description = "", categoryId = 1, parentTaskId = parentId, rank = "a3"),
                 )
             val grandchildId =
                 repository.insertTask(
@@ -102,7 +102,7 @@ class TaskRepositoryRoomIntegrationTest {
                         description = "",
                         categoryId = 1,
                         parentTaskId = childId,
-                        sortOrder = 2,
+                        rank = "a2",
                     ),
                 )
 
@@ -119,9 +119,9 @@ class TaskRepositoryRoomIntegrationTest {
 
             assertThat(repository.getTaskById(parentId)).isNotNull()
             assertThat(repository.getTaskById(childId)!!.parentTaskId).isEqualTo(parentId)
-            assertThat(repository.getTaskById(childId)!!.sortOrder).isEqualTo(3)
+            assertThat(repository.getTaskById(childId)!!.rank).isEqualTo("a3")
             assertThat(repository.getTaskById(grandchildId)!!.parentTaskId).isEqualTo(childId)
-            assertThat(repository.getTaskById(grandchildId)!!.sortOrder).isEqualTo(2)
+            assertThat(repository.getTaskById(grandchildId)!!.rank).isEqualTo("a2")
             // Undo brings back the same record, not a new one with the same content (#30).
             assertThat(repository.getTaskById(childId)!!.let { Triple(it.uid, it.createdAt, it.updatedAt) })
                 .isEqualTo(identityBefore)
@@ -260,5 +260,72 @@ class TaskRepositoryRoomIntegrationTest {
             assertThat(repository.getTaskById(recentId)).isNotNull()
             assertThat(repository.getTaskById(incompleteId)).isNotNull()
             assertThat(repository.getTaskById(missingTimestampId)).isNotNull()
+        }
+
+    @Test
+    fun restoreDeletedTasks_afterTombstoneSynced_mintsFreshUidsAndKeepsSyncedTombstone() =
+        runTest {
+            val parentId =
+                repository.insertTask(
+                    Task(
+                        title = "Parent",
+                        description = "",
+                        categoryId = 1L,
+                        spawnEpoch = 3,
+                        createdAt = 1_000L,
+                        updatedAt = 2_000L,
+                    ),
+                )
+            val childId =
+                repository.insertTask(
+                    Task(title = "Child", description = "", categoryId = 1L, parentTaskId = parentId),
+                )
+            val oldParentUid = repository.getTaskById(parentId)!!.uid
+            val oldChildUid = repository.getTaskById(childId)!!.uid
+
+            val snapshot = repository.deleteTaskWithSnapshot(parentId)
+            val tombstoneDao = databaseRule.database.tombstoneDao()
+            val syncedAt = 1_700_000_000_000L
+            tombstoneDao.markSynced(oldParentUid, "tasks", syncedAt)
+            tombstoneDao.markSynced(oldChildUid, "tasks", syncedAt)
+
+            repository.restoreDeletedTasks(snapshot)
+
+            val restoredParent = requireNotNull(repository.getTaskById(parentId))
+            val restoredChild = requireNotNull(repository.getTaskById(childId))
+            assertThat(restoredParent.uid).isNotEqualTo(oldParentUid)
+            assertThat(restoredParent.spawnEpoch).isEqualTo(0)
+            assertThat(restoredParent.createdAt).isGreaterThan(1_000L)
+            assertThat(restoredParent.updatedAt).isGreaterThan(2_000L)
+            assertThat(restoredChild.uid).isNotEqualTo(oldChildUid)
+            assertThat(restoredChild.parentTaskId).isEqualTo(parentId)
+            assertThat(tombstoneDao.isSynced(oldParentUid, "tasks")).isTrue()
+            assertThat(tombstoneDao.isSynced(oldChildUid, "tasks")).isTrue()
+            val journalPairs =
+                databaseRule.database
+                    .pendingChangeDao()
+                    .getAll()
+                    .map { it.uid to it.operation }
+            assertThat(journalPairs).containsAtLeast(
+                restoredParent.uid to com.mandrecode.tempo.core.data.entity.PendingChangeEntity.OPERATION_UPSERT,
+                restoredChild.uid to com.mandrecode.tempo.core.data.entity.PendingChangeEntity.OPERATION_UPSERT,
+            )
+        }
+
+    @Test
+    fun tasksWithEqualRank_breakTiesByUidAscending() =
+        runTest {
+            val uidZ = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+            val uidA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+            repository.insertTask(
+                Task(title = "Second", description = "", categoryId = 5L, rank = "a0", uid = uidZ),
+            )
+            repository.insertTask(
+                Task(title = "First", description = "", categoryId = 5L, rank = "a0", uid = uidA),
+            )
+
+            val ordered = databaseRule.database.taskDao().getTasksByCategoryId(5L)
+
+            assertThat(ordered.map { it.uid }).containsExactly(uidA, uidZ).inOrder()
         }
 }

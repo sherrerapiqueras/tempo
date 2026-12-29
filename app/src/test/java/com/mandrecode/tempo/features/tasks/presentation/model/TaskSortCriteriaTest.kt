@@ -65,12 +65,10 @@ class TaskSortCriteriaTest {
     }
 
     @Test
-    fun `fully tied tasks fall back to manual order`() {
+    fun `fully tied tasks fall back to manual rank order`() {
         val sameMoment = LocalDateTime(2025, 6, 1, 9, 0)
-        val second =
-            task(id = 1, priority = Priority.HIGH, reminderDate = sameMoment, sortOrder = 9)
-        val first =
-            task(id = 2, priority = Priority.HIGH, reminderDate = sameMoment, sortOrder = 4)
+        val second = task(id = 1, priority = Priority.HIGH, reminderDate = sameMoment, rank = "a9")
+        val first = task(id = 2, priority = Priority.HIGH, reminderDate = sameMoment, rank = "a4")
 
         val sorted = listOf(second, first).sortedWith(TaskSortCriteria.comparator(SortOption.BY_PRIORITY))
 
@@ -78,10 +76,10 @@ class TaskSortCriteriaTest {
     }
 
     @Test
-    fun `by title sorts case-insensitively then by manual order`() {
+    fun `by title sorts case-insensitively then by manual rank`() {
         val beta = task(id = 1, title = "beta")
-        val alphaSecond = task(id = 2, title = "Alpha", sortOrder = 7)
-        val alphaFirst = task(id = 3, title = "alpha", sortOrder = 3)
+        val alphaSecond = task(id = 2, title = "Alpha", rank = "a7")
+        val alphaFirst = task(id = 3, title = "alpha", rank = "a3")
 
         val sorted = listOf(beta, alphaSecond, alphaFirst).sortedWith(TaskSortCriteria.comparator(SortOption.BY_TITLE))
 
@@ -89,10 +87,10 @@ class TaskSortCriteriaTest {
     }
 
     @Test
-    fun `manual sorts by manual order alone`() {
-        val third = task(id = 1, priority = Priority.HIGH, sortOrder = 8)
-        val first = task(id = 2, priority = null, sortOrder = 1)
-        val second = task(id = 3, priority = Priority.LOW, sortOrder = 5)
+    fun `manual sorts by manual rank alone`() {
+        val third = task(id = 1, priority = Priority.HIGH, rank = "a8")
+        val first = task(id = 2, priority = null, rank = "a1")
+        val second = task(id = 3, priority = Priority.LOW, rank = "a5")
 
         val sorted = listOf(third, first, second).sortedWith(TaskSortCriteria.comparator(SortOption.MANUAL))
 
@@ -100,9 +98,19 @@ class TaskSortCriteriaTest {
     }
 
     @Test
+    fun `exact rank ties break deterministically by uid ascending`() {
+        val second = task(id = 1, rank = "a3", uid = "zzzz")
+        val first = task(id = 9, rank = "a3", uid = "aaaa")
+
+        val sorted = listOf(second, first).sortedWith(TaskSortCriteria.comparator(SortOption.MANUAL))
+
+        assertThat(sorted.map { it.id }).containsExactly(9L, 1L).inOrder()
+    }
+
+    @Test
     fun `tasks equal in every respect are ordered by id so reloads agree`() {
-        val second = task(id = 7, sortOrder = 3)
-        val first = task(id = 2, sortOrder = 3)
+        val second = task(id = 7, rank = "a3", uid = "same")
+        val first = task(id = 2, rank = "a3", uid = "same")
 
         val sorted = listOf(second, first).sortedWith(TaskSortCriteria.comparator(SortOption.MANUAL))
 
@@ -113,13 +121,12 @@ class TaskSortCriteriaTest {
     fun `areTied is true only when every criterion of the sort compares equal`() {
         val sameMoment = LocalDateTime(2025, 6, 1, 9, 0)
         val high = task(id = 1, priority = Priority.HIGH, reminderDate = sameMoment)
-        val highTwin = task(id = 2, priority = Priority.HIGH, reminderDate = sameMoment, sortOrder = 5)
+        val highTwin = task(id = 2, priority = Priority.HIGH, reminderDate = sameMoment, rank = "a5")
         val highLater =
             task(id = 3, priority = Priority.HIGH, reminderDate = LocalDateTime(2025, 6, 2, 9, 0))
 
         assertThat(TaskSortCriteria.areTied(high, highTwin, SortOption.BY_PRIORITY)).isTrue()
         assertThat(TaskSortCriteria.areTied(high, highLater, SortOption.BY_PRIORITY)).isFalse()
-        // BY_TITLE ignores priority and date, so the same three tasks tie on their shared title.
         assertThat(TaskSortCriteria.areTied(high, highLater, SortOption.BY_TITLE)).isTrue()
     }
 
@@ -145,13 +152,15 @@ class TaskSortCriteriaTest {
         title: String = "Task",
         priority: Priority? = null,
         reminderDate: LocalDateTime? = null,
-        sortOrder: Int = 0,
+        rank: String = "a0",
+        uid: String = "",
     ) = Task(
         id = id,
         title = title,
         description = "",
         priority = priority,
         reminderDate = reminderDate,
-        sortOrder = sortOrder,
+        rank = rank,
+        uid = uid,
     )
 }

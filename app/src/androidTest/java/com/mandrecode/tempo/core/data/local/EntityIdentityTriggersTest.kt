@@ -90,7 +90,7 @@ class EntityIdentityTriggersTest {
 
     @Test
     fun rawInsertWithoutUidGetsOne() {
-        db.execSQL("INSERT INTO task_sections (categoryId, name, sortOrder) VALUES (-1, 'Raw', 0)")
+        db.execSQL("INSERT INTO task_sections (categoryId, name, rank) VALUES (-1, 'Raw', 'a0')")
 
         db.query("SELECT uid, createdAt FROM task_sections WHERE name = 'Raw'").use {
             it.moveToFirst()
@@ -183,7 +183,7 @@ class EntityIdentityTriggersTest {
                 )
             val before = System.currentTimeMillis()
 
-            db.execSQL("UPDATE tasks SET sortOrder = sortOrder + 1")
+            db.execSQL("UPDATE tasks SET rank = 'a9'")
 
             val stored = taskDao.getTaskById(id)!!
             assertThat(stored.createdAt).isEqualTo(1_000L)

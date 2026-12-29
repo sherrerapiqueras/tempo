@@ -35,11 +35,15 @@ When deleting a record also deletes others, each deleted record SHALL get its ow
 - **THEN** the task and every subtask in its tree has a tombstone
 
 ### Requirement: Restoring a record clears its tombstone
-When a deleted record is restored under its original identifier, its tombstone SHALL be removed. What the user sees after undo SHALL be unchanged from before this capability.
+When a deleted record whose tombstone has not synced (`syncedAt IS NULL`) is restored via Undo, it SHALL be re-inserted under its original `uid` and its local tombstone SHALL be removed. When its tombstone has already synced (`syncedAt IS NOT NULL`), Undo SHALL restore the record with a fresh UUIDv4 `uid`, keep its local `id` relationships intact, preserve the synced tombstone for the old `uid`, and journal an `upsert` for the new `uid`.
 
 #### Scenario: Undo after delete
-- **WHEN** the user deletes a task and taps Undo
-- **THEN** the task is back with its original identifier, and no tombstone exists for it
+- **WHEN** the user deletes a task whose tombstone has `syncedAt = NULL` and taps Undo
+- **THEN** the task is back with its original `uid`, and no tombstone exists for that `uid`
+
+#### Scenario: Post-sync Undo after delete
+- **WHEN** the user deletes a task, category, or section whose tombstone has `syncedAt != NULL` and taps Undo
+- **THEN** the record is restored with a fresh UUIDv4 `uid`, the original local `id` and child references remain valid, the synced tombstone for the old `uid` remains intact, and `pending_changes` records an `upsert` for the new `uid`
 
 ### Requirement: Tombstones are purged after 180 days
 Tombstones older than 180 days SHALL be removed. Younger ones SHALL be kept.
@@ -54,3 +58,10 @@ Upgrading to the version that introduces tombstones SHALL keep every existing re
 #### Scenario: Upgrade from the previous version
 - **WHEN** a database with categories, tasks and habits is upgraded
 - **THEN** all records are unchanged and the tombstone list is empty
+
+### Requirement: Tombstones track when a deletion has been synced
+Each tombstone row SHALL carry a nullable `syncedAt` UTC epoch-millisecond timestamp that remains `NULL` until the sync engine acknowledges uploading the deletion to the server. Upgrading from v18 to v19 SHALL keep all existing tombstones with `syncedAt = NULL`.
+
+#### Scenario: Newly deleted record starts unsynced
+- **WHEN** a task, category, or task section is deleted
+- **THEN** its tombstone is recorded with `syncedAt = NULL`

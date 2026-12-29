@@ -19,24 +19,24 @@ class TaskSectionDaoTest {
     @Test
     fun sectionsAreScopedToTheirCategoryAndOrdered() =
         runTest {
-            dao.insertSection(TaskSectionEntity(categoryId = 1L, name = "Shopping", sortOrder = 1))
-            dao.insertSection(TaskSectionEntity(categoryId = 1L, name = "Cat", sortOrder = 0))
-            dao.insertSection(TaskSectionEntity(categoryId = 2L, name = "Sprint", sortOrder = 0))
+            dao.insertSection(TaskSectionEntity(categoryId = 1L, name = "Shopping", rank = "a1"))
+            dao.insertSection(TaskSectionEntity(categoryId = 1L, name = "Cat", rank = "a0"))
+            dao.insertSection(TaskSectionEntity(categoryId = 2L, name = "Sprint", rank = "a0"))
 
             val sections = dao.getSectionsByCategorySync(1L)
 
             assertThat(sections.map { it.name }).containsExactly("Cat", "Shopping").inOrder()
-            assertThat(dao.getMaxSortOrder(1L)).isEqualTo(1)
+            assertThat(dao.getMaxRank(1L)).isEqualTo("a1")
         }
 
     @Test
-    fun updateSortOrderAndDeleteByCategory() =
+    fun updateRankAndDeleteByCategory() =
         runTest {
-            val id = dao.insertSection(TaskSectionEntity(categoryId = 1L, name = "Cat", sortOrder = 0))
-            dao.insertSection(TaskSectionEntity(categoryId = 2L, name = "Sprint", sortOrder = 0))
+            val id = dao.insertSection(TaskSectionEntity(categoryId = 1L, name = "Cat", rank = "a0"))
+            dao.insertSection(TaskSectionEntity(categoryId = 2L, name = "Sprint", rank = "a0"))
 
-            dao.updateSortOrder(id, 5)
-            assertThat(dao.getSectionById(id)?.sortOrder).isEqualTo(5)
+            dao.updateRank(id, "a5")
+            assertThat(dao.getSectionById(id)?.rank).isEqualTo("a5")
 
             dao.deleteSectionsByCategory(1L)
             assertThat(dao.getSectionsByCategorySync(1L)).isEmpty()

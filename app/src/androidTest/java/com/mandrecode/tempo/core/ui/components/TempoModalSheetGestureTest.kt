@@ -316,9 +316,9 @@ class TempoModalSheetGestureTest {
         var dismissed = false
         val sections =
             persistentListOf(
-                TaskSection(id = 1L, categoryId = 1L, name = "First", sortOrder = 0),
-                TaskSection(id = 2L, categoryId = 1L, name = "Second", sortOrder = 1),
-                TaskSection(id = 3L, categoryId = 1L, name = "Third", sortOrder = 2),
+                TaskSection(id = 1L, categoryId = 1L, name = "First", rank = "a0"),
+                TaskSection(id = 2L, categoryId = 1L, name = "Second", rank = "a1"),
+                TaskSection(id = 3L, categoryId = 1L, name = "Third", rank = "a2"),
             )
         composeTestRule.setContent {
             TempoTheme {

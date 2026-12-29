@@ -16,6 +16,22 @@ interface TombstoneDao {
         entityType: String,
     ): TombstoneEntity?
 
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM tombstones " +
+            "WHERE uid = :uid AND entityType = :entityType AND syncedAt IS NOT NULL)",
+    )
+    suspend fun isSynced(
+        uid: String,
+        entityType: String,
+    ): Boolean
+
+    @Query("UPDATE tombstones SET syncedAt = :syncedAt WHERE uid = :uid AND entityType = :entityType")
+    suspend fun markSynced(
+        uid: String,
+        entityType: String,
+        syncedAt: Long,
+    )
+
     @Query("DELETE FROM tombstones WHERE deletedAt < :cutoffMillis")
     suspend fun purgeOlderThan(cutoffMillis: Long): Int
 }

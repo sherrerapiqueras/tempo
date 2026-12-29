@@ -20,6 +20,7 @@ import com.mandrecode.tempo.core.data.entity.HabitChainMemberEntity
 import com.mandrecode.tempo.core.data.entity.HabitEntity
 import com.mandrecode.tempo.core.data.entity.PendingChangeEntity
 import com.mandrecode.tempo.core.data.entity.SavedSessionEntity
+import com.mandrecode.tempo.core.data.entity.SyncedRecordEntity
 import com.mandrecode.tempo.core.data.entity.TaskAttachmentEntity
 import com.mandrecode.tempo.core.data.entity.TaskEntity
 import com.mandrecode.tempo.core.data.entity.TaskSectionEntity
@@ -31,6 +32,7 @@ import com.mandrecode.tempo.core.data.local.dao.HabitChainMemberDao
 import com.mandrecode.tempo.core.data.local.dao.HabitDao
 import com.mandrecode.tempo.core.data.local.dao.PendingChangeDao
 import com.mandrecode.tempo.core.data.local.dao.SavedSessionDao
+import com.mandrecode.tempo.core.data.local.dao.SyncedRecordDao
 import com.mandrecode.tempo.core.data.local.dao.TaskAttachmentDao
 import com.mandrecode.tempo.core.data.local.dao.TaskDao
 import com.mandrecode.tempo.core.data.local.dao.TaskSectionDao
@@ -41,6 +43,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.TimeZone
 import kotlin.time.Clock
 
+// Room requires one abstract accessor per DAO on the @Database class.
 @Database(
     entities = [
         TaskEntity::class,
@@ -54,11 +57,13 @@ import kotlin.time.Clock
         SavedSessionEntity::class,
         TombstoneEntity::class,
         PendingChangeEntity::class,
+        SyncedRecordEntity::class,
     ],
-    version = 18,
+    version = 19,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
+@Suppress("TooManyFunctions")
 abstract class TempoDatabase : RoomDatabase() {
     abstract fun taskDao(): TaskDao
 
@@ -79,6 +84,8 @@ abstract class TempoDatabase : RoomDatabase() {
     abstract fun tombstoneDao(): TombstoneDao
 
     abstract fun pendingChangeDao(): PendingChangeDao
+
+    abstract fun syncedRecordDao(): SyncedRecordDao
 
     abstract fun savedSessionDao(): SavedSessionDao
 
@@ -426,6 +433,13 @@ abstract class TempoDatabase : RoomDatabase() {
                 }
             }
 
+        val MIGRATION_18_19 =
+            object : Migration(18, 19) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    SyncRankMigrationSchema.migrate18To19(db)
+                }
+            }
+
         val MIGRATIONS =
             arrayOf(
                 MIGRATION_1_2,
@@ -445,6 +459,7 @@ abstract class TempoDatabase : RoomDatabase() {
                 MIGRATION_15_16,
                 MIGRATION_16_17,
                 MIGRATION_17_18,
+                MIGRATION_18_19,
             )
 
         suspend fun getDatabase(
@@ -565,14 +580,14 @@ abstract class TempoDatabase : RoomDatabase() {
                 override fun onOpen(db: SupportSQLiteDatabase) {
                     db.execSQL(
                         """
-                        INSERT OR IGNORE INTO categories (name, icon, isDefault, sortOrder, uid)
+                        INSERT OR IGNORE INTO categories (name, icon, isDefault, rank, uid)
                         SELECT ?, ?, 1, ?, ?
                         WHERE NOT EXISTS (SELECT 1 FROM categories WHERE isDefault = 1)
                         """.trimIndent(),
                         arrayOf<Any?>(
                             context.getString(R.string.category_inbox),
                             DEFAULT_INBOX_CATEGORY_ENTITY.icon,
-                            DEFAULT_INBOX_CATEGORY_ENTITY.sortOrder,
+                            DEFAULT_INBOX_CATEGORY_ENTITY.rank,
                             DEFAULT_INBOX_CATEGORY_ENTITY.uid,
                         ),
                     )

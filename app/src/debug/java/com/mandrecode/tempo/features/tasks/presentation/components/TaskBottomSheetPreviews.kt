@@ -27,9 +27,9 @@ import kotlinx.datetime.LocalDateTime
 // and no color, so the preview stops showing what the screen actually renders.
 private val previewCategories =
     listOf(
-        Category(id = 1L, name = "Inbox", icon = "inbox", isDefault = true, sortOrder = 0),
-        Category(id = 2L, name = "Work", color = "color_m3_blue", icon = "work", sortOrder = 1),
-        Category(id = 3L, name = "Personal", color = "color_m3_green", icon = "home", sortOrder = 2),
+        Category(id = 1L, name = "Inbox", icon = "inbox", isDefault = true, rank = "a0"),
+        Category(id = 2L, name = "Work", color = "color_m3_blue", icon = "work", rank = "a1"),
+        Category(id = 3L, name = "Personal", color = "color_m3_green", icon = "home", rank = "a2"),
     )
 
 private val previewReminderDate = LocalDateTime(2026, 4, 20, 9, 0)
@@ -90,7 +90,7 @@ private fun TaskBottomSheetEditTaskPreview() {
             categoryId = 2L,
             priority = Priority.HIGH,
             isCompleted = false,
-            sortOrder = 1,
+            rank = "a1",
         )
     PreviewSheet(
         formState = TasksContract.TaskFormState(isVisible = true),
@@ -129,7 +129,7 @@ private fun TaskBottomSheetCompletedLongTitlePreview() {
             priority = Priority.MEDIUM,
             isCompleted = true,
             completedAt = LocalDateTime(2026, 4, 25, 16, 30),
-            sortOrder = 1,
+            rank = "a1",
         )
     PreviewSheet(
         formState = TasksContract.TaskFormState(isVisible = true),

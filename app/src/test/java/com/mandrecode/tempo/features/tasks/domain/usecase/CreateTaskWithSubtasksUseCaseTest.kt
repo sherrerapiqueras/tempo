@@ -43,6 +43,8 @@ class CreateTaskWithSubtasksUseCaseTest {
             object : Clock {
                 override fun now(): Instant = Instant.parse("2026-12-28T10:00:00Z")
             }
+        coEvery { taskRepository.getMaxRank(any()) } returns null
+        coEvery { taskRepository.getMaxSubtaskRank(any()) } returns null
         coEvery { taskRepository.runInTransaction(any<suspend () -> Any?>()) } coAnswers {
             @Suppress("UNCHECKED_CAST")
             (firstArg<suspend () -> Any?>()).invoke()
@@ -125,10 +127,10 @@ class CreateTaskWithSubtasksUseCaseTest {
         }
 
     private fun stubTreeInsert(expectedSchedule: ScheduleResult) {
-        coEvery { taskRepository.getMaxSortOrder(3L) } returns 4
+        coEvery { taskRepository.getMaxRank(3L) } returns "a4"
         coEvery { taskRepository.insertTask(match { it.parentTaskId == null }) } returns 100L
-        coEvery { taskRepository.insertTask(match { it.parentTaskId == 100L && it.sortOrder == 1 }) } returns 101L
-        coEvery { taskRepository.insertTask(match { it.parentTaskId == 100L && it.sortOrder == 2 }) } returns 102L
+        coEvery { taskRepository.insertTask(match { it.parentTaskId == 100L && it.rank == "a0" }) } returns 101L
+        coEvery { taskRepository.insertTask(match { it.parentTaskId == 100L && it.rank == "a1" }) } returns 102L
         coEvery { taskReminderScheduler.schedule(any()) } returns expectedSchedule
     }
 
@@ -147,7 +149,7 @@ class CreateTaskWithSubtasksUseCaseTest {
         coVerifyOrder {
             taskRepository.runInTransaction<Any>(any())
             taskRepository.insertTask(
-                match { it.title == "Launch v2" && it.description == "Ship it" && it.sortOrder == 5 },
+                match { it.title == "Launch v2" && it.description == "Ship it" && it.rank > "a4" },
             )
             taskAttachmentRepository.attach(listOf(parentAttachment), 100L)
             taskRepository.insertTask(
@@ -155,7 +157,7 @@ class CreateTaskWithSubtasksUseCaseTest {
                     it.title == "First step" &&
                         it.parentTaskId == 100L &&
                         it.categoryId == 3L &&
-                        it.sortOrder == 1 &&
+                        it.rank == "a0" &&
                         it.sectionId == null
                 },
             )
@@ -165,7 +167,7 @@ class CreateTaskWithSubtasksUseCaseTest {
                     it.title == "Second step" &&
                         it.parentTaskId == 100L &&
                         it.categoryId == 3L &&
-                        it.sortOrder == 2 &&
+                        it.rank == "a1" &&
                         it.isCompleted &&
                         it.completedAt != null
                 },

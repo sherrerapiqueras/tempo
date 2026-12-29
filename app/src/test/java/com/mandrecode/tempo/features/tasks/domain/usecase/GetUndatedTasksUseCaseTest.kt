@@ -57,8 +57,8 @@ class GetUndatedTasksUseCaseTest {
         runTest {
             givenTasks(
                 task(id = 1L, title = "Move flat"),
-                task(id = 3L, title = "Second step", parentTaskId = 1L, sortOrder = 2),
-                task(id = 2L, title = "First step", parentTaskId = 1L, sortOrder = 1),
+                task(id = 3L, title = "Second step", parentTaskId = 1L, rank = "a2"),
+                task(id = 2L, title = "First step", parentTaskId = 1L, rank = "a1"),
                 task(id = 4L, title = "Unrelated"),
             )
 
@@ -102,12 +102,12 @@ class GetUndatedTasksUseCaseTest {
         }
 
     @Test
-    fun `rows are ordered by sort order`() =
+    fun `rows are ordered by rank order`() =
         runTest {
             givenTasks(
-                task(id = 1L, title = "Third", sortOrder = 3),
-                task(id = 2L, title = "First", sortOrder = 1),
-                task(id = 3L, title = "Second", sortOrder = 2),
+                task(id = 1L, title = "Third", rank = "a3"),
+                task(id = 2L, title = "First", rank = "a1"),
+                task(id = 3L, title = "Second", rank = "a2"),
             )
 
             useCase().test {
@@ -157,7 +157,7 @@ class GetUndatedTasksUseCaseTest {
         isCompleted: Boolean = false,
         reminderDate: LocalDateTime? = null,
         parentTaskId: Long? = null,
-        sortOrder: Int = 0,
+        rank: String = "a0",
     ) = Task(
         id = id,
         title = title,
@@ -166,6 +166,6 @@ class GetUndatedTasksUseCaseTest {
         isCompleted = isCompleted,
         reminderDate = reminderDate,
         parentTaskId = parentTaskId,
-        sortOrder = sortOrder,
+        rank = rank,
     )
 }

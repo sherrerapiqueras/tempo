@@ -2,6 +2,7 @@ package com.mandrecode.tempo.features.tasks.domain.model
 
 import com.mandrecode.tempo.core.domain.model.UNSET_TIMESTAMP
 import com.mandrecode.tempo.core.domain.model.UNSET_UID
+import com.mandrecode.tempo.core.domain.util.FractionalRank
 
 /**
  * A named divider inside one category (#61) — structure for a long list, not a list of its own.
@@ -11,7 +12,7 @@ data class TaskSection(
     val id: Long = 0,
     val categoryId: Long,
     val name: String,
-    val sortOrder: Int = 0,
+    val rank: String = FractionalRank.FIRST_KEY,
     /** Stable global identity (#30), assigned by the database on insert; [UNSET_UID] until stored. */
     val uid: String = UNSET_UID,
     /** Epoch millis UTC, stamped by the database; [UNSET_TIMESTAMP] until stored. */

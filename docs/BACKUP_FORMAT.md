@@ -98,7 +98,9 @@ devices and across imports. All three fields are absent from version-1 files.
 
 ### Category
 
-`id`, `name`, `color?`, `icon?`, `isDefault` (default `false`), `sortOrder` (default `0`).
+`id`, `name`, `color?`, `icon?`, `isDefault` (default `false`), `sortOrder` (default `0`),
+`rank?` (optional base-62 fractional order key, #659; derived from `sortOrder` on import when
+absent).
 The seeded Inbox category exports with `id = -1` and `isDefault = true`.
 
 ### Task
@@ -106,14 +108,17 @@ The seeded Inbox category exports with `id = -1` and `isDefault = true`.
 `id`, `title`, `description` (default `""`), `isCompleted` (default `false`), `categoryId`
 (must reference a category in the file), `priority?`, `reminderDate?`, `periodicity?`,
 `periodicityInterval` (default `1`), `repeatDays?`, `monthDayOption?`, `parentTaskId?`
-(must reference a task in the file), `sortOrder` (default `0`), `completedAt?`,
-`nextInstanceId?` (dangling references are nulled on import, not fatal), `sectionId?` (the
+(must reference a task in the file), `sortOrder` (default `0`), `rank?` (optional base-62
+fractional order key, #659; derived from `sortOrder` on import when absent), `completedAt?`,
+`nextInstanceId?` (dangling references are nulled on import, not fatal), `spawnEpoch` (default
+`0`, monotonic recurring-spawn epoch, #659), `sectionId?` (the
 task's [section](#task-section); a reference to a missing section, or to a section of another
 category, is nulled on import — the task lands unsectioned).
 
 ### Task section
 
-`id`, `categoryId`, `name`, `sortOrder` (default `0`). A divider inside one category (#61).
+`id`, `categoryId`, `name`, `sortOrder` (default `0`), `rank?` (optional base-62 fractional order
+key, #659; derived from `sortOrder` on import when absent). A divider inside one category (#61).
 A section whose `categoryId` is not in the file is dropped on import, not fatal. Collapse state
 is device-local UI state and is never exported.
 

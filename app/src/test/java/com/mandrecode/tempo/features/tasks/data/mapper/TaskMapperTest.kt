@@ -25,7 +25,8 @@ class TaskMapperTest {
                 reminderDate = LocalDateTime(2024, 6, 15, 10, 0),
                 periodicity = Periodicity.DAILY,
                 parentTaskId = 2,
-                sortOrder = 3,
+                rank = "a3",
+                spawnEpoch = 4,
                 completedAt = LocalDateTime(2024, 6, 16, 14, 30),
             )
 
@@ -40,7 +41,8 @@ class TaskMapperTest {
         assertThat(domain.reminderDate).isEqualTo(LocalDateTime(2024, 6, 15, 10, 0))
         assertThat(domain.periodicity).isEqualTo(Periodicity.DAILY)
         assertThat(domain.parentTaskId).isEqualTo(2)
-        assertThat(domain.sortOrder).isEqualTo(3)
+        assertThat(domain.rank).isEqualTo("a3")
+        assertThat(domain.spawnEpoch).isEqualTo(4)
         assertThat(domain.completedAt).isEqualTo(LocalDateTime(2024, 6, 16, 14, 30))
     }
 
@@ -57,7 +59,7 @@ class TaskMapperTest {
                 reminderDate = LocalDateTime(2024, 7, 1, 9, 30),
                 periodicity = Periodicity.WEEKLY,
                 parentTaskId = null,
-                sortOrder = 0,
+                rank = "a0",
                 completedAt = LocalDateTime(2024, 7, 2, 11, 0),
             )
 
