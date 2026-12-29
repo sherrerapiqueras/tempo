@@ -178,12 +178,24 @@ jobs:
             --region "$GCP_REGION" \
             --wait
 
-      # Runtime service receives ONLY the restricted pooled tempo_app DATABASE_URL secret.
+      # Runtime service receives ONLY the restricted pooled tempo_app DATABASE_URL and auth secrets.
       - name: Deploy new testing revision to Cloud Run
         id: deploy
         env:
           IMMUTABLE_IMAGE: ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.ARTIFACT_REGISTRY_REPO }}/backend@${{ steps.push.outputs.digest }}
+          GOOGLE_OAUTH_CLIENT_IDS: ${{ vars.GOOGLE_OAUTH_CLIENT_IDS || '' }}
+          GOOGLE_WEB_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID || '' }}
         run: |
+          ENV_VARS="^@^TEMPO_ENV=testing@LOG_FORMAT=JSON"
+          if [[ -n "$GOOGLE_OAUTH_CLIENT_IDS" ]]; then
+            ENV_VARS="${ENV_VARS}@GOOGLE_OAUTH_CLIENT_IDS=${GOOGLE_OAUTH_CLIENT_IDS}"
+          fi
+          if [[ -n "$GOOGLE_WEB_CLIENT_ID" ]]; then
+            ENV_VARS="${ENV_VARS}@GOOGLE_WEB_CLIENT_ID=${GOOGLE_WEB_CLIENT_ID}"
+          fi
+
+          # OpenTofu's google_cloud_run_v2_service_iam_member.public_invoker owns roles/run.invoker;
+          # omit --allow-unauthenticated because github-deploy holds roles/run.developer (no setIamPolicy).
           gcloud run deploy "$CLOUD_RUN_SERVICE" \
             --project "$GCP_PROJECT_ID" \
             --region "$GCP_REGION" \
@@ -197,9 +209,8 @@ jobs:
             --max-instances 3 \
             --concurrency 80 \
             --timeout 60s \
-            --allow-unauthenticated \
-            --set-env-vars "TEMPO_ENV=testing,LOG_FORMAT=JSON" \
-            --set-secrets "DATABASE_URL=DATABASE_URL_TESTING:latest" \
+            --set-env-vars "$ENV_VARS" \
+            --set-secrets "DATABASE_URL=DATABASE_URL_TESTING:latest,AUTH_JWT_SECRET=AUTH_JWT_SECRET_TESTING:latest,AUTH_TOKEN_PEPPER=AUTH_TOKEN_PEPPER_TESTING:latest" \
             --quiet
 
           SERVICE_URL="$(gcloud run services describe "$CLOUD_RUN_SERVICE" \

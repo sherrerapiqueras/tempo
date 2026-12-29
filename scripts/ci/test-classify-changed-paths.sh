@@ -55,6 +55,10 @@ assert_classification "openspec directory" "false" "false" "openspec/changes/cho
 assert_classification "root and nested markdown" "false" "false" "README.md\nAGENTS.md\nbackend/README.md\napp/README.md\n"
 assert_classification "repo metadata files" "false" "false" "LICENSE\n.gitignore\n.agents/skills/openspec-propose/SKILL.md\n.claude/settings.json\n"
 assert_classification "release-please and github metadata" "false" "false" "release-please-config.json\n.release-please-manifest.json\n.github/dependabot.yml\n.github/ISSUE_TEMPLATE/bug_report.yml\n.github/workflows/publish.yml\n"
+assert_classification "infra OpenTofu module" "false" "false" "infra/modules/env/main.tf\n"
+assert_classification "infra testing environment" "false" "false" "infra/environments/testing/backend.tf\n"
+assert_classification "infra workflow" "false" "false" ".github/workflows/infra.yml\n"
+assert_classification "infra plus backend triggers backend only" "false" "true" "infra/modules/env/cloud_run.tf\nbackend/src/main/kotlin/com/mandrecode/tempo/backend/Main.kt\n"
 assert_classification "empty diff" "false" "false" ""
 
 # Shared build, lint, workflow, and classifier paths -> BOTH
