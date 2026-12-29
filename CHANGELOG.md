@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.27.2](https://github.com/sherrerapiqueras/tempo/compare/v1.27.1...v1.27.2) (2026-12-28)
+
+
+### Performance Improvements
+
+* add Baseline and Startup Profiles and release Macrobenchmark ([#680](https://github.com/sherrerapiqueras/tempo/issues/680)) ([70a3742](https://github.com/sherrerapiqueras/tempo/commit/70a3742fda21924bbb063801a9fbe94037548329))
+* optimize Compose recomposition, lazy layouts, and animations ([#674](https://github.com/sherrerapiqueras/tempo/issues/674)) ([a7c0fe8](https://github.com/sherrerapiqueras/tempo/commit/a7c0fe8a7646eb8ca1ec6cafdabd5459175723cd))
+* optimize glass rendering, editors, navigation, and core UI ([#672](https://github.com/sherrerapiqueras/tempo/issues/672)) ([20c67d4](https://github.com/sherrerapiqueras/tempo/commit/20c67d43628c82664202d47f70be6dbdab091ce1))
+* optimize Room queries, indices, repositories, and backup parsing ([#673](https://github.com/sherrerapiqueras/tempo/issues/673)) ([2844f1f](https://github.com/sherrerapiqueras/tempo/commit/2844f1f65173db1fb441db74ec5429410d126361))
+* optimize startup, ViewModel flows, DateTimeFormatter, and widget updates ([#675](https://github.com/sherrerapiqueras/tempo/issues/675)) ([1f0e320](https://github.com/sherrerapiqueras/tempo/commit/1f0e320dfb915afc6fd7551f91ec661908e00884))
+
 ## [1.27.1](https://github.com/sherrerapiqueras/tempo/compare/v1.27.0...v1.27.1) (2026-12-28)
 
 

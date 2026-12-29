@@ -20,6 +20,7 @@
 - **Adaptive layout:** `androidx.compose.material3.adaptive:adaptive` (BOM-managed) — window size classes via `currentWindowAdaptiveInfo()`; never use `LocalConfiguration` screen fields for layout decisions
 - **Background work:** `androidx.work:work-runtime-ktx` for deferrable work, `AlarmManager` for exact reminders and focus-session ends
 - **Home-screen widget:** Glance (`androidx.glance:glance-appwidget`, `glance-material3`)
+- **Baseline & Startup Profiles:** `androidx.baselineprofile` Gradle plugin (`1.5.0`, aligned with `androidx.benchmark:benchmark-macro-junit4`) + `androidx.profileinstaller:profileinstaller` (`1.4.1`). Profiles are committed in `app/src/release/generated/baselineProfiles/` and regenerated locally via `./gradlew :app:generateReleaseBaselineProfile`
 - **Screenshot testing:** `com.android.compose.screenshot` Gradle plugin + `com.android.tools.screenshot:screenshot-validation-api` (`@PreviewTest`). Renders previews on the JVM via layoutlib; requires `android.experimental.enableScreenshotTest=true` in both `gradle.properties` and the module's `android` block
 - **HTTP client (opt-in cloud features, #290):** Ktor Client (`io.ktor:ktor-client-core`, `ktor-client-okhttp`, `ktor-client-content-negotiation`, and `ktor-client-mock` for unit tests, aligned with `:backend` Ktor version `3.6.3`)
 - **Encrypted device-transfer storage (opt-in cloud features, #291):** Google Play Services Block Store (`com.google.android.gms:play-services-auth-blockstore:16.4.0`), strictly gated on `isEndToEndEncryptionAvailable()` before cloud backup

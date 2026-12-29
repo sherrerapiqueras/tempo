@@ -11,6 +11,7 @@ plugins {
     alias(libs.plugins.ktlint) apply false
     alias(libs.plugins.detekt) apply false
     alias(libs.plugins.android.screenshot) apply false
+    alias(libs.plugins.androidx.baselineprofile) apply false
 }
 
 val ktlintCliVersion = libs.versions.ktlintCli.get()
