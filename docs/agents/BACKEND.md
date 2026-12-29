@@ -67,10 +67,21 @@ backend/
     │   │       │   └── domain/
     │   │       │       ├── model/      # Account, Device (pure Kotlin, kotlin.time.Instant)
     │   │       │       └── repository/ # AccountRepository, DeviceRepository interfaces
-    │   │       └── health/
-    │   │           ├── ReadinessCheck.kt # fun interface evaluated by GET /health/ready
-    │   │           ├── dto/            # @Serializable HTTP DTOs (HealthResponse)
-    │   │           └── routes/         # Ktor Route extensions (GET /health/live, GET /health/ready)
+    │   │       ├── health/
+    │   │       │   ├── ReadinessCheck.kt # fun interface evaluated by GET /health/ready
+    │   │       │   ├── dto/            # @Serializable HTTP DTOs (HealthResponse)
+    │   │       │   └── routes/         # Ktor Route extensions (GET /health/live, GET /health/ready)
+    │   │       └── sync/               # Delta sync pull/push slice (#296)
+    │   │           ├── application/    # SyncService, SyncMutationProcessor, SyncRateLimiters
+    │   │           ├── data/
+    │   │           │   ├── repository/ # Membership, SyncQuery, SyncWrite, Idempotency, Purge helper
+    │   │           │   └── table/      # SyncTables.kt (V5 Exposed definitions, xid8/jsonbText)
+    │   │           ├── domain/
+    │   │           │   ├── model/      # SyncModels.kt (pure Kotlin)
+    │   │           │   ├── repository/ # CategoryMembershipRepository, Sync{Query,Write,Idempotency}Repository
+    │   │           │   └── service/    # SyncCursorCodec, SyncPatchValidator, SyncMergeEngine
+    │   │           ├── dto/            # SyncDtos.kt (OpenAPI 3.1 wire DTOs)
+    │   │           └── routes/         # SyncRoutes.kt (GET /v1/sync/pull, POST /v1/sync/push)
     │   └── resources/
     │       ├── db/
     │       │   ├── migration/          # Versioned Flyway SQL migrations (V1__*.sql)
@@ -273,9 +284,10 @@ All error responses return `Content-Type: application/problem+json` with `Proble
 - **Tenant ownership:** Every tenant-owned child table carries an explicit
   `account_id UUID NOT NULL REFERENCES accounts (id) ON DELETE CASCADE` column and index.
 - **Foundational vs synced tables:** `V1__create_accounts_and_devices.sql` establishes `accounts`,
-  `devices`, `app_current_account_id()`, and the RLS enforcement harness. Synced entity tables
-  (`categories`, `tasks`, `task_sections`, `tombstones`) will be added in a follow-up migration once
-  #31 finalizes the OpenAPI sync contract.
+  `devices`, `app_current_account_id()`, and the RLS enforcement harness. `V5__create_sync_tables.sql`
+  (#296) adds `category_memberships`, `sync_categories`, `sync_task_sections`, `sync_tasks`,
+  `sync_tombstones`, `sync_scope_removals`, `sync_push_idempotency`, `sync_purge_watermark`, and
+  `sync_change_seq`, all protected by membership- or account-scoped `ENABLE` + `FORCE ROW LEVEL SECURITY`.
 
 ### Defense-in-Depth Multi-Tenancy (PostgreSQL RLS)
 
