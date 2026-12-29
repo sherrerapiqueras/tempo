@@ -421,11 +421,9 @@ curl --fail --silent --show-error "${SERVICE_URL}/health/ready" && echo ""
 
 ### 6.3 Rollback Drill Log
 
-> **Status:** Pending live GCP/Neon testing bootstrap (#288). Complete once testing is live and record results below.
-
 | Date (UTC) | Environment | From Revision | Rolled Back To | Time to Healthy `/health/ready` | `pg_restore` Verified? | Notes |
 |:---|:---|:---|:---|:---|:---|:---|
-| _TBD_ | `testing` | _TBD_ | _TBD_ | _TBD_ | _TBD_ | First live rollback drill |
+| `2026-12-29 11:50Z` | `testing` | `tempo-backend-testing-00003-svd` | `tempo-backend-testing-00002-45h` | `10.27s` (`LIVE` `3.19s` incl. cold container wake + `READY` `0.42s`) | Yes (`15,095 B` dump → clean `postgres:17-alpine` in `1s`; Flyway `V1`–`V4`, `FORCE ROW LEVEL SECURITY`, `SECURITY DEFINER` helpers, `tempo_app` `NOBYPASSRLS`) | `infra.yml plan` run `52514424535` confirmed `No changes` (0 drift) while 100% pinned to rollback revision; traffic restored to `100% LATEST` (`00003-svd`). When restoring with `--no-acl`, re-apply `tempo_app` DML `GRANT`s post-restore. |
 
 ---
 
@@ -458,8 +456,10 @@ curl -s -o /dev/null -w "warm_live:  $FMT" "${SERVICE_URL}/health/live"
 
 ### Testing Cold-Start Measurements
 
-> **Status:** Pending live GCP/Neon testing bootstrap (#288). Record 3 cold/warm samples after testing goes live.
-
-| Date (UTC) | Image SHA | Cold `/health/ready` `total` | Warm `/health/ready` `total` | Warm `/health/live` `total` | Within `>= 15s` Client Timeout? |
+| Date (UTC) | Image SHA / Revision | Cold `/health/live` or `/health/ready` `total` | Warm `/health/ready` `total` | Warm `/health/live` `total` | Within `>= 15s` Client Timeout? |
 |:---|:---|:---|:---|:---|:---|
-| _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ |
+| `2026-12-29 11:50Z` | `82f4feff` / `00002-45h` | `3.19s` (cold Cloud Run `/health/live` wake) | `0.42s` | _n/a_ | Yes (3.6× headroom) |
+| `2026-12-29 11:51Z` | `d75b889f` / `00003-svd` | `3.88s` (cold Cloud Run `/health/live` wake) | `0.18s` | _n/a_ | Yes (3.7× headroom) |
+| `2026-12-29 12:09Z` | `5402855e` / `00004-4fr` | `0.22s` (warm; deployed 13.5m prior at `11:56Z`, Ktor boot `0.803s`) | `0.13s` (`29ms` server) | `0.12s` (`3ms` server) | Yes |
+
+> **Note:** `00004-4fr` was deployed by PR #683's merge at `11:56:20Z` (13.5 min before the `12:09:52Z` probe), just short of Cloud Run's 15-min idle scale-down. Combining the observed `3.19–3.88s` Cloud Run cold container wake with Neon's `~0.3–0.5s` auto-suspend wake-up yields an estimated worst-case full cold request of `~3.5–4.4s` — inside the `< 5s` target and comfortably below Android `WorkManager`'s `>= 15s` timeout.

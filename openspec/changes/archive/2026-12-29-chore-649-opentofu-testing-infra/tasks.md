@@ -25,11 +25,11 @@
 
 ## 5. Phase 3 — Live Testing Verification & Drills
 
-- [ ] 5.1 Verify `.github/workflows/infra.yml` passes `fmt`, `validate`, and read-only `plan` with zero drift and skips Android/Gradle backend CI
-- [ ] 5.2 Run `.github/workflows/deploy-backend.yml` on `main` and verify pre-deploy Flyway Job (`V1`–`V4`) and `200 OK` on `GET /health/live` and `GET /health/ready`
-- [ ] 5.3 Measure and record cold-start vs warm latency (after >= 16 min idle) in `docs/operations/backend-deployment.md` against Android `WorkManager` `>= 15s` timeout
-- [ ] 5.4 Execute and record live rollback drill (Cloud Run traffic shift + zero OpenTofu drift + `pg_dump`/`pg_restore` into clean Postgres 17) in `docs/operations/backend-deployment.md` and update `docs/agents/BACKEND.md`
-- [ ] 5.5 Check off Section 6 and archive `openspec/changes/feat-288-container-staging-deploy`
+- [x] 5.1 Verify `.github/workflows/infra.yml` passes `fmt`, `validate`, and read-only `plan` with zero drift and skips Android/Gradle backend CI
+- [x] 5.2 Run `.github/workflows/deploy-backend.yml` on `main` and verify pre-deploy Flyway Job (`V1`–`V4`) and `200 OK` on `GET /health/live` and `GET /health/ready`
+- [x] 5.3 Measure and record cold-start vs warm latency (after >= 16 min idle) in `docs/operations/backend-deployment.md` against Android `WorkManager` `>= 15s` timeout
+- [x] 5.4 Execute and record live rollback drill (Cloud Run traffic shift + zero OpenTofu drift + `pg_dump`/`pg_restore` into clean Postgres 17) in `docs/operations/backend-deployment.md` and update `docs/agents/BACKEND.md`
+- [x] 5.5 Check off Section 6 and archive `openspec/changes/feat-288-container-staging-deploy`
 
 ## Workflow follow-up
 

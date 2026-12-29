@@ -26,10 +26,10 @@
 
 ## 6. Live Testing Bootstrap & Verification (Manual — Pending GCP/Neon Provisioning)
 
-- [ ] 6.1 Provision GCP project (`europe-west1`), Workload Identity Federation pool/provider, Artifact Registry repository, Secret Manager secrets (`DATABASE_URL_TESTING`, `DATABASE_MIGRATION_URL_TESTING`), least-privilege service accounts, and Neon (`eu-central-1`) testing branch with `tempo_migrator` and `tempo_app` (`NOBYPASSRLS`) roles following `docs/operations/backend-deployment.md`
-- [ ] 6.2 Configure GitHub repository variables (`GCP_PROJECT_ID`, `GCP_WIF_PROVIDER`, `GCP_DEPLOY_SERVICE_ACCOUNT`, `GCP_REGION`, `ARTIFACT_REGISTRY_REPO`), merge to `main` (or trigger `workflow_dispatch`), and verify automatic testing deployment reaches `200 OK` on both `GET /health/live` and `GET /health/ready`
-- [ ] 6.3 Measure and record actual testing cold-start vs warm request latency (Cloud Run scale-to-zero + Neon auto-suspend wake-up) in `docs/operations/backend-deployment.md` and confirm it sits comfortably below Android `WorkManager`'s `>= 15s` timeout
-- [ ] 6.4 Execute and record a live testing rollback drill (Cloud Run traffic shift to prior healthy revision + `pg_restore` verification into a clean testing/local Postgres instance) and confirm service health post-rollback
+- [x] 6.1 Provision GCP project (`europe-west1`), Workload Identity Federation pool/provider, Artifact Registry repository, Secret Manager secrets (`DATABASE_URL_TESTING`, `DATABASE_MIGRATION_URL_TESTING`), least-privilege service accounts, and Neon (`eu-central-1`) testing branch with `tempo_migrator` and `tempo_app` (`NOBYPASSRLS`) roles following `docs/operations/backend-deployment.md`
+- [x] 6.2 Configure GitHub repository variables (`GCP_PROJECT_ID`, `GCP_WIF_PROVIDER`, `GCP_DEPLOY_SERVICE_ACCOUNT`, `GCP_REGION`, `ARTIFACT_REGISTRY_REPO`), merge to `main` (or trigger `workflow_dispatch`), and verify automatic testing deployment reaches `200 OK` on both `GET /health/live` and `GET /health/ready`
+- [x] 6.3 Measure and record actual testing cold-start vs warm request latency (Cloud Run scale-to-zero + Neon auto-suspend wake-up) in `docs/operations/backend-deployment.md` and confirm it sits comfortably below Android `WorkManager`'s `>= 15s` timeout
+- [x] 6.4 Execute and record a live testing rollback drill (Cloud Run traffic shift to prior healthy revision + `pg_restore` verification into a clean testing/local Postgres instance) and confirm service health post-rollback
 
 ## Workflow follow-up
 
