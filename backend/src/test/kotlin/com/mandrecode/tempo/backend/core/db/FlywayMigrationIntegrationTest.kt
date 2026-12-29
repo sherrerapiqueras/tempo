@@ -28,17 +28,25 @@ class FlywayMigrationIntegrationTest {
             val config = PostgresTestHarness.migratorConfig(postgres)
 
             val firstRun = migrator.migrate(config)
-            assertThat(firstRun.migrationsExecuted).isEqualTo(4)
-            assertThat(firstRun.targetSchemaVersion).isEqualTo("4")
+            assertThat(firstRun.migrationsExecuted).isEqualTo(5)
+            assertThat(firstRun.targetSchemaVersion).isEqualTo("5")
 
             val secondRun = migrator.migrate(config)
             assertThat(secondRun.migrationsExecuted).isEqualTo(0)
-            assertThat(secondRun.targetSchemaVersion).isEqualTo("4")
+            assertThat(secondRun.targetSchemaVersion).isEqualTo("5")
 
             val rlsFlags = queryRlsFlags(config)
             assertThat(rlsFlags).containsEntry("accounts", true to true)
             assertThat(rlsFlags).containsEntry("devices", true to true)
             assertThat(rlsFlags).containsEntry("linked_identities", true to true)
+            assertThat(rlsFlags).containsEntry("category_memberships", true to true)
+            assertThat(rlsFlags).containsEntry("sync_categories", true to true)
+            assertThat(rlsFlags).containsEntry("sync_task_sections", true to true)
+            assertThat(rlsFlags).containsEntry("sync_tasks", true to true)
+            assertThat(rlsFlags).containsEntry("sync_tombstones", true to true)
+            assertThat(rlsFlags).containsEntry("sync_scope_removals", true to true)
+            assertThat(rlsFlags).containsEntry("sync_push_idempotency", true to true)
+            assertThat(querySyncWatermarkRow(config)).isEqualTo(180)
 
             val linkedIdentityColumns = queryLinkedIdentityColumns(config)
             assertThat(linkedIdentityColumns).containsExactly(
@@ -123,6 +131,15 @@ class FlywayMigrationIntegrationTest {
                     }
                 assertThat(PostgresTestHarness.extractSqlState(tempTableFailure))
                     .isEqualTo(PG_INSUFFICIENT_PRIVILEGE_STATE)
+
+                val watermarkWriteFailure =
+                    assertThrows<Throwable> {
+                        appClient.inSystemTransaction {
+                            transaction.exec("UPDATE sync_purge_watermark SET tombstone_retention_days = 1")
+                        }
+                    }
+                assertThat(PostgresTestHarness.extractSqlState(watermarkWriteFailure))
+                    .isEqualTo(PG_INSUFFICIENT_PRIVILEGE_STATE)
             }
         }
 
@@ -138,7 +155,7 @@ class FlywayMigrationIntegrationTest {
                 )
 
             DatabaseBootstrap.initialize(localConfig).use { resources ->
-                assertThat(resources.migrationSummary?.migrationsExecuted).isEqualTo(4)
+                assertThat(resources.migrationSummary?.migrationsExecuted).isEqualTo(5)
                 assertThat(resources.seededLocalData).isTrue()
                 assertThat(resources.healthCheck.isReady()).isTrue()
 
@@ -202,7 +219,18 @@ class FlywayMigrationIntegrationTest {
             """
             SELECT relname, relrowsecurity, relforcerowsecurity
             FROM pg_class
-            WHERE relname IN ('accounts', 'devices', 'linked_identities')
+            WHERE relname IN (
+                'accounts',
+                'devices',
+                'linked_identities',
+                'category_memberships',
+                'sync_categories',
+                'sync_task_sections',
+                'sync_tasks',
+                'sync_tombstones',
+                'sync_scope_removals',
+                'sync_push_idempotency'
+            )
             """.trimIndent()
         connection.createStatement().use { stmt ->
             stmt.executeQuery(sql).use { rs ->
@@ -214,6 +242,20 @@ class FlywayMigrationIntegrationTest {
         }
         return flags
     }
+
+    private fun querySyncWatermarkRow(config: MigrationConfig): Int =
+        HikariDataSourceFactory.createMigratorDataSource(config).use { ds ->
+            ds.connection.use { connection ->
+                connection.createStatement().use { stmt ->
+                    stmt
+                        .executeQuery("SELECT tombstone_retention_days FROM sync_purge_watermark WHERE id = 1")
+                        .use { rs ->
+                            assertThat(rs.next()).isTrue()
+                            rs.getInt(1)
+                        }
+                }
+            }
+        }
 
     private fun queryLinkedIdentityColumns(config: MigrationConfig): List<String> =
         HikariDataSourceFactory.createMigratorDataSource(config).use { ds ->

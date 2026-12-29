@@ -43,6 +43,27 @@ class UnauthorizedException(
         detail = detail,
     )
 
+class ForbiddenException(
+    detail: String = "You do not have permission to perform this action.",
+) : ApiException(
+        errorCode = ErrorCode.FORBIDDEN,
+        detail = detail,
+    )
+
+class ConflictException(
+    detail: String = "The request conflicts with existing resource state.",
+) : ApiException(
+        errorCode = ErrorCode.CONFLICT,
+        detail = detail,
+    )
+
+class SyncCursorExpiredException(
+    detail: String = "The supplied sync cursor has expired. Run a full resync.",
+) : ApiException(
+        errorCode = ErrorCode.SYNC_CURSOR_EXPIRED,
+        detail = detail,
+    )
+
 class AccountMergeRequiredException(
     detail: String = "This identity is already linked to another account with cloud data. Confirm merge to continue.",
 ) : ApiException(

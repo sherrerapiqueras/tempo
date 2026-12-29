@@ -7,6 +7,7 @@ import com.mandrecode.tempo.backend.features.accounts.routes.AUTH_SCHEME_BEARER
 import com.mandrecode.tempo.backend.features.accounts.routes.accountDeletionWebRoutes
 import com.mandrecode.tempo.backend.features.accounts.routes.accountRoutes
 import com.mandrecode.tempo.backend.features.health.routes.healthRoutes
+import com.mandrecode.tempo.backend.features.sync.routes.syncRoutes
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
@@ -101,6 +102,10 @@ fun Application.configureRouting(dependencies: AppDependencies) {
             isLocalEnvironment = dependencies.config.environment.isLocal,
             authTokenPepper = dependencies.config.authTokenPepper,
             rateLimiters = dependencies.rateLimiters,
+        )
+        syncRoutes(
+            syncService = dependencies.syncService,
+            rateLimiters = dependencies.syncRateLimiters,
         )
     }
 }
