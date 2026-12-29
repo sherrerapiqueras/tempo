@@ -8,15 +8,17 @@ import com.mandrecode.tempo.features.cloud.domain.model.CloudAccount
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudAccountRepository
 import com.mandrecode.tempo.features.sync.domain.repository.SyncEngine
 import com.mandrecode.tempo.features.sync.domain.repository.SyncScheduler
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
-import kotlin.time.Instant
 
 class SyncChangeObserverTest {
     private val tracker = mockk<InvalidationTracker>(relaxed = true)
@@ -66,6 +68,32 @@ class SyncChangeObserverTest {
             verify(exactly = 1) { tracker.addObserver(any()) }
             verify(exactly = 1) { scheduler.schedulePeriodicIfActive() }
             verify(exactly = 1) { scheduler.scheduleDebounced() }
+            verify(exactly = 1) { tracker.removeObserver(any()) }
+            verify(exactly = 1) { scheduler.cancelAll() }
+            coVerify(exactly = 1) { syncEngine.clearSyncState() }
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun givenStartCalledTwice_whenAccountFlowTransitionsAndClearFails_thenObservesOnceAndIsolatesError() =
+        runTest(UnconfinedTestDispatcher()) {
+            coEvery { syncEngine.clearSyncState() } throws IllegalStateException("db closed")
+            val observer =
+                SyncChangeObserver(
+                    database = database,
+                    cloudAccountRepository = accountRepo,
+                    syncScheduler = scheduler,
+                    syncEngine = syncEngine,
+                    featureFlags = FeatureFlags.of(FeatureFlag.CLOUD_ACCOUNT to true),
+                )
+
+            observer.start(backgroundScope)
+            observer.start(backgroundScope)
+            accountFlow.value = CloudAccount("acc-1", "dev-1")
+            accountFlow.value = null
+
+            verify(exactly = 1) { tracker.addObserver(any()) }
+            verify(exactly = 1) { scheduler.schedulePeriodicIfActive() }
             verify(exactly = 1) { tracker.removeObserver(any()) }
             verify(exactly = 1) { scheduler.cancelAll() }
             coVerify(exactly = 1) { syncEngine.clearSyncState() }

@@ -10,6 +10,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
+import io.ktor.util.network.UnresolvedAddressException
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import java.io.IOException
@@ -224,6 +225,19 @@ class SyncApiClientTest {
             assertThat(nonRetryableApi.pull("t", null))
                 .isEqualTo(SyncApiResult.Failure(SyncApiError.ServerError(418, "UNKNOWN", retryable = false)))
             assertThat(badProblemApi.pull("t", null))
+                .isEqualTo(SyncApiResult.Failure(SyncApiError.InvalidRequest(code = null)))
+        }
+
+    @Test
+    fun givenUnresolvedAddressAndOversizedProblemBody_whenCallingPull_thenMapsSafely() =
+        runTest {
+            val dnsApi = client(MockEngine { throw UnresolvedAddressException() })
+            val oversizedBody = "x".repeat(70_000)
+            val oversizedApi =
+                client(MockEngine { respond(oversizedBody, HttpStatusCode.BadRequest, problemHeaders) })
+
+            assertThat(dnsApi.pull("t", null)).isEqualTo(SyncApiResult.Failure(SyncApiError.NetworkError))
+            assertThat(oversizedApi.pull("t", null))
                 .isEqualTo(SyncApiResult.Failure(SyncApiError.InvalidRequest(code = null)))
         }
 }
