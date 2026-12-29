@@ -3,7 +3,7 @@ openapi: 3.1.0
 info:
   title: Tempo Sync & Accounts API
   version: 1.0.0
-  summary: Hand-written API contract for Tempo & Habits cloud sync, shared lists, and account management.
+  summary: API contract for Tempo & Habits cloud sync, shared lists, and account management.
   description: |
     HTTP JSON API for Tempo & Habits cloud sync, shared lists, and account management.
     Browser-only HTML routes (`GET`/`POST /account/delete`) are excluded from this contract.
