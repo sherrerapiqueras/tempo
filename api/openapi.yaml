@@ -373,17 +373,17 @@ paths:
               description: Attachment header suggesting filename `tempo-cloud-export.json`.
               schema:
                 type: string
-                example: attachment; filename="tempo-cloud-export.json"
+                examples: ['attachment; filename="tempo-cloud-export.json"']
             Cache-Control:
               description: Prevents intermediary caching of exported account data.
               schema:
                 type: string
-                example: no-store
+                examples: [no-store]
             X-Content-Type-Options:
               description: Prevents MIME type sniffing.
               schema:
                 type: string
-                example: nosniff
+                examples: [nosniff]
           content:
             application/json:
               schema:
@@ -945,7 +945,7 @@ components:
       description: Prevents intermediary caching of private synced user data.
       schema:
         type: string
-        example: no-store
+        examples: [no-store]
 
   responses:
     InvalidRequest:
@@ -1089,19 +1089,19 @@ components:
         type:
           type: string
           format: uri
-          example: https://tempo.mandrecode.com/errors/sync-cursor-expired
+          examples: [https://tempo.mandrecode.com/errors/sync-cursor-expired]
         title:
           type: string
-          example: Sync Cursor Expired
+          examples: [Sync Cursor Expired]
         status:
           type: integer
-          example: 410
+          examples: [410]
         detail:
           type: string
         instance:
           type: string
           description: Request path without query string.
-          example: /v1/sync/pull
+          examples: [/v1/sync/pull]
         code:
           $ref: "#/components/schemas/ErrorCode"
         retryable:
@@ -1175,7 +1175,7 @@ components:
         tokenType:
           type: string
           default: Bearer
-          example: Bearer
+          examples: [Bearer]
         expiresAt:
           type: string
           format: date-time
