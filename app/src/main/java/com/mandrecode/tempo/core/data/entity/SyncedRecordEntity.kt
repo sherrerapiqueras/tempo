@@ -14,7 +14,7 @@ import androidx.room.Entity
 data class SyncedRecordEntity(
     val uid: String,
     val entityType: String,
-    val serverVersion: Int,
+    val serverVersion: Long,
     val lastSyncedSnapshotJson: String,
     val syncedAt: Long,
 )

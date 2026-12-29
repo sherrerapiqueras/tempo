@@ -130,7 +130,7 @@ kover {
         verify {
             rule {
                 bound {
-                    minValue = 80
+                    minValue = 82
                     coverageUnits = kotlinx.kover.gradle.plugin.dsl.CoverageUnit.LINE
                 }
             }
@@ -141,6 +141,111 @@ kover {
                 }
             }
         }
+    }
+}
+
+abstract class VerifyPackageCoverageTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val reportFile: RegularFileProperty
+
+    @get:Input
+    abstract val packagePrefixes: ListProperty<String>
+
+    @get:Input
+    abstract val minLinePercent: Property<Int>
+
+    @get:Input
+    abstract val minBranchPercent: Property<Int>
+
+    @TaskAction
+    fun verify() {
+        val doc =
+            javax.xml.parsers.DocumentBuilderFactory
+                .newInstance()
+                .newDocumentBuilder()
+                .parse(reportFile.get().asFile)
+        val prefixes = packagePrefixes.get()
+        var lineCovered = 0L
+        var lineTotal = 0L
+        var branchCovered = 0L
+        var branchTotal = 0L
+        val packages = doc.getElementsByTagName("package")
+        for (i in 0 until packages.length) {
+            val pkg = packages.item(i) as org.w3c.dom.Element
+            val name = pkg.getAttribute("name")
+            if (prefixes.any { name == it || name.startsWith("$it/") }) {
+                val children = pkg.childNodes
+                for (j in 0 until children.length) {
+                    val node = children.item(j)
+                    if (node is org.w3c.dom.Element && node.tagName == "counter") {
+                        val covered = node.getAttribute("covered").toLong()
+                        val missed = node.getAttribute("missed").toLong()
+                        when (node.getAttribute("type")) {
+                            "LINE" -> {
+                                lineCovered += covered
+                                lineTotal += covered + missed
+                            }
+
+                            "BRANCH" -> {
+                                branchCovered += covered
+                                branchTotal += covered + missed
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (lineTotal == 0L || branchTotal == 0L) {
+            throw GradleException(
+                "No coverage counters found for packages $prefixes in ${reportFile.get().asFile}",
+            )
+        }
+        val linePct = 100.0 * lineCovered / lineTotal
+        val branchPct = 100.0 * branchCovered / branchTotal
+        val minLine = minLinePercent.get()
+        val minBranch = minBranchPercent.get()
+        if (linePct < minLine || branchPct < minBranch) {
+            val formattedLine = "%.2f".format(linePct)
+            val formattedBranch = "%.2f".format(branchPct)
+            throw GradleException(
+                "Sync engine coverage below threshold: " +
+                    "LINE=$formattedLine% (min $minLine%), " +
+                    "BRANCH=$formattedBranch% (min $minBranch%)",
+            )
+        }
+        logger.lifecycle(
+            "Sync engine coverage verified: LINE=%.2f%% (%d/%d), BRANCH=%.2f%% (%d/%d)".format(
+                linePct,
+                lineCovered,
+                lineTotal,
+                branchPct,
+                branchCovered,
+                branchTotal,
+            ),
+        )
+    }
+}
+
+val verifySyncCoverage =
+    tasks.register<VerifyPackageCoverageTask>("verifySyncCoverage") {
+        group = "verification"
+        description = "Verifies line and branch coverage thresholds for the sync engine packages."
+        dependsOn("koverXmlReportDebug")
+        reportFile.set(layout.buildDirectory.file("reports/kover/reportDebug.xml"))
+        packagePrefixes.set(
+            listOf(
+                "com/mandrecode/tempo/features/sync",
+                "com/mandrecode/tempo/infrastructure/sync",
+            ),
+        )
+        minLinePercent.set(90)
+        minBranchPercent.set(75)
+    }
+
+tasks.configureEach {
+    if (name == "koverVerifyDebug") {
+        dependsOn(verifySyncCoverage)
     }
 }
 

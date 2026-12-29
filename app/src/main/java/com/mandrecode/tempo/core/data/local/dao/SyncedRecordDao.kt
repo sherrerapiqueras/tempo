@@ -20,12 +20,30 @@ interface SyncedRecordDao {
         entityType: String,
     ): SyncedRecordEntity?
 
+    @Query("SELECT * FROM synced_records")
+    suspend fun getAll(): List<SyncedRecordEntity>
+
+    @Query("SELECT * FROM synced_records WHERE entityType = :entityType")
+    suspend fun getByEntityType(entityType: String): List<SyncedRecordEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(record: SyncedRecordEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(records: List<SyncedRecordEntity>)
 
     @Query("DELETE FROM synced_records WHERE uid = :uid AND entityType = :entityType")
     suspend fun delete(
         uid: String,
         entityType: String,
     )
+
+    @Query("DELETE FROM synced_records WHERE entityType = :entityType AND uid IN (:uids)")
+    suspend fun deleteByUids(
+        entityType: String,
+        uids: List<String>,
+    )
+
+    @Query("DELETE FROM synced_records")
+    suspend fun deleteAll()
 }

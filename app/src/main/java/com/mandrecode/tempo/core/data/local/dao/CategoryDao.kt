@@ -17,6 +17,12 @@ interface CategoryDao {
     @Query("SELECT * FROM categories WHERE id = :id")
     suspend fun getCategoryById(id: Long): CategoryEntity?
 
+    @Query("SELECT * FROM categories WHERE uid = :uid")
+    suspend fun getCategoryByUid(uid: String): CategoryEntity?
+
+    @Query("SELECT * FROM categories WHERE uid IN (:uids)")
+    suspend fun getCategoriesByUids(uids: List<String>): List<CategoryEntity>
+
     @Query("SELECT * FROM categories WHERE LOWER(name) = LOWER(:name)")
     suspend fun getCategoryByName(name: String): CategoryEntity?
 
@@ -40,6 +46,9 @@ interface CategoryDao {
 
     @Query("DELETE FROM categories WHERE id = :id")
     suspend fun deleteCategoryById(id: Long)
+
+    @Query("DELETE FROM categories WHERE uid = :uid")
+    suspend fun deleteCategoryByUid(uid: String)
 
     @Query("UPDATE categories SET isDefault = 0")
     suspend fun clearAllDefaults()

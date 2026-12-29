@@ -1,6 +1,8 @@
 package com.mandrecode.tempo.core.di
 
 import com.mandrecode.tempo.BuildConfig
+import com.mandrecode.tempo.features.cloud.data.repository.CloudAccountAuthenticatedExecutor
+import com.mandrecode.tempo.features.cloud.domain.repository.CloudAuthenticatedExecutor
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudCredentialStore
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudSecretTransferStore
 import com.mandrecode.tempo.infrastructure.cloud.BlockStoreCloudSecretTransferStore
@@ -30,6 +32,10 @@ annotation class CloudApiBaseUrl
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class CloudAccountModule {
+    @Binds
+    @Singleton
+    abstract fun bindCloudAuthenticatedExecutor(impl: CloudAccountAuthenticatedExecutor): CloudAuthenticatedExecutor
+
     @Binds
     @Singleton
     abstract fun bindCloudCredentialStore(impl: KeystoreCloudCredentialStore): CloudCredentialStore

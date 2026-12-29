@@ -46,6 +46,7 @@ import com.mandrecode.tempo.features.cloud.domain.repository.CloudAccountReposit
 import com.mandrecode.tempo.features.focus.domain.repository.FocusSessionRepository
 import com.mandrecode.tempo.features.focus.presentation.FocusViewModel
 import com.mandrecode.tempo.features.routines.presentation.RoutinesViewModel
+import com.mandrecode.tempo.features.sync.domain.repository.SyncScheduler
 import com.mandrecode.tempo.features.tasks.presentation.TasksViewModel
 import com.mandrecode.tempo.features.widget.presentation.TodayWidget
 import com.mandrecode.tempo.infrastructure.reminders.receivers.HabitReminderReceiver
@@ -80,6 +81,9 @@ class MainActivity :
 
     @Inject
     lateinit var cloudAccountRepository: dagger.Lazy<CloudAccountRepository>
+
+    @Inject
+    lateinit var syncScheduler: dagger.Lazy<SyncScheduler>
 
     @Inject
     @IoDispatcher
@@ -230,6 +234,15 @@ class MainActivity :
                 @Suppress("TooGenericExceptionCaught") _: Exception,
             ) {
                 // Best-effort local probe; never interrupt resuming the app.
+            }
+            try {
+                syncScheduler.get().requestForegroundSync()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (
+                @Suppress("TooGenericExceptionCaught") _: Exception,
+            ) {
+                // Best-effort foreground sync trigger; never interrupt resuming the app.
             }
         }
     }

@@ -45,7 +45,7 @@ Before writing code, read the reference doc for the layer you are touching:
 ```bash
 ./gradlew assembleDebug          # Build
 ./gradlew testDebugUnitTest      # Unit tests (CI uses this, not `test`)
-./gradlew koverVerifyDebug       # Coverage thresholds: 80% line, 70% branch
+./gradlew koverVerifyDebug       # Coverage thresholds: 82% line, 70% branch; sync engine 90% line, 75% branch
 ./gradlew validateDebugScreenshotTest  # Compose Preview screenshot tests (JVM, no emulator)
 ./gradlew updateDebugScreenshotTest    # Regenerate reference images after an intended UI change
 ./gradlew ktlintCheck            # Formatting lint

@@ -57,6 +57,7 @@ internal object JournalSchema {
         CREATE TRIGGER `$name`
         $event ON `$table`
         WHEN $row.uid != '' $extraCondition
+            AND NOT EXISTS (SELECT 1 FROM sync_apply_guard)
         BEGIN
             DELETE FROM pending_changes WHERE uid = $row.uid AND entityType = '$table';
             INSERT INTO pending_changes (uid, entityType, operation, changedAt)
