@@ -6,8 +6,7 @@ info:
   summary: Hand-written API contract for Tempo & Habits cloud sync, shared lists, and account management.
   description: |
     HTTP JSON API for Tempo & Habits cloud sync, shared lists, and account management.
-    Errors follow RFC 9457 (`application/problem+json`). Browser-only HTML routes
-    (`GET`/`POST /account/delete`) are excluded from this contract.
+    Browser-only HTML routes (`GET`/`POST /account/delete`) are excluded from this contract.
   contact:
     name: Tempo Maintainers
     url: https://github.com/sherrerapiqueras/tempo
