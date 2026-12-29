@@ -36,9 +36,10 @@ resource "google_logging_project_sink" "cloud_run_eu_logs" {
   description = "Route Cloud Run service and job logs to EU regional bucket tempo-logs-eu"
   destination = "logging.googleapis.com/${google_logging_project_bucket_config.eu_logs.id}"
   filter      = local.cloud_run_log_filter
-  # Same-project log bucket sinks route natively without a writer identity;
-  # explicitly set false to avoid provider v8's default (true) and drift.
-  unique_writer_identity = false
+  # Same-project log bucket sinks return no writerIdentity from GCP; hashicorp/google v8
+  # refreshes an absent writerIdentity as unique_writer_identity = true, so keep true
+  # here to avoid perpetual true -> false drift on plan.
+  unique_writer_identity = true
 }
 
 resource "google_logging_project_exclusion" "exclude_cloud_run_from_default" {
@@ -270,7 +271,7 @@ resource "google_monitoring_alert_policy" "high_error_rate" {
     display_name = "5xx ratio > 5% with >= 10 requests over 5m"
 
     condition_prometheus_query_language {
-      query                     = "(sum by (service_name) (rate(run_googleapis_com:request_count{service_name=\"${local.cloud_run_service_name}\",response_code_class=\"5xx\"}[5m])) / sum by (service_name) (rate(run_googleapis_com:request_count{service_name=\"${local.cloud_run_service_name}\"}[5m]))) > 0.05 and sum by (service_name) (increase(run_googleapis_com:request_count{service_name=\"${local.cloud_run_service_name}\"}[5m])) >= 10"
+      query                     = "(sum by (service_name) (rate(run_googleapis_com:request_count{monitored_resource=\"cloud_run_revision\",service_name=\"${local.cloud_run_service_name}\",response_code_class=\"5xx\"}[5m])) / sum by (service_name) (rate(run_googleapis_com:request_count{monitored_resource=\"cloud_run_revision\",service_name=\"${local.cloud_run_service_name}\"}[5m]))) > 0.05 and sum by (service_name) (increase(run_googleapis_com:request_count{monitored_resource=\"cloud_run_revision\",service_name=\"${local.cloud_run_service_name}\"}[5m])) >= 10"
       duration                  = "300s"
       evaluation_interval       = "60s"
       disable_metric_validation = true

@@ -24,7 +24,7 @@ GitHub `#649` established `infra/modules/env/`, `infra/environments/testing/`, e
 ### 1. Strict EU log residency with dual 14-day retention
 - Update `_Default` (`location = "global"`) to `retention_days = 14`.
 - Create regional bucket `tempo-logs-eu` (`location = var.gcp_region`, `retention_days = 14`).
-- Route `resource.type="cloud_run_revision" OR resource.type="cloud_run_job"` via `google_logging_project_sink.cloud_run_eu_logs` (`unique_writer_identity = false`, since same-project log bucket sinks route natively without a writer identity) into `tempo-logs-eu`.
+- Route `resource.type="cloud_run_revision" OR resource.type="cloud_run_job"` via `google_logging_project_sink.cloud_run_eu_logs` (`unique_writer_identity = true`, matching how `hashicorp/google` v8 refreshes same-project sinks whose GCP response omits `writerIdentity` and preventing perpetual `true -> false` drift) into `tempo-logs-eu`.
 - Add `google_logging_project_exclusion.exclude_cloud_run_from_default` with the same filter so Cloud Run logs are not duplicated into the global `_Default` bucket.
 - Scope all 5 `google_logging_metric` resources to `tempo-logs-eu` via `bucket_name`.
 
