@@ -63,20 +63,15 @@ docker run --rm --network host \
 
 ## 3. Testing Bootstrap Guide (GCP `europe-west1` + Neon `eu-central-1`)
 
-Run this one-time setup when provisioning the live testing environment.
+> **IaC source of truth (#649):** Live `testing` infrastructure is now provisioned via **OpenTofu** under [`infra/environments/testing/`](../../infra/environments/testing/) (see [`infra/README.md`](../../infra/README.md)) using a dedicated `tempo-backend-testing` GCP project, PBKDF2-encrypted GCS remote state (`europe-west1`), and Neon project `tempo-testing` (`aws-eu-central-1`). The manual SQL/IAM reference below remains for disaster recovery, verification, and understanding the exact resource invariants.
 
 ### 3.1 Provision Neon Testing Database & Least-Privilege Roles (`eu-central-1`)
 
-1. Create a Neon project in **AWS Europe (Frankfurt) — `eu-central-1`** (Neon Free tier for testing) with database `tempo` and branch `testing` (or a dedicated testing Neon project so testing is completely isolated from production).
-2. Connect as the Neon project owner via `psql` over the **direct (unpooled)** host and create the two separated roles matching `docker/postgres/init/01-init-roles.sql`:
+1. OpenTofu creates a dedicated Neon project (`tempo-testing`) in **AWS Europe (Frankfurt) — `aws-eu-central-1`** (Neon Free tier for testing) with branch `testing`, database `tempo`, and Neon-managed owner role `tempo_migrator` (required so `V3__create_linked_identities.sql`'s `REVOKE TEMPORARY ON DATABASE` and `SECURITY DEFINER` helpers execute cleanly).
+2. **`tempo_app` MUST be created via SQL — never via `neon_role`:** Neon API roles inherit `neon_superuser` (`BYPASSRLS`), which silently bypasses `FORCE ROW LEVEL SECURITY`. Connect as `tempo_migrator` over the **direct (unpooled)** host (or Neon HTTPS SQL endpoint) and create the restricted runtime role matching `docker/postgres/init/01-init-roles.sql`:
 
 ```sql
--- 1. Privileged schema owner used ONLY by pre-deploy Flyway migrations (direct connection).
-CREATE ROLE tempo_migrator LOGIN PASSWORD '<STRONG_MIGRATOR_PASSWORD>';
-GRANT CREATE, USAGE ON SCHEMA public TO tempo_migrator;
-GRANT CONNECT ON DATABASE tempo TO tempo_migrator;
-
--- 2. Restricted runtime role (NOBYPASSRLS) used ONLY by Cloud Run Ktor service (pooled connection).
+-- Restricted runtime role (NOBYPASSRLS) used ONLY by Cloud Run Ktor service (pooled connection).
 CREATE ROLE tempo_app
     LOGIN
     NOSUPERUSER
@@ -92,11 +87,11 @@ GRANT CONNECT ON DATABASE tempo TO tempo_app;
 GRANT USAGE ON SCHEMA public TO tempo_app;
 ```
 
-3. Record the two JDBC connection strings (both requiring TLS `sslmode=require`):
+3. Record the two **pgjdbc** connection strings (both requiring TLS `sslmode=require`; note that `org.postgresql.Driver` used by HikariCP and Flyway expects `?user=...&password=...` query parameters rather than `user:pass@host`):
    - **Direct unpooled URL** (for `DATABASE_MIGRATION_URL_TESTING` — host does **NOT** contain `-pooler.`):
-     `jdbc:postgresql://tempo_migrator:<STRONG_MIGRATOR_PASSWORD>@<ep-direct-host>.eu-central-1.aws.neon.tech/tempo?sslmode=require`
+     `jdbc:postgresql://<ep-direct-host>.c-10.eu-central-1.aws.neon.tech/tempo?sslmode=require&user=tempo_migrator&password=<URL_ENCODED_MIGRATOR_PASSWORD>`
    - **PgBouncer pooled URL** (for `DATABASE_URL_TESTING` — host **DOES** contain `-pooler.`):
-     `jdbc:postgresql://tempo_app:<STRONG_APP_PASSWORD>@<ep-direct-host>-pooler.eu-central-1.aws.neon.tech/tempo?sslmode=require`
+     `jdbc:postgresql://<ep-direct-host>-pooler.c-10.eu-central-1.aws.neon.tech/tempo?sslmode=require&user=tempo_app&password=<URL_ENCODED_APP_PASSWORD>`
 
 > **Invariant:** `tempo_app` never owns tables, cannot execute DDL, has `NOBYPASSRLS`, and has zero access to `flyway_schema_history`. Table-level `SELECT, INSERT, UPDATE, DELETE` grants are applied explicitly by Flyway migrations (`V1__create_accounts_and_devices.sql` and subsequent migrations).
 
@@ -269,25 +264,36 @@ gcloud iam workload-identity-pools providers describe "github-provider" \
   --format "value(name)"
 ```
 
-### 3.3 GitHub Repository Variables & GCP Secrets Inventory
+### 3.3 GitHub Repository Variables, Environments & GCP Secrets Inventory
 
-Database credentials **never** live in GitHub repository secrets or git — they stay strictly inside EU-pinned GCP Secret Manager. GitHub Actions stores only non-secret GCP routing identifiers under **Settings → Secrets and variables → Actions → Variables**:
+Database and runtime auth secrets **never** live in GitHub repository secrets or git — they stay strictly inside EU-pinned GCP Secret Manager (`europe-west1`). GitHub Actions stores only non-secret GCP routing identifiers under **Settings → Secrets and variables → Actions → Variables**, plus OpenTofu's two automation secrets (`NEON_API_KEY`, `TOFU_STATE_PASSPHRASE_TESTING`):
 
 | Name | Store | Required? | Default / Example |
 |:---|:---|:---|:---|
-| `GCP_PROJECT_ID` | GitHub Actions Variable | Required to enable live deploy | `tempo-backend-prod` |
-| `GCP_WIF_PROVIDER` | GitHub Actions Variable | Required to enable live deploy | `projects/<NUM>/locations/global/workloadIdentityPools/github-pool/providers/github-provider` |
-| `GCP_DEPLOY_SERVICE_ACCOUNT` | GitHub Actions Variable | Required to enable live deploy | `github-deploy@<PROJECT>.iam.gserviceaccount.com` |
+| `GCP_PROJECT_ID` | GitHub Actions Variable | Required to enable live deploy & plan | `tempo-backend-testing` |
+| `GCP_WIF_PROVIDER` | GitHub Actions Variable | Required to enable live deploy | `projects/<NUM>/locations/global/workloadIdentityPools/github-pool/providers/github-deploy` |
+| `GCP_DEPLOY_SERVICE_ACCOUNT` | GitHub Actions Variable | Required to enable live deploy | `github-deploy@tempo-backend-testing.iam.gserviceaccount.com` |
 | `GCP_REGION` | GitHub Actions Variable | Optional | `europe-west1` |
 | `ARTIFACT_REGISTRY_REPO` | GitHub Actions Variable | Optional | `tempo-backend` |
 | `CLOUD_RUN_TESTING_SERVICE` | GitHub Actions Variable | Optional | `tempo-backend-testing` |
 | `CLOUD_RUN_TESTING_MIGRATE_JOB` | GitHub Actions Variable | Optional | `tempo-backend-testing-migrate` |
 | `GCP_TESTING_RUNTIME_SA` | GitHub Actions Variable | Optional | `tempo-backend-testing-runtime@<PROJECT>.iam.gserviceaccount.com` |
 | `GCP_TESTING_MIGRATOR_SA` | GitHub Actions Variable | Optional | `tempo-backend-testing-migrator@<PROJECT>.iam.gserviceaccount.com` |
-| `DATABASE_URL_TESTING` | GCP Secret Manager (`europe-west1`) | Required | Neon pooled (`-pooler.`) JDBC URL for `tempo_app` |
-| `DATABASE_MIGRATION_URL_TESTING` | GCP Secret Manager (`europe-west1`) | Required | Neon direct (unpooled) JDBC URL for `tempo_migrator` |
+| `GCP_INFRA_PLAN_WIF_PROVIDER` | GitHub Actions Variable | Required for CI `tofu plan` | `projects/<NUM>/locations/global/workloadIdentityPools/github-pool/providers/github-infra-plan` |
+| `GCP_INFRA_PLAN_SA` | GitHub Actions Variable | Required for CI `tofu plan` | `github-infra-plan@tempo-backend-testing.iam.gserviceaccount.com` |
+| `GCP_INFRA_APPLY_WIF_PROVIDER` | GitHub Actions Variable | Required for CI `tofu apply` | `projects/<NUM>/locations/global/workloadIdentityPools/github-pool/providers/github-infra-apply` |
+| `GCP_INFRA_APPLY_SA` | GitHub Actions Variable | Required for CI `tofu apply` | `github-infra-apply@tempo-backend-testing.iam.gserviceaccount.com` |
+| `TOFU_STATE_BUCKET_TESTING` | GitHub Actions Variable | Required for CI `infra.yml` | `tempo-tofu-state-testing-<NUM>` |
+| `NEON_ORG_ID` | GitHub Actions Variable | Optional | `org-aged-haze-41775202` |
+| `NEON_API_KEY` | GitHub Actions Secret | Required for CI `infra.yml` | Organization API key (`tempo-opentofu`) |
+| `TOFU_STATE_PASSPHRASE_TESTING` | GitHub Actions Secret | Required for CI `infra.yml` | PBKDF2 passphrase (≥ 16 chars) for encrypted GCS state |
+| `infra-testing` | GitHub Environment | Required for CI `tofu apply` | Required reviewer + deployment branch `main` only |
+| `DATABASE_URL_TESTING` | GCP Secret Manager (`europe-west1`) | Required (runtime SA only) | Neon pooled (`-pooler.`) pgjdbc URL for `tempo_app` |
+| `AUTH_JWT_SECRET_TESTING` | GCP Secret Manager (`europe-west1`) | Required (runtime SA only) | HS256 JWT signing secret (≥ 32 UTF-8 bytes) |
+| `AUTH_TOKEN_PEPPER_TESTING` | GCP Secret Manager (`europe-west1`) | Required (runtime SA only) | HMAC-SHA256 refresh token pepper (≥ 32 UTF-8 bytes) |
+| `DATABASE_MIGRATION_URL_TESTING` | GCP Secret Manager (`europe-west1`) | Required (migrator SA only) | Neon direct (unpooled) pgjdbc URL for `tempo_migrator` |
 
-When `GCP_PROJECT_ID`, `GCP_WIF_PROVIDER`, or `GCP_DEPLOY_SERVICE_ACCOUNT` are unset, `.github/workflows/deploy-backend.yml` still builds and smoke-tests `backend/Dockerfile` on Ubuntu CI and cleanly skips live GCP deployment.
+When `GCP_PROJECT_ID`, `GCP_WIF_PROVIDER`, or `GCP_DEPLOY_SERVICE_ACCOUNT` are unset, `.github/workflows/deploy-backend.yml` still builds and smoke-tests `backend/Dockerfile` on Ubuntu CI and cleanly skips live GCP deployment. Likewise, `.github/workflows/infra.yml` always runs `tofu fmt -check` and offline `tofu validate`, skipping cloud `plan`/`apply` until the `infra` variables and secrets are configured.
 
 ---
 

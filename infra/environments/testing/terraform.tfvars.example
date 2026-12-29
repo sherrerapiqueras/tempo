@@ -1,0 +1,5 @@
+# Copy to gitignored terraform.tfvars for local bootstrap commands.
+# Do NOT put state_passphrase or NEON_API_KEY here — pass them via env vars.
+gcp_project_id    = "tempo-backend-testing"
+state_bucket_name = "tempo-tofu-state-testing-eu"
+neon_org_id       = ""

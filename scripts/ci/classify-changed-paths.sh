@@ -39,9 +39,10 @@ while IFS= read -r raw_path || [[ -n "$raw_path" ]]; do
       run_backend="true"
       ;;
 
-    # Docs and repository metadata only -> trigger neither
+    # Docs, repository metadata, and OpenTofu infra (validated by infra.yml) -> trigger neither
     docs/* | \
     openspec/* | \
+    infra/* | \
     *.md | \
     LICENSE | \
     .gitignore | \
@@ -51,7 +52,8 @@ while IFS= read -r raw_path || [[ -n "$raw_path" ]]; do
     .release-please-manifest.json | \
     .github/dependabot.yml | \
     .github/ISSUE_TEMPLATE/* | \
-    .github/workflows/publish.yml)
+    .github/workflows/publish.yml | \
+    .github/workflows/infra.yml)
       ;;
 
     # Backend-only paths -> run backend

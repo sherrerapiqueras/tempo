@@ -375,7 +375,7 @@ require a running Docker daemon and execute as part of `./gradlew :backend:test`
     `:app:ktlintCheck :benchmark:ktlintCheck`) and skip `⚙️ Backend CI`.
   - Shared build/config/workflow/classifier files, any unclassified root file, `workflow_dispatch`,
     and unresolvable git diff bases conservatively run **both** halves.
-  - Docs/OpenSpec/metadata-only changes skip heavy build jobs while still completing `✅ CI Status`.
+  - Docs/OpenSpec/metadata-only and OpenTofu infra changes (`infra/**`, `.github/workflows/infra.yml`) skip heavy Gradle build jobs while still completing `✅ CI Status`; OpenTofu changes are validated independently by `.github/workflows/infra.yml`.
   - `✅ CI Status` is the authoritative cross-stack merge gate enforcing every selected half.
 
 ## Versioning & Release Decoupling
@@ -412,9 +412,4 @@ commits, and keep Android-facing (`app/`) changes separate from backend PRs.
   migrations against the direct unpooled `DATABASE_MIGRATION_URL` (Neon `tempo_migrator`) strictly
   before deploying a new Cloud Run revision. Runtime containers receive only the restricted pooled
   `DATABASE_URL` (`tempo_app` `NOBYPASSRLS`) and never run startup migrations outside `local`.
-- **Testing deploy workflow & runbook:** `.github/workflows/deploy-backend.yml` validates the
-  container image on every backend push to `main` and deploys to Cloud Run (`europe-west1`) via
-  keyless WIF OIDC when GCP variables are configured. See
-  [`docs/operations/backend-deployment.md`](../operations/backend-deployment.md) for the complete
-  GCP/Neon testing bootstrap guide, migration ordering & expand/contract rules, production path,
-  rollback procedure, and cold-start measurement protocol.
+- **Testing deploy workflow & IaC (`#288`, `#649`):** Structural GCP (`europe-west1`) and Neon (`aws-eu-central-1`) resources are managed with OpenTofu under `infra/` (reusable `infra/modules/env/`, PBKDF2-encrypted EU GCS state, validated by `.github/workflows/infra.yml`). `.github/workflows/deploy-backend.yml` validates the container image on every backend push to `main` and deploys to Cloud Run (`europe-west1`) via keyless WIF OIDC, mounting `DATABASE_URL_TESTING`, `AUTH_JWT_SECRET_TESTING`, and `AUTH_TOKEN_PEPPER_TESTING` from EU-pinned Secret Manager. See [`docs/operations/backend-deployment.md`](../operations/backend-deployment.md) and [`infra/README.md`](../../infra/README.md) for the complete bootstrap guide, migration ordering & expand/contract rules, production path, rollback procedure, and cold-start measurement protocol.

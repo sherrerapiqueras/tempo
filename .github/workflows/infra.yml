@@ -1,0 +1,200 @@
+name: Infra
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'infra/**'
+      - '.github/workflows/infra.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'infra/**'
+      - '.github/workflows/infra.yml'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment'
+        type: choice
+        required: true
+        default: testing
+        options:
+          - testing
+      action:
+        description: 'OpenTofu action to run'
+        type: choice
+        required: true
+        default: plan
+        options:
+          - plan
+          - apply
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  validate:
+    name: 🏗️ Validate OpenTofu
+    runs-on: ubuntu-latest
+    outputs:
+      infra-configured: ${{ steps.meta.outputs.infra-configured }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up OpenTofu
+        uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: 1.13.14
+          tofu_wrapper: false
+
+      - name: Check formatting
+        run: tofu fmt -check -recursive -diff infra
+
+      - name: Init (offline) and validate testing root
+        env:
+          TF_VAR_state_passphrase: ci-validate-only-not-for-state-0000
+        run: |
+          tofu -chdir=infra/environments/testing init -backend=false -input=false
+          tofu -chdir=infra/environments/testing validate
+
+      - name: Check whether cloud plan variables are configured
+        id: meta
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_INFRA_PLAN_WIF_PROVIDER: ${{ vars.GCP_INFRA_PLAN_WIF_PROVIDER }}
+          GCP_INFRA_PLAN_SA: ${{ vars.GCP_INFRA_PLAN_SA }}
+          TOFU_STATE_BUCKET_TESTING: ${{ vars.TOFU_STATE_BUCKET_TESTING }}
+        run: |
+          if [[ -n "$GCP_PROJECT_ID" && -n "$GCP_INFRA_PLAN_WIF_PROVIDER" && -n "$GCP_INFRA_PLAN_SA" && -n "$TOFU_STATE_BUCKET_TESTING" ]]; then
+            echo "infra-configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "infra-configured=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping cloud plan (bootstrap GitHub variables not configured yet)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  plan-testing:
+    name: 📋 OpenTofu Plan (testing)
+    runs-on: ubuntu-latest
+    needs: validate
+    if: >-
+      needs.validate.outputs.infra-configured == 'true'
+      && (
+        (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+        || github.event_name == 'push'
+        || (github.event_name == 'workflow_dispatch' && inputs.environment == 'testing' && inputs.action == 'plan')
+      )
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TF_VAR_gcp_project_id: ${{ vars.GCP_PROJECT_ID }}
+      TF_VAR_state_bucket_name: ${{ vars.TOFU_STATE_BUCKET_TESTING }}
+      TF_VAR_neon_org_id: ${{ vars.NEON_ORG_ID || '' }}
+      TF_VAR_state_passphrase: ${{ secrets.TOFU_STATE_PASSPHRASE_TESTING }}
+      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+      TOFU_STATE_BUCKET: ${{ vars.TOFU_STATE_BUCKET_TESTING }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Authenticate to Google Cloud (read-only WIF planner)
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
+        with:
+          workload_identity_provider: ${{ vars.GCP_INFRA_PLAN_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_INFRA_PLAN_SA }}
+
+      - name: Set up OpenTofu
+        uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: 1.13.14
+          tofu_wrapper: false
+
+      - name: Verify required secrets are present
+        run: |
+          if [[ -z "$TF_VAR_state_passphrase" || -z "$NEON_API_KEY" ]]; then
+            echo "::error::Missing TOFU_STATE_PASSPHRASE_TESTING or NEON_API_KEY secret"
+            exit 1
+          fi
+
+      - name: OpenTofu init and read-only plan
+        run: |
+          tofu -chdir=infra/environments/testing init \
+            -backend-config="bucket=${TOFU_STATE_BUCKET}" \
+            -input=false
+          tofu -chdir=infra/environments/testing plan \
+            -lock=false \
+            -no-color \
+            -input=false \
+            | tee /tmp/tofu-plan.txt
+
+          {
+            echo "## 📋 OpenTofu Plan (testing)"
+            echo ""
+            echo '```text'
+            tail -n 120 /tmp/tofu-plan.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  apply-testing:
+    name: 🚀 OpenTofu Apply (testing)
+    runs-on: ubuntu-latest
+    needs: validate
+    if: >-
+      needs.validate.outputs.infra-configured == 'true'
+      && github.event_name == 'workflow_dispatch'
+      && inputs.environment == 'testing'
+      && inputs.action == 'apply'
+      && github.ref == 'refs/heads/main'
+    environment: infra-testing
+    concurrency:
+      group: infra-apply-testing
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TF_VAR_gcp_project_id: ${{ vars.GCP_PROJECT_ID }}
+      TF_VAR_state_bucket_name: ${{ vars.TOFU_STATE_BUCKET_TESTING }}
+      TF_VAR_neon_org_id: ${{ vars.NEON_ORG_ID || '' }}
+      TF_VAR_state_passphrase: ${{ secrets.TOFU_STATE_PASSPHRASE_TESTING }}
+      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+      TOFU_STATE_BUCKET: ${{ vars.TOFU_STATE_BUCKET_TESTING }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Authenticate to Google Cloud (protected WIF applier)
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
+        with:
+          workload_identity_provider: ${{ vars.GCP_INFRA_APPLY_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_INFRA_APPLY_SA }}
+
+      - name: Set up OpenTofu
+        uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: 1.13.14
+          tofu_wrapper: false
+
+      - name: Verify required apply configuration is present
+        env:
+          WIF_PROVIDER: ${{ vars.GCP_INFRA_APPLY_WIF_PROVIDER }}
+          APPLY_SA: ${{ vars.GCP_INFRA_APPLY_SA }}
+        run: |
+          if [[ -z "$WIF_PROVIDER" || -z "$APPLY_SA" || -z "$TF_VAR_state_passphrase" || -z "$NEON_API_KEY" ]]; then
+            echo "::error::Missing apply WIF variables or required secrets (TOFU_STATE_PASSPHRASE_TESTING / NEON_API_KEY)"
+            exit 1
+          fi
+
+      - name: OpenTofu init and apply
+        run: |
+          tofu -chdir=infra/environments/testing init \
+            -backend-config="bucket=${TOFU_STATE_BUCKET}" \
+            -input=false
+          tofu -chdir=infra/environments/testing apply \
+            -auto-approve \
+            -input=false

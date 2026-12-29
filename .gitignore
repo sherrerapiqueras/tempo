@@ -60,3 +60,20 @@ actions-runner-3/
 
 # Kotlin compiler daemon session files
 .kotlin/
+
+# OpenTofu / Terraform local artifacts and sensitive files
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+infra/**/backend.hcl
+infra/**/*.tfvars
+!infra/**/*.tfvars.example

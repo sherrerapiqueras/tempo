@@ -1,0 +1,2 @@
+# Copy to gitignored backend.hcl for local bootstrap commands.
+bucket = "tempo-tofu-state-testing-eu"
