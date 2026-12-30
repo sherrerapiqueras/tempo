@@ -20,7 +20,7 @@ See `proposal.md` for motivation and scope. `FocusViewModelPlanSheet.openPlanShe
 
 ### 1. Sort inside `GetUndatedTasksUseCase.withCategories()`
 - **Choice:** Define two private comparators in `GetUndatedTasksUseCase`:
-  - `UNDATED_TASK_COMPARATOR = compareBy<Task>(nullsLast()) { it.priority?.sortOrder }.thenBy { it.rank }.thenBy { it.uid }.thenBy { it.id }`
+  - `UNDATED_TASK_COMPARATOR = compareBy<Task, Int?>(nullsLast()) { it.priority?.sortOrder }.thenBy { it.rank }.thenBy { it.uid }.thenBy { it.id }`
   - `SUBTASK_COMPARATOR = compareBy<Task>({ it.rank }, { it.uid }, { it.id })`
 - **Rationale:** `GetUndatedTasksUseCase` is the single domain source backing both initial load (`invoke()`) and pinned live updates (`pinnedTo()`). Sorting here keeps `invoke()`, `pinnedTo()`, `planSheet.unplanned`, and `planSheet.planned` automatically consistent with zero duplication across layers, matching how `GetFocusAgendaUseCase` owns agenda ordering.
 - **Alternative considered:** Sorting only inside `FocusContract.PlanSheetState.group()` for `unplanned`. Rejected because it would leave `GetUndatedTasksUseCase` inconsistent with what the sheet shows, would make `planned` and `unplanned` jump order when toggled, and would duplicate ordering logic in the presentation layer.

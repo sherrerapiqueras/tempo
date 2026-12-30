@@ -90,13 +90,13 @@ class FocusPlanSheetViewModelTest : FocusViewModelHarness() {
             ).containsExactly(1L, 2L, 3L)
                 .inOrder()
 
-            viewModel.plan(taskId = 1)
+            viewModel.plan(taskId = 2)
             advanceUntilIdle()
             val afterPlan = requireNotNull(viewModel.uiState.value.planSheet)
-            assertThat(afterPlan.unplanned.map { it.task.id }).containsExactly(2L, 3L).inOrder()
-            assertThat(afterPlan.planned.map { it.task.id }).containsExactly(1L)
+            assertThat(afterPlan.unplanned.map { it.task.id }).containsExactly(1L, 3L).inOrder()
+            assertThat(afterPlan.planned.map { it.task.id }).containsExactly(2L)
 
-            viewModel.unplan(taskId = 1)
+            viewModel.unplan(taskId = 2)
             advanceUntilIdle()
             val afterUnplan = requireNotNull(viewModel.uiState.value.planSheet)
             assertThat(afterUnplan.unplanned.map { it.task.id }).containsExactly(1L, 2L, 3L).inOrder()

@@ -105,7 +105,7 @@ class GetUndatedTasksUseCaseTest {
         }
 
     @Test
-    fun `rows are ordered by rank order`() =
+    fun `unprioritized rows are ordered by rank order`() =
         runTest {
             givenTasks(
                 task(id = 1L, title = "Third", rank = "a3"),
@@ -167,7 +167,7 @@ class GetUndatedTasksUseCaseTest {
         }
 
     @Test
-    fun `ties within the same priority break by rank then uid then id`() =
+    fun `ties within the same priority and among unprioritized tasks break by rank then uid then id`() =
         runTest {
             givenTasks(
                 task(id = 1L, title = "High late", priority = Priority.HIGH, rank = "a2"),
@@ -176,6 +176,9 @@ class GetUndatedTasksUseCaseTest {
                 task(id = 4L, title = "Medium u1", priority = Priority.MEDIUM, rank = "a0", uid = "u1"),
                 task(id = 20L, title = "Low id20", priority = Priority.LOW, rank = "a0", uid = "u0"),
                 task(id = 10L, title = "Low id10", priority = Priority.LOW, rank = "a0", uid = "u0"),
+                task(id = 30L, title = "Unset u2", priority = null, rank = "a0", uid = "u2"),
+                task(id = 40L, title = "Unset u1 id40", priority = null, rank = "a0", uid = "u1"),
+                task(id = 35L, title = "Unset u1 id35", priority = null, rank = "a0", uid = "u1"),
             )
 
             useCase().test {
@@ -187,6 +190,9 @@ class GetUndatedTasksUseCaseTest {
                         "Medium u2",
                         "Low id10",
                         "Low id20",
+                        "Unset u1 id35",
+                        "Unset u1 id40",
+                        "Unset u2",
                     ).inOrder()
                 awaitComplete()
             }
