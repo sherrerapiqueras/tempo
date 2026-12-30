@@ -9,6 +9,8 @@ internal const val PROBLEM_JSON = "application/problem+json"
 internal const val HEADER_REQUEST_ID = "X-Request-Id"
 private const val HEADER_CACHE_CONTROL = "Cache-Control"
 private const val HEADER_RETRY_AFTER = "Retry-After"
+private const val HEADER_CONTENT_TYPE_OPTIONS = "X-Content-Type-Options"
+private const val PROBLEM_TYPE_PREFIX = "https://tempo.mandrecode.com/errors/"
 private const val MAX_REQUEST_ID_LEN = 128
 private const val REF_KEY = "\$ref"
 
@@ -41,52 +43,6 @@ internal class HttpContractChecks(
                     "header:Authorization",
                     "expected 'Bearer <token>' header, got '${auth ?: "missing"}'",
                 )
-        }
-    }
-
-    fun validateQueryParameters(
-        operationNode: JsonNode,
-        actual: Map<String, List<String>>,
-        opLabel: String,
-        violations: MutableList<ContractViolation>,
-    ) {
-        val declared =
-            operationNode
-                .get("parameters")
-                ?.map { spec.dereference(it) }
-                ?.filter { it.get("in")?.asString() == "query" }
-                ?.associateBy { it.get("name").asString() }
-                .orEmpty()
-
-        actual.keys
-            .filterNot { it in declared }
-            .forEach { name ->
-                violations +=
-                    ContractViolation(
-                        opLabel,
-                        DIR_REQUEST,
-                        "parameters",
-                        "query:$name",
-                        "undeclared query parameter '$name'",
-                    )
-            }
-
-        declared.forEach { (name, paramSpec) ->
-            val values = actual[name].orEmpty()
-            if (paramSpec.get("required")?.asBoolean() == true && values.isEmpty()) {
-                violations +=
-                    ContractViolation(
-                        opLabel,
-                        DIR_REQUEST,
-                        "parameters",
-                        "query:$name",
-                        "required query parameter '$name' is missing",
-                    )
-            }
-            val schemaNode = paramSpec.get("schema")
-            if (schemaNode != null && values.isNotEmpty()) {
-                validateQueryValue(name, values.first(), schemaNode, opLabel, violations)
-            }
         }
     }
 
@@ -188,6 +144,21 @@ internal class HttpContractChecks(
                     "must match header $HEADER_REQUEST_ID ('$requestIdHeader'), got '${correlationId ?: "null"}'",
                 )
         }
+        val code = node.get("code")?.takeIf { it.isString }?.asString()
+        val type = node.get("type")?.takeIf { it.isString }?.asString()
+        if (code != null && type != null) {
+            val expectedType = "$PROBLEM_TYPE_PREFIX${code.lowercase().replace('_', '-')}"
+            if (type != expectedType) {
+                violations +=
+                    ContractViolation(
+                        opLabel,
+                        DIR_RESPONSE,
+                        "ProblemDetails",
+                        "$.type",
+                        "must match '$expectedType' for code '$code', got '$type'",
+                    )
+            }
+        }
     }
 
     fun parseJsonOrViolation(
@@ -228,13 +199,19 @@ internal class HttpContractChecks(
                 }
             } else {
                 checkMediaType(request.contentType, expectedMedia, opLabel, DIR_REQUEST, "requestBody", violations)
-                val schemaName =
-                    contentNode
-                        .get(expectedMedia)
-                        ?.get("schema")
-                        ?.get(REF_KEY)
-                        ?.asString()
-                        ?.substringAfterLast("/")
+                val schemaSpec = contentNode.get(expectedMedia)?.get("schema")
+                val schemaName = schemaSpec?.get(REF_KEY)?.asString()?.substringAfterLast("/")
+                if (schemaSpec != null && schemaName == null) {
+                    violations +=
+                        ContractViolation(
+                            opLabel,
+                            DIR_REQUEST,
+                            "requestBody",
+                            "$",
+                            "inline schema without \$ref is unsupported; extract to components/schemas",
+                        )
+                    return
+                }
                 val node =
                     if (schemaName != null) {
                         parseJsonOrViolation(request.body, opLabel, DIR_REQUEST, schemaName, violations)
@@ -261,111 +238,33 @@ internal class HttpContractChecks(
             violations += ContractViolation(opLabel, DIR_RESPONSE, "responseBody", "$", "response body is empty")
             return
         }
-        val schemaName =
-            contentNode
-                .get(expectedMedia)
-                ?.get("schema")
-                ?.get(REF_KEY)
-                ?.asString()
-                ?.substringAfterLast("/")
-        val node =
-            if (schemaName != null) {
-                parseJsonOrViolation(body, opLabel, DIR_RESPONSE, schemaName, violations)
-            } else {
-                null
-            }
-        if (schemaName != null && node != null) {
-            violations += validateNode(node, schemaName, "$", opLabel, DIR_RESPONSE)
-            if (schemaName == "ProblemDetails") {
-                val requestId = headerIgnoreCase(response.headers, HEADER_REQUEST_ID)
-                validateProblemInvariants(node, response.status, requestId, opLabel, violations)
+        val schemaSpec = contentNode.get(expectedMedia)?.get("schema")
+        val schemaName = schemaSpec?.get(REF_KEY)?.asString()?.substringAfterLast("/")
+        if (schemaSpec != null && schemaName == null) {
+            violations +=
+                ContractViolation(
+                    opLabel,
+                    DIR_RESPONSE,
+                    "responseBody",
+                    "$",
+                    "inline schema without \$ref is unsupported; extract to components/schemas",
+                )
+        } else {
+            val node =
+                if (schemaName != null) {
+                    parseJsonOrViolation(body, opLabel, DIR_RESPONSE, schemaName, violations)
+                } else {
+                    null
+                }
+            if (schemaName != null && node != null) {
+                violations += validateNode(node, schemaName, "$", opLabel, DIR_RESPONSE)
+                if (schemaName == "ProblemDetails") {
+                    val requestId = headerIgnoreCase(response.headers, HEADER_REQUEST_ID)
+                    validateProblemInvariants(node, response.status, requestId, opLabel, violations)
+                }
             }
         }
     }
-}
-
-private fun validateQueryValue(
-    name: String,
-    rawValue: String,
-    schemaNode: JsonNode,
-    opLabel: String,
-    violations: MutableList<ContractViolation>,
-) {
-    when (schemaNode.get("type")?.asString()) {
-        "integer" -> validateIntegerQuery(name, rawValue, schemaNode, opLabel, violations)
-        "boolean" -> validateBooleanQuery(name, rawValue, opLabel, violations)
-        "string" -> validateStringQuery(name, rawValue, schemaNode, opLabel, violations)
-    }
-}
-
-private fun validateIntegerQuery(
-    name: String,
-    rawValue: String,
-    schemaNode: JsonNode,
-    opLabel: String,
-    violations: MutableList<ContractViolation>,
-) {
-    val parsed = rawValue.toLongOrNull()
-    val min = schemaNode.get("minimum")?.asLong()
-    val max = schemaNode.get("maximum")?.asLong()
-    val error =
-        when {
-            parsed == null -> "expected integer, got '$rawValue'"
-            isOutOfRange(parsed, min, max) -> "integer $parsed out of bounds [$min..$max]"
-            else -> null
-        }
-    if (error != null) {
-        violations += ContractViolation(opLabel, DIR_REQUEST, "parameters", "query:$name", error)
-    }
-}
-
-private fun validateBooleanQuery(
-    name: String,
-    rawValue: String,
-    opLabel: String,
-    violations: MutableList<ContractViolation>,
-) {
-    if (rawValue != "true" && rawValue != "false") {
-        violations +=
-            ContractViolation(
-                opLabel,
-                DIR_REQUEST,
-                "parameters",
-                "query:$name",
-                "expected boolean ('true' or 'false'), got '$rawValue'",
-            )
-    }
-}
-
-private fun validateStringQuery(
-    name: String,
-    rawValue: String,
-    schemaNode: JsonNode,
-    opLabel: String,
-    violations: MutableList<ContractViolation>,
-) {
-    val minLen = schemaNode.get("minLength")?.asInt()?.toLong()
-    val maxLen = schemaNode.get("maxLength")?.asInt()?.toLong()
-    if (isOutOfRange(rawValue.length.toLong(), minLen, maxLen)) {
-        violations +=
-            ContractViolation(
-                opLabel,
-                DIR_REQUEST,
-                "parameters",
-                "query:$name",
-                "length ${rawValue.length} out of bounds [$minLen..$maxLen]",
-            )
-    }
-}
-
-private fun isOutOfRange(
-    value: Long,
-    min: Long?,
-    max: Long?,
-): Boolean {
-    val belowMin = min != null && value < min
-    val aboveMax = max != null && value > max
-    return belowMin || aboveMax
 }
 
 private fun validateSingleHeader(
@@ -386,6 +285,10 @@ private fun validateSingleHeader(
 
             HEADER_RETRY_AFTER -> {
                 validateRetryAfterHeader(value)
+            }
+
+            HEADER_CONTENT_TYPE_OPTIONS -> {
+                if (value?.trim()?.lowercase() != "nosniff") "expected 'nosniff', got '${value ?: "missing"}'" else null
             }
 
             else -> {

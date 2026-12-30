@@ -32,6 +32,7 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
+import kotlinx.serialization.json.JsonNull
 import org.junit.Test
 
 class SyncClientContractTest {
@@ -48,6 +49,20 @@ class SyncClientContractTest {
     fun givenPlannedMutations_whenSentViaSyncApiClient_thenOutgoingRequestsConformToOpenApi() =
         runTest {
             val plan = SyncPushPlanner().plan(samplePlanningState())
+            assertThat(plan.mutations).hasSize(5)
+            val plannedPairs = plan.mutations.map { it.mutation.entityType to it.mutation.operation }
+            assertThat(plannedPairs).containsExactly(
+                "CATEGORY" to SyncPushOperationDto.UPSERT,
+                "TASK_SECTION" to SyncPushOperationDto.UPSERT,
+                "TASK" to SyncPushOperationDto.UPSERT,
+                "TASK" to SyncPushOperationDto.UPSERT,
+                "TASK" to SyncPushOperationDto.DELETE,
+            )
+            val categoryPatch =
+                plan.mutations
+                    .single { it.mutation.entityType == "CATEGORY" }
+                    .mutation.patch
+            assertThat(categoryPatch?.get("color")).isEqualTo(JsonNull)
             val rawRequest =
                 SparsePatchBuilder.serializePushRequest(
                     SyncPushRequestDto(
@@ -135,6 +150,11 @@ class SyncClientContractTest {
                     ),
                 )
             cases.forEach { verifyProblemMapping(it) }
+            val pullCases =
+                cases.filter {
+                    it.status in setOf(400, 401, 410, 429, 500, 503) && it.code != "FORBIDDEN"
+                }
+            pullCases.forEach { verifyPullProblemMapping(it) }
         }
 
     @Test
@@ -211,6 +231,45 @@ class SyncClientContractTest {
                 requireHttps = true,
             )
         assertThat(api.pushRaw("tok", "{}")).isEqualTo(SyncApiResult.Failure(case.expected))
+    }
+
+    private suspend fun verifyPullProblemMapping(case: ProblemCase) {
+        val slug = case.code.lowercase().replace('_', '-')
+        val body =
+            """
+            {
+              "type": "https://tempo.mandrecode.com/errors/$slug",
+              "title": "${case.code}",
+              "status": ${case.status},
+              "detail": "Contract test pull error.",
+              "instance": "/v1/sync/pull",
+              "code": "${case.code}",
+              "retryable": ${case.retryable},
+              "correlationId": "corr-pull-${case.status}"
+            }
+            """.trimIndent()
+        val headersMap =
+            buildMap {
+                put("X-Request-Id", "corr-pull-${case.status}")
+                if (case.status == 429) put("Retry-After", "30")
+            }
+        val snapshot = HttpResponseSnapshot(case.status, headersMap, "application/problem+json", body)
+        validator.assertValidResponse("/v1/sync/pull", "GET", snapshot)
+        val responseHeaders =
+            headersOf(
+                *headersMap.map { (k, v) -> k to listOf(v) }.toTypedArray(),
+                HttpHeaders.ContentType to listOf("application/problem+json"),
+            )
+        val api =
+            SyncApiClient(
+                httpClient =
+                    HttpClient(
+                        MockEngine { respond(body, HttpStatusCode.fromValue(case.status), responseHeaders) },
+                    ),
+                baseUrl = "https://api.tempo.test",
+                requireHttps = true,
+            )
+        assertThat(api.pull("tok", cursor = null, limit = 100)).isEqualTo(SyncApiResult.Failure(case.expected))
     }
 
     private fun mockSyncClient(

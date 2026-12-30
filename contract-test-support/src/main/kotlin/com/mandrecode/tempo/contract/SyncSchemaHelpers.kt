@@ -132,7 +132,7 @@ internal fun validateEntityTypeField(
                 target.direction,
                 target.schema,
                 "${target.basePath}.entityType",
-                "must be a valid SyncEntityType, got ${entityType.asString()}",
+                "must be a valid SyncEntityType, got $entityType",
             )
     }
 }

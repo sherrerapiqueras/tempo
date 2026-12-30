@@ -20,10 +20,22 @@ internal class SyncSchemaNarrower(
         root: JsonNode,
         operation: String,
     ): List<ContractViolation> {
+        if (!root.isObject) {
+            return listOf(ContractViolation(operation, DIR_REQUEST, "SyncPushRequest", "$", "must be a JSON object"))
+        }
         val target = ValidationTarget(operation, DIR_REQUEST, "SyncPushRequest", "$")
         val violations = mutableListOf<ContractViolation>()
         violations += validateAllowedKeys(root, PUSH_REQUEST_KEYS, target)
-        validateRequiredKeys(root, PUSH_REQUEST_REQUIRED, target, violations)
+        if (!root.has("mutations")) {
+            violations +=
+                ContractViolation(
+                    operation,
+                    DIR_REQUEST,
+                    target.schema,
+                    "$.mutations",
+                    "required property 'mutations' not found",
+                )
+        }
         validateTopLevelPushFields(root, target, violations)
 
         val mutations = root.get("mutations")
@@ -39,13 +51,23 @@ internal class SyncSchemaNarrower(
         root: JsonNode,
         operation: String,
     ): List<ContractViolation> {
+        if (!root.isObject) {
+            return listOf(ContractViolation(operation, DIR_RESPONSE, "SyncPullResponse", "$", "must be a JSON object"))
+        }
         val target = ValidationTarget(operation, DIR_RESPONSE, "SyncPullResponse", "$")
         val violations = mutableListOf<ContractViolation>()
         violations += validateAllowedKeys(root, PULL_RESPONSE_KEYS, target)
-        validateRequiredKeys(root, PULL_RESPONSE_KEYS, target, violations)
-        if (root.isObject) {
-            validateArraySize(spec, root, "changes", target, violations)
+        if (!root.has("changes")) {
+            violations +=
+                ContractViolation(
+                    operation,
+                    DIR_RESPONSE,
+                    target.schema,
+                    "$.changes",
+                    "required property 'changes' not found",
+                )
         }
+        validateArraySize(spec, root, "changes", target, violations)
         val changes = root.get("changes")
         if (changes != null && changes.isArray) {
             changes.forEachIndexed { index, envelope ->
@@ -59,13 +81,23 @@ internal class SyncSchemaNarrower(
         root: JsonNode,
         operation: String,
     ): List<ContractViolation> {
+        if (!root.isObject) {
+            return listOf(ContractViolation(operation, DIR_RESPONSE, "SyncPushResponse", "$", "must be a JSON object"))
+        }
         val target = ValidationTarget(operation, DIR_RESPONSE, "SyncPushResponse", "$")
         val violations = mutableListOf<ContractViolation>()
         violations += validateAllowedKeys(root, PUSH_RESPONSE_KEYS, target)
-        validateRequiredKeys(root, PUSH_RESPONSE_KEYS, target, violations)
-        if (root.isObject) {
-            validateArraySize(spec, root, "results", target, violations)
+        if (!root.has("results")) {
+            violations +=
+                ContractViolation(
+                    operation,
+                    DIR_RESPONSE,
+                    target.schema,
+                    "$.results",
+                    "required property 'results' not found",
+                )
         }
+        validateArraySize(spec, root, "results", target, violations)
         val results = root.get("results")
         if (results != null && results.isArray) {
             results.forEachIndexed { index, item ->
@@ -186,7 +218,8 @@ internal class SyncSchemaNarrower(
                 ContractViolation(operation, DIR_REQUEST, "SyncPushMutation", basePath, "must be a JSON object"),
             )
         }
-        val opValue = mutation.get("operation")?.takeIf { it.isString }?.asString()
+        val opNode = mutation.get("operation")
+        val opValue = opNode?.takeIf { it.isString }?.asString()
         return when (opValue) {
             "UPSERT" -> {
                 validateUpsertMutation(mutation, basePath, operation)
@@ -203,7 +236,7 @@ internal class SyncSchemaNarrower(
                         DIR_REQUEST,
                         "SyncPushMutation",
                         "$basePath.operation",
-                        "must be 'UPSERT' or 'DELETE', got ${opValue ?: "missing"}",
+                        "must be 'UPSERT' or 'DELETE', got ${opNode?.toString() ?: "missing"}",
                     ),
                 )
             }
@@ -224,10 +257,21 @@ internal class SyncSchemaNarrower(
         validateInt64Field(mutation, "clientUpdatedAt", nullable = false, target, violations)
         validateMinIntField(mutation, "baseVersion", 0L, target, violations)
         val patch = mutation.get("patch")
-        val entityType = mutation.get("entityType")?.takeIf { it.isString }?.asString()
-        val patchSchema = entityType?.let(PATCH_SCHEMA_BY_ENTITY::get)
-        if (patch != null && patchSchema != null) {
-            violations += validateNode(patch, patchSchema, "$basePath.patch", operation, DIR_REQUEST)
+        if (patch != null && !patch.isObject) {
+            violations +=
+                ContractViolation(
+                    operation,
+                    DIR_REQUEST,
+                    target.schema,
+                    "$basePath.patch",
+                    "must be a JSON object",
+                )
+        } else {
+            val entityType = mutation.get("entityType")?.takeIf { it.isString }?.asString()
+            val patchSchema = entityType?.let(PATCH_SCHEMA_BY_ENTITY::get)
+            if (patch != null && patchSchema != null) {
+                violations += validateNode(patch, patchSchema, "$basePath.patch", operation, DIR_REQUEST)
+            }
         }
         return violations
     }
@@ -246,15 +290,16 @@ internal class SyncSchemaNarrower(
         validateRequiredKeys(item, ITEM_RESULT_REQUIRED, target, violations)
         validateUidField(item, target, violations)
         validateEntityTypeField(item, target, violations)
-        val status = item.get("status")?.takeIf { it.isString }?.asString()
-        if (status != null && status !in PUSH_OUTCOMES) {
+        val statusNode = item.get("status")
+        val status = statusNode?.takeIf { it.isString }?.asString()
+        if (statusNode != null && (status == null || status !in PUSH_OUTCOMES)) {
             violations +=
                 ContractViolation(
                     operation,
                     DIR_RESPONSE,
                     target.schema,
                     "$basePath.status",
-                    "must be one of $PUSH_OUTCOMES, got $status",
+                    "must be one of $PUSH_OUTCOMES, got $statusNode",
                 )
         }
         validateItemOutcomePayload(item, status, target, violations)
@@ -292,6 +337,16 @@ internal class SyncSchemaNarrower(
                     "must be non-null when status=REJECTED",
                 )
         }
+        if (status == "REJECTED" && record != null) {
+            violations +=
+                ContractViolation(
+                    target.operation,
+                    DIR_RESPONSE,
+                    target.schema,
+                    "${target.basePath}.record",
+                    "must be null or omitted when status=REJECTED",
+                )
+        }
         if (status in ACCEPTED_OUTCOMES && record == null) {
             violations +=
                 ContractViolation(
@@ -300,6 +355,16 @@ internal class SyncSchemaNarrower(
                     target.schema,
                     "${target.basePath}.record",
                     "must be non-null when status=$status",
+                )
+        }
+        if (status in ACCEPTED_OUTCOMES && error != null) {
+            violations +=
+                ContractViolation(
+                    target.operation,
+                    DIR_RESPONSE,
+                    target.schema,
+                    "${target.basePath}.error",
+                    "must be null or omitted when status=$status",
                 )
         }
     }
@@ -349,7 +414,6 @@ internal class SyncSchemaNarrower(
 
     companion object {
         private val PUSH_REQUEST_KEYS = setOf("idempotencyKey", "cursor", "mutations")
-        private val PUSH_REQUEST_REQUIRED = setOf("idempotencyKey", "mutations")
         private val PULL_RESPONSE_KEYS =
             setOf("cursor", "hasMore", "serverTime", "tombstoneRetentionDays", "changes", "memberships")
         private val PUSH_RESPONSE_KEYS = setOf("idempotencyKey", "serverTime", "cursor", "results")

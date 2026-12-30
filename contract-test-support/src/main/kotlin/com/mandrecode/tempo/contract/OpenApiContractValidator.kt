@@ -28,13 +28,15 @@ class OpenApiContractValidator internal constructor(
     ): ContractValidationResult {
         val method = request.method.uppercase()
         val opLabel = "$method $pathTemplate"
-        val operationNode = findOperation(spec, pathTemplate, method)
+        val pathItemNode = spec.root.get("paths")?.get(pathTemplate)
+        val operationNode = pathItemNode?.get(method.lowercase())
         return if (operationNode == null) {
             singleViolation(opLabel, DIR_REQUEST, "paths", pathTemplate, "operation not declared in spec")
         } else {
             val violations = mutableListOf<ContractViolation>()
             httpChecks.validateAuthHeader(operationNode, request.headers, opLabel, violations)
-            httpChecks.validateQueryParameters(operationNode, request.queryParams, opLabel, violations)
+            validatePathParameters(spec, pathTemplate, pathItemNode, operationNode, request.path, opLabel, violations)
+            validateQueryParameters(spec, pathItemNode, operationNode, request.queryParams, opLabel, violations)
             httpChecks.validateRequestBody(operationNode, request, opLabel, violations)
             ContractValidationResult(violations)
         }

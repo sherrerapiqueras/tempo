@@ -36,6 +36,7 @@ import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
 import io.mockk.coEvery
@@ -196,36 +197,42 @@ class SyncRoutesContractTest {
             }
 
             val unauth = client.get("/v1/sync/pull")
+            assertThat(unauth.status).isEqualTo(HttpStatusCode.Unauthorized)
             validator.assertValidResponse("/v1/sync/pull", "GET", unauth.toContractSnapshot())
 
             val ok =
                 client.get("/v1/sync/pull?limit=50&fullResync=false") {
                     header(HttpHeaders.Authorization, bearer())
                 }
+            assertThat(ok.status).isEqualTo(HttpStatusCode.OK)
             validator.assertValidResponse("/v1/sync/pull", "GET", ok.toContractSnapshot())
 
             val badQuery =
                 client.get("/v1/sync/pull?limit=nope") {
                     header(HttpHeaders.Authorization, bearer())
                 }
+            assertThat(badQuery.status).isEqualTo(HttpStatusCode.BadRequest)
             validator.assertValidResponse("/v1/sync/pull", "GET", badQuery.toContractSnapshot())
 
             val expired =
                 client.get("/v1/sync/pull?cursor=expired") {
                     header(HttpHeaders.Authorization, bearer())
                 }
+            assertThat(expired.status).isEqualTo(HttpStatusCode.Gone)
             validator.assertValidResponse("/v1/sync/pull", "GET", expired.toContractSnapshot())
 
             val boom =
                 client.get("/v1/sync/pull?cursor=boom") {
                     header(HttpHeaders.Authorization, bearer())
                 }
+            assertThat(boom.status).isEqualTo(HttpStatusCode.InternalServerError)
             validator.assertValidResponse("/v1/sync/pull", "GET", boom.toContractSnapshot())
 
             val limited =
                 client.get("/v1/sync/pull") {
                     header(HttpHeaders.Authorization, bearer())
                 }
+            assertThat(limited.status).isEqualTo(HttpStatusCode.TooManyRequests)
             validator.assertValidResponse("/v1/sync/pull", "GET", limited.toContractSnapshot())
         }
 
@@ -239,6 +246,7 @@ class SyncRoutesContractTest {
                 client.get("/v1/sync/pull") {
                     header(HttpHeaders.Authorization, bearer())
                 }
+            assertThat(unavailable.status).isEqualTo(HttpStatusCode.ServiceUnavailable)
             validator.assertValidResponse("/v1/sync/pull", "GET", unavailable.toContractSnapshot())
         }
 
@@ -265,14 +273,25 @@ class SyncRoutesContractTest {
             }
 
             val unauth = client.post("/v1/sync/push")
+            assertThat(unauth.status).isEqualTo(HttpStatusCode.Unauthorized)
             validator.assertValidResponse("/v1/sync/push", "POST", unauth.toContractSnapshot())
-            repeat(6) {
+            val expectedStatuses =
+                listOf(
+                    HttpStatusCode.OK,
+                    HttpStatusCode.BadRequest,
+                    HttpStatusCode.Conflict,
+                    HttpStatusCode.Gone,
+                    HttpStatusCode.UnprocessableEntity,
+                    HttpStatusCode.InternalServerError,
+                )
+            expectedStatuses.forEach { expectedStatus ->
                 val res =
                     client.post("/v1/sync/push") {
                         header(HttpHeaders.Authorization, bearer())
                         contentType(ContentType.Application.Json)
                         setBody(requestJson)
                     }
+                assertThat(res.status).isEqualTo(expectedStatus)
                 validator.assertValidResponse("/v1/sync/push", "POST", res.toContractSnapshot())
             }
             val limited =
@@ -281,6 +300,7 @@ class SyncRoutesContractTest {
                     contentType(ContentType.Application.Json)
                     setBody(requestJson)
                 }
+            assertThat(limited.status).isEqualTo(HttpStatusCode.TooManyRequests)
             validator.assertValidResponse("/v1/sync/push", "POST", limited.toContractSnapshot())
         }
 

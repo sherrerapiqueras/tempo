@@ -239,4 +239,219 @@ class OpenApiContractValidatorTest {
         assertThat(result.isValid).isFalse()
         assertThat(result.formatMessage()).contains("$.serverTime")
     }
+
+    @Test
+    fun `mismatched request path and invalid UUID path parameter are rejected`() {
+        val wrongPath =
+            validator.validateRequest(
+                pathTemplate = "/v1/account/devices/{deviceId}",
+                request =
+                    HttpRequestSnapshot(
+                        method = "DELETE",
+                        path = "/v1/wrong/path",
+                        headers = mapOf("Authorization" to "Bearer tok"),
+                    ),
+            )
+        assertThat(wrongPath.isValid).isFalse()
+        assertThat(wrongPath.formatMessage()).contains("does not match template")
+
+        val badUuid =
+            validator.validateRequest(
+                pathTemplate = "/v1/account/devices/{deviceId}",
+                request =
+                    HttpRequestSnapshot(
+                        method = "DELETE",
+                        path = "/v1/account/devices/not-a-uuid",
+                        headers = mapOf("Authorization" to "Bearer tok"),
+                    ),
+            )
+        assertThat(badUuid.isValid).isFalse()
+        assertThat(badUuid.formatMessage()).contains("path:deviceId")
+        assertThat(badUuid.formatMessage()).contains("UUID")
+    }
+
+    @Test
+    fun `push item result enforces mutual exclusivity and rejects non-string status`() {
+        val pushResponse =
+            """
+            {
+              "idempotencyKey": "0195f3c2-7b41-7000-8000-000000000099",
+              "serverTime": "2026-07-21T10:05:00Z",
+              "cursor": "eyJ2IjoxLCJzZXEiOjJ9",
+              "results": [
+                {
+                  "uid": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+                  "entityType": "TASK",
+                  "status": "REJECTED",
+                  "record": {
+                    "uid": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+                    "entityType": "TASK",
+                    "version": 1,
+                    "deleted": true,
+                    "deletedAt": 1784628280000,
+                    "updatedAt": 1784628280000
+                  },
+                  "error": {
+                    "code": "CONFLICT",
+                    "detail": "Conflict.",
+                    "retryable": false
+                  }
+                },
+                {
+                  "uid": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+                  "entityType": "TASK",
+                  "status": "APPLIED",
+                  "record": {
+                    "uid": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+                    "entityType": "TASK",
+                    "version": 1,
+                    "deleted": true,
+                    "deletedAt": 1784628280000,
+                    "updatedAt": 1784628280000
+                  },
+                  "error": {
+                    "code": "CONFLICT",
+                    "detail": "Unexpected error.",
+                    "retryable": false
+                  }
+                },
+                {
+                  "uid": "44444444-4444-4444-8444-444444444444",
+                  "entityType": "TASK",
+                  "status": 123
+                }
+              ]
+            }
+            """.trimIndent()
+        val result = validator.validateSchema("SyncPushResponse", pushResponse)
+        assertThat(result.isValid).isFalse()
+        val msg = result.formatMessage()
+        assertThat(msg).contains("$.results[0].record")
+        assertThat(msg).contains("$.results[1].error")
+        assertThat(msg).contains("$.results[2].status")
+    }
+
+    @Test
+    fun `non-object root, non-scalar entityType, and null patch fail without throwing`() {
+        val arrayRoot = validator.validateSchema("SyncPullResponse", "[]")
+        assertThat(arrayRoot.isValid).isFalse()
+        assertThat(arrayRoot.violations).hasSize(1)
+        assertThat(arrayRoot.formatMessage()).contains("must be a JSON object")
+
+        val badMutation =
+            """
+            {
+              "idempotencyKey": "0195f3c2-7b41-7000-8000-000000000099",
+              "mutations": [
+                {
+                  "uid": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+                  "entityType": {},
+                  "operation": "UPSERT",
+                  "baseVersion": 1,
+                  "clientUpdatedAt": 1784628290000,
+                  "patch": null
+                }
+              ]
+            }
+            """.trimIndent()
+        val result = validator.validateSchema("SyncPushRequest", badMutation)
+        assertThat(result.isValid).isFalse()
+        val msg = result.formatMessage()
+        assertThat(msg).contains("$.mutations[0].entityType")
+        assertThat(msg).contains("$.mutations[0].patch")
+    }
+
+    @Test
+    fun `missing required top-level fields are reported once without duplicates`() {
+        val missingRetention = validPullBody.replace(""""tombstoneRetentionDays": 180,""", "")
+        val pullResult = validator.validateSchema("SyncPullResponse", missingRetention)
+        assertThat(pullResult.isValid).isFalse()
+        assertThat(pullResult.violations.count { "tombstoneRetentionDays" in it.field }).isEqualTo(1)
+
+        val missingKey =
+            """
+            {
+              "mutations": [
+                {
+                  "uid": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+                  "entityType": "TASK_SECTION",
+                  "operation": "DELETE",
+                  "clientUpdatedAt": 1784628290000
+                }
+              ]
+            }
+            """.trimIndent()
+        val pushResult = validator.validateSchema("SyncPushRequest", missingKey)
+        assertThat(pushResult.isValid).isFalse()
+        assertThat(pushResult.violations.count { "idempotencyKey" in it.field }).isEqualTo(1)
+    }
+
+    @Test
+    fun `duplicate scalar query param and wrong ProblemDetails type fail`() {
+        val dupQuery =
+            validator.validateRequest(
+                pathTemplate = "/v1/sync/pull",
+                request =
+                    HttpRequestSnapshot(
+                        method = "GET",
+                        path = "/v1/sync/pull",
+                        queryParams = mapOf("limit" to listOf("10", "20")),
+                        headers = mapOf("Authorization" to "Bearer tok"),
+                    ),
+            )
+        assertThat(dupQuery.isValid).isFalse()
+        assertThat(dupQuery.formatMessage()).contains("query:limit")
+        assertThat(dupQuery.formatMessage()).contains("single value")
+
+        val wrongTypeProblem =
+            """
+            {
+              "type": "https://tempo.mandrecode.com/errors/wrong-slug",
+              "title": "Invalid Request",
+              "status": 400,
+              "detail": "Bad.",
+              "instance": "/v1/sync/pull",
+              "code": "INVALID_REQUEST",
+              "retryable": false,
+              "correlationId": "req-1"
+            }
+            """.trimIndent()
+        val problemResult =
+            validator.validateProblemDetails(
+                "GET /v1/sync/pull",
+                HttpResponseSnapshot(
+                    status = 400,
+                    headers = mapOf("X-Request-Id" to "req-1"),
+                    contentType = "application/problem+json",
+                    body = wrongTypeProblem,
+                ),
+            )
+        assertThat(problemResult.isValid).isFalse()
+        assertThat(problemResult.formatMessage()).contains("$.type")
+    }
+
+    @Test
+    fun `bad X-Content-Type-Options header value is rejected`() {
+        val badNosniff =
+            validator.validateResponse(
+                pathTemplate = "/v1/account/export",
+                method = "GET",
+                response =
+                    HttpResponseSnapshot(
+                        status = 200,
+                        headers =
+                            mapOf(
+                                "X-Request-Id" to "req-1",
+                                "Cache-Control" to "no-store",
+                                "Content-Disposition" to "attachment; filename=\"export.json\"",
+                                "X-Content-Type-Options" to "sniff",
+                            ),
+                        contentType = "application/json",
+                        body = "{}",
+                    ),
+            )
+        assertThat(badNosniff.isValid).isFalse()
+        assertThat(badNosniff.formatMessage()).contains("header:X-Content-Type-Options")
+        assertThat(badNosniff.formatMessage()).contains("nosniff")
+    }
 }

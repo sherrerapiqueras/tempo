@@ -2,6 +2,8 @@ package com.mandrecode.tempo.contract
 
 import tools.jackson.databind.JsonNode
 
+private val HTTP_METHODS = setOf("get", "post", "put", "patch", "delete", "head", "options")
+
 internal fun collectPathExamples(
     spec: OpenApiSpec,
     out: MutableList<SpecExample>,
@@ -9,16 +11,19 @@ internal fun collectPathExamples(
     val paths = spec.root.get("paths") ?: return
     paths.propertyNames().forEach { path ->
         val pathNode = paths.get(path)
-        pathNode.propertyNames().forEach { method ->
-            val op = pathNode.get(method)
-            val requestContent = op.get("requestBody")?.let(spec::dereference)?.get("content")
-            extractMediaExamples(spec, "${method.uppercase()} $path [request]", requestContent, out)
-            val responses = op.get("responses")
-            responses?.propertyNames()?.forEach { status ->
-                val respContent = spec.dereference(responses.get(status)).get("content")
-                extractMediaExamples(spec, "${method.uppercase()} $path [$status]", respContent, out)
+        pathNode
+            .propertyNames()
+            .filter { it.lowercase() in HTTP_METHODS }
+            .forEach { method ->
+                val op = pathNode.get(method)
+                val requestContent = op.get("requestBody")?.let(spec::dereference)?.get("content")
+                extractMediaExamples(spec, "${method.uppercase()} $path [request]", requestContent, out)
+                val responses = op.get("responses")
+                responses?.propertyNames()?.forEach { status ->
+                    val respContent = spec.dereference(responses.get(status)).get("content")
+                    extractMediaExamples(spec, "${method.uppercase()} $path [$status]", respContent, out)
+                }
             }
-        }
     }
 }
 

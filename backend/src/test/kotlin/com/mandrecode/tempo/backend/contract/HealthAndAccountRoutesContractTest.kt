@@ -1,5 +1,6 @@
 package com.mandrecode.tempo.backend.contract
 
+import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.backend.AppDependencies
 import com.mandrecode.tempo.backend.core.config.AppConfig
 import com.mandrecode.tempo.backend.core.http.AccountMergeRequiredException
@@ -31,6 +32,7 @@ import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
@@ -69,10 +71,16 @@ class HealthAndAccountRoutesContractTest {
             application {
                 module(AppDependencies.default(config = config, readinessCheck = ReadinessCheck { ready }))
             }
-            validator.assertValidResponse("/health/live", "GET", client.get("/health/live").toContractSnapshot())
-            validator.assertValidResponse("/health/ready", "GET", client.get("/health/ready").toContractSnapshot())
+            val live = client.get("/health/live")
+            assertThat(live.status).isEqualTo(HttpStatusCode.OK)
+            validator.assertValidResponse("/health/live", "GET", live.toContractSnapshot())
+            val readyOk = client.get("/health/ready")
+            assertThat(readyOk.status).isEqualTo(HttpStatusCode.OK)
+            validator.assertValidResponse("/health/ready", "GET", readyOk.toContractSnapshot())
             ready = false
-            validator.assertValidResponse("/health/ready", "GET", client.get("/health/ready").toContractSnapshot())
+            val readyDown = client.get("/health/ready")
+            assertThat(readyDown.status).isEqualTo(HttpStatusCode.ServiceUnavailable)
+            validator.assertValidResponse("/health/ready", "GET", readyDown.toContractSnapshot())
         }
 
     @Test
@@ -151,58 +159,72 @@ class HealthAndAccountRoutesContractTest {
         }
 
     private suspend fun ApplicationTestBuilder.verifyAuthEndpoints() {
-        validator.assertValidResponse("/v1/accounts", "POST", client.post("/v1/accounts").toContractSnapshot())
-        listOf("ok-rt", "bad-rt").forEach { rt ->
+        val created = client.post("/v1/accounts")
+        assertThat(created.status).isEqualTo(HttpStatusCode.Created)
+        validator.assertValidResponse("/v1/accounts", "POST", created.toContractSnapshot())
+        listOf(
+            "ok-rt" to HttpStatusCode.OK,
+            "bad-rt" to HttpStatusCode.Unauthorized,
+        ).forEach { (rt, expectedStatus) ->
             val res =
                 client.post("/v1/auth/refresh") {
                     contentType(ContentType.Application.Json)
                     setBody("""{"refreshToken":"$rt"}""")
                 }
+            assertThat(res.status).isEqualTo(expectedStatus)
             validator.assertValidResponse("/v1/auth/refresh", "POST", res.toContractSnapshot())
         }
-        listOf("ok", "missing", "invalid").forEach { token ->
+        listOf(
+            "ok" to HttpStatusCode.OK,
+            "missing" to HttpStatusCode.NotFound,
+            "invalid" to HttpStatusCode.UnprocessableEntity,
+        ).forEach { (token, expectedStatus) ->
             val res =
                 client.post("/v1/auth/sign-in") {
                     contentType(ContentType.Application.Json)
                     setBody("""{"provider":"google","idToken":"$token"}""")
                 }
+            assertThat(res.status).isEqualTo(expectedStatus)
             validator.assertValidResponse("/v1/auth/sign-in", "POST", res.toContractSnapshot())
         }
     }
 
     private suspend fun ApplicationTestBuilder.verifyLinkingAndLifecycleEndpoints() {
-        validator.assertValidResponse(
-            "/v1/account",
-            "GET",
-            client.get("/v1/account") { header(HttpHeaders.Authorization, bearer()) }.toContractSnapshot(),
-        )
-        listOf("new" to false, "merge" to false, "conflict" to false, "switch" to true).forEach { (tok, confirm) ->
+        val account = client.get("/v1/account") { header(HttpHeaders.Authorization, bearer()) }
+        assertThat(account.status).isEqualTo(HttpStatusCode.OK)
+        validator.assertValidResponse("/v1/account", "GET", account.toContractSnapshot())
+        listOf(
+            Triple("new", false, HttpStatusCode.OK),
+            Triple("merge", false, HttpStatusCode.Conflict),
+            Triple("conflict", false, HttpStatusCode.Conflict),
+            Triple("switch", true, HttpStatusCode.OK),
+        ).forEach { (tok, confirm, expectedStatus) ->
             val res =
                 client.post("/v1/account/link") {
                     header(HttpHeaders.Authorization, bearer())
                     contentType(ContentType.Application.Json)
                     setBody("""{"provider":"google","idToken":"$tok","confirmMerge":$confirm}""")
                 }
+            assertThat(res.status).isEqualTo(expectedStatus)
             validator.assertValidResponse("/v1/account/link", "POST", res.toContractSnapshot())
         }
-        validator.assertValidResponse(
-            "/v1/account/devices",
-            "GET",
-            client.get("/v1/account/devices") { header(HttpHeaders.Authorization, bearer()) }.toContractSnapshot(),
-        )
-        listOf(deviceId.toString(), "not-a-uuid", missingDeviceId.toString()).forEach { id ->
+        val devices = client.get("/v1/account/devices") { header(HttpHeaders.Authorization, bearer()) }
+        assertThat(devices.status).isEqualTo(HttpStatusCode.OK)
+        validator.assertValidResponse("/v1/account/devices", "GET", devices.toContractSnapshot())
+        listOf(
+            deviceId.toString() to HttpStatusCode.NoContent,
+            "not-a-uuid" to HttpStatusCode.BadRequest,
+            missingDeviceId.toString() to HttpStatusCode.NotFound,
+        ).forEach { (id, expectedStatus) ->
             val res = client.delete("/v1/account/devices/$id") { header(HttpHeaders.Authorization, bearer()) }
+            assertThat(res.status).isEqualTo(expectedStatus)
             validator.assertValidResponse("/v1/account/devices/{deviceId}", "DELETE", res.toContractSnapshot())
         }
-        validator.assertValidResponse(
-            "/v1/account/export",
-            "GET",
-            client.get("/v1/account/export") { header(HttpHeaders.Authorization, bearer()) }.toContractSnapshot(),
-        )
-        validator.assertValidResponse(
-            "/v1/account",
-            "DELETE",
-            client.delete("/v1/account") { header(HttpHeaders.Authorization, bearer()) }.toContractSnapshot(),
-        )
+        val export = client.get("/v1/account/export") { header(HttpHeaders.Authorization, bearer()) }
+        assertThat(export.status).isEqualTo(HttpStatusCode.OK)
+        validator.assertValidResponse("/v1/account/export", "GET", export.toContractSnapshot())
+        val deleted = client.delete("/v1/account") { header(HttpHeaders.Authorization, bearer()) }
+        assertThat(deleted.status).isEqualTo(HttpStatusCode.NoContent)
+        validator.assertValidResponse("/v1/account", "DELETE", deleted.toContractSnapshot())
     }
 }
