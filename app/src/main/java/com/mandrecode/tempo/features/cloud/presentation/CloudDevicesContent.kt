@@ -22,11 +22,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,8 +59,10 @@ import com.mandrecode.tempo.features.settings.presentation.SettingsIcon
 import com.mandrecode.tempo.features.settings.presentation.SettingsItemPadding
 import com.mandrecode.tempo.features.settings.presentation.SettingsRowMinHeight
 import com.mandrecode.tempo.features.settings.presentation.SettingsSection
+import kotlin.time.Instant
 
 internal const val CLOUD_DEVICES_LIST_TEST_TAG = "cloud_devices_list"
+internal const val CLOUD_DEVICES_OFFLINE_CARD_TEST_TAG = "cloud_devices_offline_card"
 private const val FULL_ROTATION_DEGREES = 360f
 private const val REFRESH_SPIN_DURATION_MS = 550
 private const val EMPTY_STATE_TITLE_ALPHA = 0.6f
@@ -125,42 +129,7 @@ fun CloudDevicesContent(
     )
 
     Box(modifier = modifier.fillMaxSize()) {
-        when {
-            uiState.devices.isEmpty() && uiState.isLoading -> {
-                TempoLoadingIndicator(
-                    message = stringResource(R.string.cloud_account_devices_loading),
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .padding(WindowInsets.navigationBars.asPaddingValues()),
-                )
-            }
-
-            uiState.devices.isEmpty() -> {
-                CloudDevicesEmptyState(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .padding(WindowInsets.navigationBars.asPaddingValues())
-                            .testTag(CLOUD_DEVICES_LIST_TEST_TAG),
-                )
-            }
-
-            else -> {
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(WindowInsets.navigationBars.asPaddingValues())
-                            .padding(horizontal = 16.dp)
-                            .padding(top = 24.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(24.dp),
-                ) {
-                    CloudDevicesSection(uiState = uiState, onEvent = onEvent)
-                }
-            }
-        }
+        CloudDevicesBody(uiState = uiState, onEvent = onEvent)
         ExpressiveSnackbarHost(
             hostState = snackbarHostState,
             modifier =
@@ -176,6 +145,50 @@ fun CloudDevicesContent(
             onConfirm = { onEvent(CloudAccountContract.UiEvent.RevokeDeviceConfirmed) },
             onDismiss = { onEvent(CloudAccountContract.UiEvent.RevokeDeviceDismissed) },
         )
+    }
+}
+
+@Composable
+private fun CloudDevicesBody(
+    uiState: CloudAccountContract.UiState,
+    onEvent: (CloudAccountContract.UiEvent) -> Unit,
+) {
+    val navPadding = WindowInsets.navigationBars.asPaddingValues()
+    when {
+        uiState.devices.isEmpty() && uiState.isLoading -> {
+            TempoLoadingIndicator(
+                message = stringResource(R.string.cloud_account_devices_loading),
+                modifier = Modifier.fillMaxSize().padding(navPadding),
+            )
+        }
+
+        uiState.devices.isEmpty() -> {
+            CloudDevicesEmptyState(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .padding(navPadding)
+                        .testTag(CLOUD_DEVICES_LIST_TEST_TAG),
+            )
+        }
+
+        else -> {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(navPadding)
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 24.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                if (uiState.isDevicesRefreshOffline) {
+                    CloudDevicesOfflineCard(lastUpdatedAt = uiState.devicesUpdatedAt)
+                }
+                CloudDevicesSection(uiState = uiState, onEvent = onEvent)
+            }
+        }
     }
 }
 
@@ -208,6 +221,51 @@ private fun CloudDevicesSection(
                     onRevokeClick = {
                         onEvent(CloudAccountContract.UiEvent.RevokeDeviceClicked(device.id))
                     },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CloudDevicesOfflineCard(lastUpdatedAt: Instant?) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .testTag(CLOUD_DEVICES_OFFLINE_CARD_TEST_TAG),
+    ) {
+        Row(
+            modifier = Modifier.padding(SettingsItemPadding),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SettingsIcon(
+                icon = R.drawable.ic_warning,
+                tint = MaterialTheme.colorScheme.error,
+            )
+            Spacer(modifier = Modifier.width(16.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.cloud_account_devices_offline_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                lastUpdatedAt?.let { instant ->
+                    Text(
+                        text = stringResource(R.string.cloud_account_devices_last_updated, formatLastSeen(instant)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.cloud_account_devices_offline_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

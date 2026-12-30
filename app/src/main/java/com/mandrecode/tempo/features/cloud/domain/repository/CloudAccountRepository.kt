@@ -1,6 +1,7 @@
 package com.mandrecode.tempo.features.cloud.domain.repository
 
 import com.mandrecode.tempo.features.cloud.domain.model.AccountLinkResult
+import com.mandrecode.tempo.features.cloud.domain.model.CachedCloudAccountMetadata
 import com.mandrecode.tempo.features.cloud.domain.model.CloudAccount
 import com.mandrecode.tempo.features.cloud.domain.model.CloudAccountSummary
 import com.mandrecode.tempo.features.cloud.domain.model.CloudDevice
@@ -18,6 +19,9 @@ import kotlinx.coroutines.flow.StateFlow
 interface CloudAccountRepository {
     /** Current locally stored account summary, or `null` when opted out or disabled. */
     val currentAccount: StateFlow<CloudAccount?>
+
+    /** Latest locally cached non-secret account metadata bound to [currentAccount] (#696). */
+    val cachedMetadata: StateFlow<CachedCloudAccountMetadata?>
 
     /** Latest outcome of the local-only Block Store restore check (#291). */
     val restoreState: StateFlow<CloudRestoreState>

@@ -7,6 +7,7 @@ import com.mandrecode.tempo.core.domain.model.FeatureFlags
 import com.mandrecode.tempo.features.backup.domain.usecase.HasLocalDataUseCase
 import com.mandrecode.tempo.features.cloud.data.remote.CloudAccountApiClient
 import com.mandrecode.tempo.features.cloud.domain.model.AccountLinkResult
+import com.mandrecode.tempo.features.cloud.domain.model.CachedCloudAccountMetadata
 import com.mandrecode.tempo.features.cloud.domain.model.CloudAccount
 import com.mandrecode.tempo.features.cloud.domain.model.CloudAccountSummary
 import com.mandrecode.tempo.features.cloud.domain.model.CloudCredential
@@ -17,6 +18,7 @@ import com.mandrecode.tempo.features.cloud.domain.model.CloudResult
 import com.mandrecode.tempo.features.cloud.domain.model.IdentityProvider
 import com.mandrecode.tempo.features.cloud.domain.model.LinkOutcome
 import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
+import com.mandrecode.tempo.features.cloud.domain.repository.CloudAccountMetadataStore
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudAccountRepository
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudCredentialStore
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudSecretTransferStore
@@ -30,6 +32,8 @@ import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.time.Clock
+import kotlin.time.Instant
 
 /**
  * Default [CloudAccountRepository] with single-flight `Mutex`-serialized token refresh (#290)
@@ -54,12 +58,15 @@ class CloudAccountRepositoryImpl internal constructor(
     private val hasLocalData: HasLocalDataUseCase,
     private val featureFlags: FeatureFlags,
     pendingDeletePrefsProvider: () -> SharedPreferences,
+    private val metadataStore: CloudAccountMetadataStore = InMemoryCloudAccountMetadataStore(),
+    private val clock: Clock = Clock.System,
 ) : CloudAccountRepository {
     @Inject
     constructor(
         apiClient: CloudAccountApiClient,
         credentialStore: CloudCredentialStore,
         secretTransferStore: CloudSecretTransferStore,
+        metadataStore: CloudAccountMetadataStore,
         hasLocalData: HasLocalDataUseCase,
         featureFlags: FeatureFlags,
         @ApplicationContext context: Context,
@@ -75,6 +82,8 @@ class CloudAccountRepositoryImpl internal constructor(
                 Context.MODE_PRIVATE,
             )
         },
+        metadataStore = metadataStore,
+        clock = Clock.System,
     )
 
     internal val refreshMutex = Mutex()
@@ -85,15 +94,24 @@ class CloudAccountRepositoryImpl internal constructor(
     private val isEnabled: Boolean
         get() = featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)
 
-    private val _currentAccount =
-        MutableStateFlow(
-            if (isEnabled) {
-                credentialStore.read()?.toAccount(localDisplayLabel = credentialStore.readDisplayLabel())
-            } else {
-                null
-            },
-        )
+    private val initialAccount =
+        if (isEnabled) {
+            credentialStore.read()?.toAccount(localDisplayLabel = credentialStore.readDisplayLabel())
+        } else {
+            null
+        }
+    private val _currentAccount = MutableStateFlow(initialAccount)
     override val currentAccount: StateFlow<CloudAccount?> = _currentAccount.asStateFlow()
+
+    private val metadataCache =
+        CloudAccountMetadataCache(
+            metadataStore = metadataStore,
+            credentialStore = credentialStore,
+            refreshMutex = refreshMutex,
+            clock = clock,
+            initialAccountId = initialAccount?.accountId,
+        )
+    override val cachedMetadata: StateFlow<CachedCloudAccountMetadata?> = metadataCache.state
 
     private val _restoreState = MutableStateFlow<CloudRestoreState>(CloudRestoreState.Unknown)
     override val restoreState: StateFlow<CloudRestoreState> = _restoreState.asStateFlow()
@@ -110,7 +128,7 @@ class CloudAccountRepositoryImpl internal constructor(
             refreshMutex = refreshMutex,
             credentialGeneration = credentialGeneration,
             pendingDeleteFlag = pendingDeleteFlag,
-            onAccountChanged = { _currentAccount.value = it },
+            onAccountChanged = { account -> metadataCache.applyAccountChange(_currentAccount, account) },
             onRestoreStateChanged = { _restoreState.value = it },
             getRestoreState = { _restoreState.value },
             onProtectionStatusChanged = { _transferProtectionStatus.value = it },
@@ -125,7 +143,7 @@ class CloudAccountRepositoryImpl internal constructor(
             credentialGeneration = credentialGeneration,
             pendingDeleteFlag = pendingDeleteFlag,
             isEnabled = { isEnabled },
-            onAccountChanged = { _currentAccount.value = it },
+            onAccountChanged = { account -> metadataCache.applyAccountChange(_currentAccount, account) },
             onRestoreStateChanged = { _restoreState.value = it },
             onProtectionStatusChanged = { _transferProtectionStatus.value = it },
         )
@@ -146,6 +164,7 @@ class CloudAccountRepositoryImpl internal constructor(
                                 displayLabel = null,
                                 preserveExistingLabel = false,
                             )
+                            metadataCache.replaceLinkedProvidersLocked(result.data.accountId, emptyList())
                             _restoreState.value = CloudRestoreState.Active
                             CloudResult.Success(result.data.toAccount())
                         }
@@ -158,10 +177,17 @@ class CloudAccountRepositoryImpl internal constructor(
             }
         }
 
-    override suspend fun getAccountSummary(): CloudResult<CloudAccountSummary> =
-        sessionExecutor.executeAuthenticated { accessToken ->
-            apiClient.getAccountSummary(accessToken)
+    override suspend fun getAccountSummary(): CloudResult<CloudAccountSummary> {
+        val initial = if (isEnabled) refreshMutex.withLock { credentialStore.read() } else null
+        val result =
+            sessionExecutor.executeAuthenticated(knownInitial = initial) { accessToken ->
+                apiClient.getAccountSummary(accessToken)
+            }
+        if (result is CloudResult.Success && initial != null) {
+            metadataCache.saveProvidersIfActive(initial.accountId, result.data.linkedProviders)
         }
+        return result
+    }
 
     override suspend fun linkGoogleAccount(
         idToken: String,
@@ -180,7 +206,19 @@ class CloudAccountRepositoryImpl internal constructor(
                     nonce = nonce,
                 )
             }
-        return sessionExecutor.handleLinkGoogleResult(initial = initial, result = result, displayLabel = displayLabel)
+        val handled =
+            sessionExecutor.handleLinkGoogleResult(
+                initial = initial,
+                result = result,
+                displayLabel = displayLabel,
+            )
+        if (handled is CloudResult.Success && handled.data.outcome != LinkOutcome.MERGE_REQUIRED) {
+            val activeAccountId = handled.data.credential?.accountId ?: initial?.accountId
+            if (activeAccountId != null) {
+                metadataCache.saveProvidersIfActive(activeAccountId, handled.data.linkedProviders)
+            }
+        }
+        return handled
     }
 
     override suspend fun signInWithGoogle(
@@ -211,6 +249,10 @@ class CloudAccountRepositoryImpl internal constructor(
                                 displayLabel = normalizedLabel,
                                 preserveExistingLabel = false,
                             )
+                            metadataCache.replaceLinkedProvidersLocked(
+                                accountId = result.data.accountId,
+                                linkedProviders = listOf(IdentityProvider.GOOGLE),
+                            )
                             _restoreState.value = CloudRestoreState.Active
                             CloudResult.Success(result.data.toAccount(localDisplayLabel = normalizedLabel))
                         }
@@ -223,10 +265,17 @@ class CloudAccountRepositoryImpl internal constructor(
             }
         }
 
-    override suspend fun listDevices(): CloudResult<List<CloudDevice>> =
-        sessionExecutor.executeAuthenticated { accessToken ->
-            apiClient.listDevices(accessToken)
+    override suspend fun listDevices(): CloudResult<List<CloudDevice>> {
+        val initial = if (isEnabled) refreshMutex.withLock { credentialStore.read() } else null
+        val result =
+            sessionExecutor.executeAuthenticated(knownInitial = initial) { accessToken ->
+                apiClient.listDevices(accessToken)
+            }
+        if (result is CloudResult.Success && initial != null) {
+            metadataCache.saveDevicesIfActive(initial.accountId, result.data)
         }
+        return result
+    }
 
     override suspend fun revokeDevice(deviceId: String): CloudResult<Unit> {
         val initial = if (isEnabled) refreshMutex.withLock { credentialStore.read() } else null
@@ -244,11 +293,15 @@ class CloudAccountRepositoryImpl internal constructor(
                     sessionExecutor.executeAuthenticated(initial) { accessToken ->
                         apiClient.revokeDevice(accessToken = accessToken, deviceId = deviceId)
                     }
-                if (result is CloudResult.Success && deviceId == initial.deviceId) {
-                    sessionExecutor.clearCredentialsIfMatching(
-                        accountId = initial.accountId,
-                        deviceId = initial.deviceId,
-                    )
+                if (result is CloudResult.Success) {
+                    if (deviceId == initial.deviceId) {
+                        sessionExecutor.clearCredentialsIfMatching(
+                            accountId = initial.accountId,
+                            deviceId = initial.deviceId,
+                        )
+                    } else {
+                        metadataCache.pruneDeviceIfActive(initial.accountId, deviceId)
+                    }
                 }
                 result
             }

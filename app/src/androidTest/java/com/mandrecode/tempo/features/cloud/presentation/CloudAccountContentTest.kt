@@ -398,6 +398,42 @@ class CloudAccountContentTest {
     }
 
     @Test
+    fun givenCachedDevicesAndOfflineRefresh_whenDisplayed_thenShowsOfflineBannerAndCachedDevices() {
+        composeTestRule.setContent {
+            TempoTheme {
+                CloudDevicesContent(
+                    uiState =
+                        CloudAccountContract.UiState(
+                            account = sampleAccount,
+                            devices =
+                                persistentListOf(
+                                    CloudDevice(
+                                        id = "dev-current",
+                                        createdAt = sampleTime,
+                                        lastSeenAt = sampleTime,
+                                        isCurrent = true,
+                                    ),
+                                ),
+                            devicesUpdatedAt = sampleTime,
+                            isDevicesRefreshOffline = true,
+                        ),
+                    onEvent = {},
+                )
+            }
+        }
+
+        composeTestRule
+            .onNodeWithTag(CLOUD_DEVICES_OFFLINE_CARD_TEST_TAG)
+            .assertIsDisplayed()
+        composeTestRule
+            .onNodeWithText(localizedString(R.string.cloud_account_devices_offline_title))
+            .assertIsDisplayed()
+        composeTestRule
+            .onNodeWithText(localizedString(R.string.cloud_account_device_current))
+            .assertIsDisplayed()
+    }
+
+    @Test
     fun givenDeleteConfirmDialog_whenDisplayed_thenShowsAllRequiredDisclosuresAndEmitsConfirm() {
         var confirmed = false
 

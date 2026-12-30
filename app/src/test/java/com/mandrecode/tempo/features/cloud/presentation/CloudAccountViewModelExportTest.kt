@@ -12,6 +12,7 @@ import com.mandrecode.tempo.features.cloud.domain.model.CloudResult
 import com.mandrecode.tempo.features.cloud.domain.usecase.DeleteCloudAccountUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ExportCloudDataUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.IsCloudServerConfiguredUseCase
+import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveCloudAccountMetadataUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveCloudAccountUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveCloudRestoreStateUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveTransferProtectionStatusUseCase
@@ -68,6 +69,10 @@ class CloudAccountViewModelExportTest {
             observeCloudAccount =
                 mockk<ObserveCloudAccountUseCase> {
                     every { this@mockk.invoke() } returns accountFlow
+                },
+            observeCloudAccountMetadata =
+                mockk<ObserveCloudAccountMetadataUseCase> {
+                    every { this@mockk.invoke() } returns MutableStateFlow(null)
                 },
             createAnonymousAccount = mockk(relaxed = true),
             getCloudAccountSummary =

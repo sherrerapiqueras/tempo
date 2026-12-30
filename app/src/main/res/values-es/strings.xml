@@ -791,6 +791,9 @@
     <string name="cloud_account_created_success">Cuenta anónima en la nube creada</string>
     <string name="cloud_account_no_devices">No se encontraron dispositivos</string>
     <string name="cloud_account_no_devices_subtitle">Comprueba tu conexión y pulsa actualizar para cargar tus dispositivos conectados.</string>
+    <string name="cloud_account_devices_offline_title">Sin conexión</string>
+    <string name="cloud_account_devices_last_updated">Última actualización %1$s</string>
+    <string name="cloud_account_devices_offline_subtitle">No se pudo actualizar la lista. Pulsa actualizar para reintentar.</string>
     <string name="cloud_account_session_expired">Tu sesión en la nube ya no es válida. Crea una nueva cuenta anónima cuando quieras.</string>
     <string name="cloud_account_error_network">No se pudo conectar con el servidor de Tempo. Comprueba tu conexión e inténtalo de nuevo.</string>
     <string name="cloud_account_error_rate_limited">Demasiadas solicitudes. Espera un momento e inténtalo de nuevo.</string>

@@ -13,6 +13,7 @@ import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
 import com.mandrecode.tempo.features.sync.domain.model.SyncStatusSnapshot
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
+import kotlin.time.Instant
 
 /** Pending cloud opt-in action awaiting confirmation in the pre-activation disclosure dialog (#295). */
 enum class PendingActivationAction {
@@ -30,6 +31,8 @@ object CloudAccountContract {
         val account: CloudAccount? = null,
         val linkedProviders: ImmutableList<IdentityProvider> = persistentListOf(),
         val devices: ImmutableList<CloudDevice> = persistentListOf(),
+        val devicesUpdatedAt: Instant? = null,
+        val isDevicesRefreshOffline: Boolean = false,
         val pendingRevokeDeviceId: String? = null,
         val pendingActivationAction: PendingActivationAction? = null,
         val showMergeConfirmDialog: Boolean = false,
