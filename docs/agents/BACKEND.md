@@ -11,9 +11,11 @@ Permitted by #277; scaffolded in #284.
 - **Strict isolation from `:app`:** `:backend` must not depend on `:app`, and `:app` must not depend
   on `:backend`. The **OpenAPI contract** is the only coupling between them.
 - **No shared multiplatform (KMP) module in 2.0:** This is a deliberate decision, not an oversight.
-  API DTOs are duplicated on both sides and kept honest by the OpenAPI specification and contract
-  tests. Extracting a shared KMP module (for example, to share domain/sync logic across native
-  per-platform clients) is deferred to milestone **3.0**.
+  API DTOs are hand-written on both sides and kept honest by the OpenAPI specification and
+  automated contract tests (`:contract-test-support`, `#297`; see
+  [`docs/design/api-contract-strategy.md`](../design/api-contract-strategy.md)). Extracting a
+  shared KMP module (for example, to share domain/sync logic across native per-platform clients) is
+  deferred to milestone **3.0**.
 - **Base package:** `com.mandrecode.tempo.backend`.
 
 ## Architecture & Package Layout
@@ -380,16 +382,21 @@ require a running Docker daemon and execute as part of `./gradlew :backend:test`
 - **Blocking CI pipeline & path filtering (#285, #288):** `.github/workflows/ci.yml` uses a single
   workflow where `check-context` delegates changed-path classification to
   `scripts/ci/classify-changed-paths.sh` (tested by `scripts/ci/test-classify-changed-paths.sh`):
-  - Backend-only changes (`backend/**`, `api/**`, `.dockerignore`,
+  - Backend-only changes (`backend/**`, `.dockerignore`,
     `.github/workflows/deploy-backend.yml`, `docker-compose*.yml`) run only `⚙️ Backend CI`
-    (`backend-check` on JDK 25: zero-baseline detekt guard rejecting `backend/detekt-baseline.xml`,
-    `:backend:ktlintCheck`, `:backend:detekt`, `:backend:build`, Kover HTML/XML reports, and
+    (`backend-check` on JDK 25: zero-baseline detekt guard rejecting `backend/detekt-baseline.xml`
+    and `contract-test-support/detekt-baseline.xml`, `:backend:ktlintCheck`, `:backend:detekt`,
+    `:contract-test-support:ktlintCheck`, `:contract-test-support:detekt`,
+    `:contract-test-support:test`, `:backend:build`, Kover HTML/XML reports, and
     `:backend:koverVerify`) and skip Android jobs.
   - Android-only changes (`app/**`, `benchmark/**`, `detekt.yml`, `version.txt`, `distribution/**`, Android
     scripts under `scripts/`) run only Android jobs (scoping Android ktlint to
-    `:app:ktlintCheck :benchmark:ktlintCheck`) and skip `⚙️ Backend CI`.
-  - Shared build/config/workflow/classifier files, any unclassified root file, `workflow_dispatch`,
-    and unresolvable git diff bases conservatively run **both** halves.
+    `:app:ktlintCheck :benchmark:ktlintCheck` plus `:contract-test-support:ktlintCheck`, and running
+    `:contract-test-support:detekt` and `:contract-test-support:test`) and skip `⚙️ Backend CI`.
+  - Shared contract/validator/build/config/workflow/classifier files (`api/**`,
+    `contract-test-support/**`, `gradle/**`, `build.gradle.kts`, `settings.gradle.kts`, etc.), any
+    unclassified root file, `workflow_dispatch`, and unresolvable git diff bases conservatively run
+    **both** halves.
   - Docs/OpenSpec/metadata-only and OpenTofu infra changes (`infra/**`, `.github/workflows/infra.yml`) skip heavy Gradle build jobs while still completing `✅ CI Status`; OpenTofu changes are validated independently by `.github/workflows/infra.yml`.
   - `✅ CI Status` is the authoritative cross-stack merge gate enforcing every selected half.
 

@@ -58,3 +58,4 @@ rootProject.name = "Tempo"
 include(":app")
 include(":backend")
 include(":benchmark")
+include(":contract-test-support")

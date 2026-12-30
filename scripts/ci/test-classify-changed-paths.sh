@@ -36,7 +36,8 @@ assert_classification "backend deploy workflow" "false" "true" ".github/workflow
 assert_classification "docker-compose root file" "false" "true" "docker-compose.yml\n"
 assert_classification "docker-compose override file" "false" "true" "docker-compose.override.yml\n"
 assert_classification "docker-compose hyphenated file" "false" "true" "docker-compose-ci.yml\n"
-assert_classification "openapi spec under api/" "false" "true" "api/openapi.yaml\n"
+assert_classification "openapi spec under api/" "true" "true" "api/openapi.yaml\n"
+assert_classification "contract test support module" "true" "true" "contract-test-support/src/main/kotlin/OpenApiContractValidator.kt\n"
 assert_classification "backend plus docs and openspec" "false" "true" "backend/src/main/kotlin/com/mandrecode/tempo/backend/Main.kt\ndocs/agents/BACKEND.md\nopenspec/specs/backend-ci-pipeline/spec.md\n"
 
 # Android-only paths

@@ -83,11 +83,7 @@ class CloudAccountApiClient internal constructor(
 
     suspend fun createAccount(): CloudResult<CloudCredential> =
         executeRequest {
-            val response =
-                httpClient.post("$normalizedBaseUrl$ACCOUNTS_PATH") {
-                    contentType(ContentType.Application.Json)
-                    setBody(EMPTY_JSON_OBJECT)
-                }
+            val response = httpClient.post("$normalizedBaseUrl$ACCOUNTS_PATH")
             if (response.status.isSuccess()) {
                 CloudResult.Success(response.body<AuthTokenResponseDto>().toCredential())
             } else {
@@ -262,7 +258,6 @@ class CloudAccountApiClient internal constructor(
         internal const val MAX_EXPORT_BODY_BYTES = 16 * 1024 * 1024
         private const val HTTPS_PREFIX = "https://"
         private const val BEARER_PREFIX = "Bearer "
-        private const val EMPTY_JSON_OBJECT = "{}"
     }
 }
 

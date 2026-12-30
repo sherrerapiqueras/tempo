@@ -55,6 +55,7 @@ kover {
 
 tasks.test {
     useJUnitPlatform()
+    systemProperty("tempo.openapi.specPath", rootProject.file("api/openapi.yaml").absolutePath)
 }
 
 dependencies {
@@ -80,6 +81,7 @@ dependencies {
     implementation(libs.flyway.core)
     runtimeOnly(libs.flyway.database.postgresql)
 
+    testImplementation(project(":contract-test-support"))
     testImplementation(libs.ktor.server.test.host)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

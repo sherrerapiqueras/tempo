@@ -475,6 +475,10 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
     }
 }
 
+tasks.withType<Test>().configureEach {
+    systemProperty("tempo.openapi.specPath", rootProject.file("api/openapi.yaml").absolutePath)
+}
+
 baselineProfile {
     dexLayoutOptimization = true
 }
@@ -530,6 +534,7 @@ dependencies {
     ksp(libs.kotlin.metadata.jvm)
     ksp(libs.androidx.room.compiler)
     ksp(libs.androidx.hilt.compiler)
+    testImplementation(project(":contract-test-support"))
     testImplementation(libs.junit)
     testImplementation(libs.mockk)
     testImplementation(libs.truth)

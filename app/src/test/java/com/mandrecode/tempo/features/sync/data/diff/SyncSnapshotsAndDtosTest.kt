@@ -8,6 +8,7 @@ import com.mandrecode.tempo.core.domain.model.DayOfWeek
 import com.mandrecode.tempo.core.domain.model.MonthDayOption
 import com.mandrecode.tempo.core.domain.model.Periodicity
 import com.mandrecode.tempo.core.domain.model.Priority
+import com.mandrecode.tempo.features.cloud.data.remote.FieldErrorDto
 import com.mandrecode.tempo.features.sync.data.remote.CategoryMembershipSummaryDto
 import com.mandrecode.tempo.features.sync.data.remote.CategoryRecordDto
 import com.mandrecode.tempo.features.sync.data.remote.SyncItemErrorDto
@@ -192,6 +193,22 @@ class SyncSnapshotsAndDtosTest {
     }
 
     @Test
+    fun givenSyncItemErrorWithFieldErrors_whenSerializedAndPrinted_thenRoundTripsAndRedactsMessages() {
+        val error =
+            SyncItemErrorDto(
+                code = "VALIDATION_FAILED",
+                detail = "bad",
+                retryable = false,
+                errors = listOf(FieldErrorDto(field = "title", message = "Must not be blank.")),
+            )
+        val encoded = SyncJson.SNAPSHOT.encodeToString(SyncItemErrorDto.serializer(), error)
+        assertThat(SyncJson.SNAPSHOT.decodeFromString(SyncItemErrorDto.serializer(), encoded)).isEqualTo(error)
+        assertThat(error.toString()).contains("VALIDATION_FAILED")
+        assertThat(error.toString()).contains("errorCount=1")
+        assertThat(error.toString()).doesNotContain("Must not be blank.")
+    }
+
+    @Test
     fun givenEncodeDefaultsFalse_whenRoundTrippingSparseModels_thenPreservesDefaults() {
         val sparseJson =
             Json {
@@ -252,13 +269,16 @@ class SyncSnapshotsAndDtosTest {
         val appliedItemJson = sparseJson.encodeToString(SyncPushItemResultDto.serializer(), appliedItem)
         assertThat(sparseJson.decodeFromString(SyncPushItemResultDto.serializer(), appliedItemJson))
             .isEqualTo(appliedItem)
+        val nullError = SyncItemErrorDto("FORBIDDEN", "no", false)
+        assertThat(nullError.errors).isNull()
+        assertThat(nullError.toString()).contains("errorCount=0")
         val fullItem =
             SyncPushItemResultDto(
                 uid = "u2",
                 entityType = "TASK",
                 status = SyncPushOutcomeDto.REJECTED,
                 record = fullEnv,
-                error = SyncItemErrorDto("FORBIDDEN", "no", false),
+                error = nullError,
             )
         val fullItemJson = sparseJson.encodeToString(SyncPushItemResultDto.serializer(), fullItem)
         assertThat(sparseJson.decodeFromString(SyncPushItemResultDto.serializer(), fullItemJson))

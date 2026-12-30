@@ -7,18 +7,28 @@ source of truth across `:backend` (Ktor + PostgreSQL), `:app` (Android), and fut
 > **Why hand-written?** Generating the spec from server route annotations allows accidental contract
 > drift during refactors. Every API change is reviewed directly in PRs against
 > [`docs/design/sync-boundary.md`](../docs/design/sync-boundary.md) (`#278`),
-> [`docs/design/conflict-resolution.md`](../docs/design/conflict-resolution.md) (`#29`), and
+> [`docs/design/conflict-resolution.md`](../docs/design/conflict-resolution.md) (`#29`),
+> [`docs/design/api-contract-strategy.md`](../docs/design/api-contract-strategy.md) (`#297`), and
 > [`docs/agents/BACKEND.md`](../docs/agents/BACKEND.md).
 
-## Local Validation
+## Local Validation & Contract Tests
 
 ```bash
 npx --yes @redocly/cli@2.99.0 lint api/openapi.yaml --config=api/redocly.yaml
+./gradlew :contract-test-support:test
+./gradlew :backend:test --tests "*Contract*"
+./gradlew testDebugUnitTest --tests "*ContractTest"
 ```
 
-CI runs this exact pinned command inside `⚙️ Backend CI` (`.github/workflows/ci.yml`), and
-`scripts/ci/classify-changed-paths.sh` classifies `api/**` as backend-only so Android CI is skipped
-on spec-only PRs.
+CI runs Redocly linting inside `⚙️ Backend CI` and executes `:contract-test-support`, `:backend`
+server contract tests, and `:app` client contract tests in normal CI (no deployed environment
+required). `scripts/ci/classify-changed-paths.sh` classifies `api/**` and `contract-test-support/**`
+as **shared** so any spec or validator change triggers **both** Android and Backend CI.
+
+DTOs on `:backend` and `:app` are intentionally **hand-written and contract-verified** rather than
+generated from OpenAPI — see
+[`docs/design/api-contract-strategy.md`](../docs/design/api-contract-strategy.md) for the full
+rationale and milestone 3.0 guidance.
 
 ## Versioning & Evolution Rules
 

@@ -18,6 +18,7 @@ local.properties
 # (excluded so :backend Docker builds stay small and never invalidate on Android changes)
 app
 benchmark
+contract-test-support
 distribution
 scripts
 docker
