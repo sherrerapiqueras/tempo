@@ -26,6 +26,7 @@
 - **Encrypted device-transfer storage (opt-in cloud features, #291):** Google Play Services Block Store (`com.google.android.gms:play-services-auth-blockstore:16.4.0`), strictly gated on `isEndToEndEncryptionAvailable()` before cloud backup
 - **Account linking / sign-in (opt-in cloud features, #292):** Android Credential Manager (`androidx.credentials:credentials:1.6.0`, `androidx.credentials:credentials-play-services-auth:1.6.0`) and Google ID (`com.google.android.libraries.identity.googleid:googleid:1.2.1`) — backend stores only opaque `(provider, provider_subject)` with zero email or PII
 - **Backend JOSE/JWT (`:backend`, #290 / #292):** `com.nimbusds:nimbus-jose-jwt` (`10.11.1`) for stateless HS256 JWT signing/verification with `kid` key rotation (see [`BACKEND.md`](BACKEND.md))
+- **OpenAPI 3.1 contract testing (`:contract-test-support`, test-only, #297):** `com.networknt:json-schema-validator` (`3.0.9`) consumed strictly via `testImplementation` by `:app` and `:backend` to validate requests, responses, and RFC 9457 errors against `api/openapi.yaml` (see [`api-contract-strategy.md`](../design/api-contract-strategy.md))
 
 ## Directory Structure Strategy
 
@@ -33,9 +34,10 @@
 
 ```text
 Tempo/
-├── app/        # Production Android application module (:app, JVM 21)
-├── backend/    # Production Ktor backend service (:backend, JDK 25 LTS; permitted in #277, scaffolded in #284)
-└── benchmark/  # Non-runtime macrobenchmark/test module targeting :app
+├── app/                   # Production Android application module (:app, JVM 21)
+├── backend/               # Production Ktor backend service (:backend, JDK 25 LTS; permitted in #277, scaffolded in #284)
+├── benchmark/             # Non-runtime macrobenchmark/test module targeting :app
+└── contract-test-support/ # Non-runtime test-only OpenAPI 3.1 validator (JVM 21, #297)
 ```
 
 Production Android domain, data, UI, and infrastructure code stays in `:app`; production server-side

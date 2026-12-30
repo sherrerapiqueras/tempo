@@ -223,11 +223,19 @@ jobs:
             exit 1
           fi
 
+      - name: Verify contract-test-support detekt has zero baseline
+        run: |
+          if [ -e contract-test-support/detekt-baseline.xml ]; then
+            echo "::error::contract-test-support/detekt-baseline.xml must not exist. The :contract-test-support module enforces a zero-baseline detekt policy; fix issues instead of suppressing them."
+            exit 1
+          fi
+          echo "Verified: no contract-test-support/detekt-baseline.xml present"
+
       - name: Run ktlint check
-        run: ./gradlew :app:ktlintCheck :benchmark:ktlintCheck --scan
+        run: ./gradlew :app:ktlintCheck :benchmark:ktlintCheck :contract-test-support:ktlintCheck --scan
 
       - name: Run detekt
-        run: ./gradlew :app:detekt --scan
+        run: ./gradlew :app:detekt :contract-test-support:detekt --scan
 
       - name: Upload detekt results
         if: always()
@@ -277,6 +285,9 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Run contract test support unit tests
+        run: ./gradlew :contract-test-support:test --scan
 
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest --scan
@@ -487,23 +498,27 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
-      - name: Verify backend detekt has zero baseline
+      - name: Verify backend and contract-test-support detekt have zero baseline
         run: |
           if [ -e backend/detekt-baseline.xml ]; then
             echo "::error::backend/detekt-baseline.xml must not exist. The :backend module enforces a zero-baseline detekt policy; fix issues instead of suppressing them."
             exit 1
           fi
-          echo "Verified: no backend/detekt-baseline.xml present"
+          if [ -e contract-test-support/detekt-baseline.xml ]; then
+            echo "::error::contract-test-support/detekt-baseline.xml must not exist. The :contract-test-support module enforces a zero-baseline detekt policy; fix issues instead of suppressing them."
+            exit 1
+          fi
+          echo "Verified: no backend/detekt-baseline.xml or contract-test-support/detekt-baseline.xml present"
 
       - name: Validate OpenAPI contract
         run: npx --yes @redocly/cli@2.99.0 lint api/openapi.yaml --config=api/redocly.yaml
 
-      - name: Run backend ktlint check
-        run: ./gradlew :backend:ktlintCheck --scan
+      - name: Run backend and contract-test-support ktlint check
+        run: ./gradlew :backend:ktlintCheck :contract-test-support:ktlintCheck --scan
 
-      - name: Run backend detekt
+      - name: Run backend and contract-test-support detekt
         id: backend-detekt
-        run: ./gradlew :backend:detekt --scan
+        run: ./gradlew :backend:detekt :contract-test-support:detekt --scan
 
       - name: Upload backend detekt results
         if: always() && !cancelled() && steps.backend-detekt.outcome != 'skipped'
@@ -512,6 +527,9 @@ jobs:
           name: backend-detekt-results
           path: backend/build/reports/detekt/
           retention-days: 7
+
+      - name: Run contract test support unit tests
+        run: ./gradlew :contract-test-support:test --scan
 
       - name: Build and test backend
         id: backend-build

@@ -18,7 +18,7 @@ COPY backend/build.gradle.kts ./backend/build.gradle.kts
 # Gradle 9 requires included subproject directories (:app, :benchmark) to exist
 # even when only :backend is built; leaving them empty avoids applying AGP or
 # requiring an Android SDK inside the container.
-RUN mkdir -p app benchmark \
+RUN mkdir -p app benchmark contract-test-support \
     && sed -i 's/\r$//' gradlew \
     && chmod +x gradlew
 

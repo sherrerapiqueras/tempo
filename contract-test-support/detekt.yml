@@ -1,0 +1,11 @@
+# Detekt configuration for :contract-test-support — builds on top of the default config.
+# Pure Kotlin test-support rules only (zero baseline).
+
+naming:
+  TopLevelPropertyNaming:
+    constantPattern: '[A-Z][A-Za-z0-9_]*'
+
+style:
+  MagicNumber:
+    ignorePropertyDeclaration: true
+    ignoreCompanionObjectPropertyDeclaration: true

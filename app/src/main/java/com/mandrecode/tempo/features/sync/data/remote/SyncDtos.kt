@@ -1,5 +1,6 @@
 package com.mandrecode.tempo.features.sync.data.remote
 
+import com.mandrecode.tempo.features.cloud.data.remote.FieldErrorDto
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
@@ -143,8 +144,11 @@ data class SyncItemErrorDto(
     val code: String,
     val detail: String,
     val retryable: Boolean,
+    val errors: List<FieldErrorDto>? = null,
 ) {
-    override fun toString(): String = "SyncItemErrorDto(code=$code, retryable=$retryable)"
+    override fun toString(): String =
+        "SyncItemErrorDto(code=$code, retryable=$retryable, " +
+            "errorCount=${errors?.size ?: 0})"
 }
 
 @Serializable

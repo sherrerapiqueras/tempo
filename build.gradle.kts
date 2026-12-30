@@ -21,7 +21,7 @@ subprojects {
 
     configure<org.jlleitschuh.gradle.ktlint.KtlintExtension> {
         version.set(ktlintCliVersion)
-        android.set(path != ":backend")
+        android.set(path != ":backend" && path != ":contract-test-support")
         outputToConsole.set(true)
         outputColorName.set("RED")
     }

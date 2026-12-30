@@ -28,6 +28,8 @@ while IFS= read -r raw_path || [[ -n "$raw_path" ]]; do
     scripts/ci/classify-changed-paths.sh | \
     scripts/ci/test-classify-changed-paths.sh | \
     .github/workflows/ci.yml | \
+    api/* | \
+    contract-test-support/* | \
     gradle/* | \
     build.gradle.kts | \
     settings.gradle.kts | \
@@ -58,7 +60,6 @@ while IFS= read -r raw_path || [[ -n "$raw_path" ]]; do
 
     # Backend-only paths -> run backend
     backend/* | \
-    api/* | \
     .dockerignore | \
     .github/workflows/deploy-backend.yml | \
     docker-compose.yml | \

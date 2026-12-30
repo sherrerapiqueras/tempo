@@ -48,6 +48,7 @@ workflow; everything here is reference material.
 | [`design/privacy-and-data-protection.md`](design/privacy-and-data-protection.md) | Cloud encryption posture, EU residency, retention/deletion rules, and Play Data Safety draft (#279) |
 | [`design/privacy-policy-v2-draft.md`](design/privacy-policy-v2-draft.md) | Staged ready-to-publish v2.0 privacy policy covering optional Shared Lists (#279) |
 | [`design/backend-hosting.md`](design/backend-hosting.md) | Backend runtime host (Cloud Run EU) and PostgreSQL provider (Neon EU) decision, cost model, and exit path (#280) |
+| [`design/api-contract-strategy.md`](design/api-contract-strategy.md) | Hand-written DTOs + OpenAPI 3.1 contract tests decision for 2.0 and 3.0 inheritance guidance (#297) |
 
 ## Operations
 
