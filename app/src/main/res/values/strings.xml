@@ -767,7 +767,7 @@
     <string name="cloud_account_created_success">Anonymous cloud account created</string>
     <string name="cloud_account_no_devices">No devices found</string>
     <string name="cloud_account_no_devices_subtitle">Check your connection and tap refresh to load your connected devices.</string>
-    <string name="cloud_account_devices_offline_title">Offline — showing saved devices</string>
+    <string name="cloud_account_devices_offline_title">Offline</string>
     <string name="cloud_account_devices_last_updated">Last updated %1$s</string>
     <string name="cloud_account_devices_offline_subtitle">Couldn\'t refresh the device list. Tap refresh to try again.</string>
     <string name="cloud_account_session_expired">Your cloud session is no longer valid. Create a new anonymous account when you are ready.</string>
