@@ -2,13 +2,17 @@
 
 ## Purpose
 
-Ensures all in-app vector icon drawables under `app/src/main/res/drawable/` follow Tempo's filled, rounded Material Symbols standard with consistent sizing, Compose/View Light & Dark tinting compatibility, RTL mirroring for directional icons, and explicit exceptions for stateful navigation destinations.
+Ensures all in-app vector icon drawables under `app/src/main/res/drawable/` follow Tempo's semantic hybrid **Material Symbols Rounded** standard: consistent sizing, Compose/View Light & Dark tinting compatibility, RTL mirroring for directional icons, outlined rounded chrome for UI/Settings/metadata, filled rounded icons for `TempoIcon` entities/badges and active/alert states, and explicit filled/outlined pairs for stateful navigation destinations.
 
 ## Requirements
 
-### Requirement: Filled rounded Material Symbols convention for app icons
+### Requirement: Material Symbols Rounded convention with semantic fill
 
-All standard in-app icon drawables matching `app/src/main/res/drawable/ic_*.xml` (excluding `ic_launcher_foreground.xml` and `ic_add_task_widget_preview.xml`) SHALL use curved rounded Material Symbols vector paths rather than sharp polygon-only outlines. Non-stateful icons SHALL use the filled rounded style (`fill=1`).
+All standard in-app icon drawables matching `app/src/main/res/drawable/ic_*.xml` (excluding `ic_launcher_foreground.xml` and `ic_add_task_widget_preview.xml`) SHALL use curved rounded Material Symbols vector paths (`Material Symbols Rounded`) rather than sharp polygon-only outlines.
+
+- **UI chrome, Settings, Cloud Account, secondary actions, and metadata** SHALL use the outlined rounded style (`fill=0`, `default`).
+- **Entity/badge icons (`TempoIcon` for habits and categories), onboarding heroes, active/selected states, alerts, and editor/playback actions** SHALL use the filled rounded style (`fill=1`).
+- **Pure-stroke icons** (arrows, chevrons, add, close, remove, check, attach, sync, refresh, repeat, etc.) share identical rounded geometry in both styles.
 
 #### Scenario: Standard icon drawable conforms to vector attributes
 
@@ -22,6 +26,16 @@ All standard in-app icon drawables matching `app/src/main/res/drawable/ic_*.xml`
 - **WHEN** `ic_palette_outlined.xml` is rendered for `TempoIcon.PALETTE_OUTLINED`
 - **THEN** it retains its filename and persisted icon key `"palette_outlined"` for compatibility
 - **AND** its vector artwork uses the filled rounded Material Symbols `palette` path
+
+### Requirement: Shared UI chrome and TempoIcon entries maintain paired filled counterparts
+
+When an icon is used both as UI chrome/metadata and as a `TempoIcon` entity/badge icon, the base drawable (`ic_<name>.xml`) SHALL use the outlined rounded variant (`fill=0`) and a paired `ic_<name>_filled.xml` drawable (`fill=1`) SHALL be wired into `TempoIcon`.
+
+#### Scenario: Shared icon pairs exist and TempoIcon points to filled drawables
+
+- **WHEN** the drawable inventory and `TempoIcon` enum are audited
+- **THEN** `ic_calendar.xml`/`ic_calendar_filled.xml`, `ic_event.xml`/`ic_event_filled.xml`, `ic_timer.xml`/`ic_timer_filled.xml`, `ic_notifications.xml`/`ic_notifications_filled.xml`, and `ic_shield.xml`/`ic_shield_filled.xml` all exist
+- **AND** `TempoIcon.CALENDAR`, `TempoIcon.EVENT`, `TempoIcon.TIMER`, `TempoIcon.REMIND`, and `TempoIcon.SHIELD` reference their respective `*_filled` drawables
 
 ### Requirement: Directional navigation icons mirror automatically in RTL
 

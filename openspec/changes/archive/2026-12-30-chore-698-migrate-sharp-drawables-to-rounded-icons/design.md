@@ -1,35 +1,33 @@
-# Design: Vector Drawable Audit & Migration (`#698`)
+# Design: Semantic Hybrid Vector Drawable Migration (`#698`)
 
-## Full 140-Drawable Audit Classification
+## Style Decision: Semantic Hybrid (`Material Symbols Rounded`)
 
-All 140 XML files in `app/src/main/res/drawable/` were geometrically audited (Hausdorff distance + visual contact sheets) against Google's official Material Symbols CDN (`materialsymbolsrounded` and `materialsymbolsoutlined`, `fill1` and `default` variants).
+All in-app icons share one rounded family (**Material Symbols Rounded**, `960x960` viewport, `24dp`, `?android:attr/colorControlNormal` tint, `@android:color/white` fillColor), and `FILL` distinguishes UI chrome from entities/states:
 
-| Category | Count | Action |
-|:---|---:|:---|
-| Group A: Legacy `24x24` sharp / non-rounded / outlined Material Icons | 13 | Migrate to `materialsymbolsrounded` `fill1` (`960x960`) |
-| Group B: `960x960` sharp `materialsymbolsoutlined` (`fill1`) | 16 | Migrate to `materialsymbolsrounded` `fill1` (`960x960`) |
-| Group C: `960x960` sharp & unfilled `materialsymbolsoutlined` (`default`) | 20 | Migrate to `materialsymbolsrounded` `fill1` (`960x960`) |
-| Group D: `960x960` unfilled `materialsymbolsrounded` (`default`), non-stateful | 10 | Migrate to `materialsymbolsrounded` `fill1` (`960x960`) |
-| Already compliant filled rounded icons (incl. `ic_content_copy`, `ic_warning`) | 67 | Keep unchanged |
-| Stateful navigation outlined exceptions (`ic_focus_outlined`, `ic_routine_outlined`, `ic_tasks_outlined`) | 3 | Keep unchanged |
-| Custom / widget / launcher drawables (`ic_launcher_foreground`, `ic_add_task_widget_preview`, `widget_card_*`, `widget_check_*`, `widget_flag_*`) | 11 | Keep unchanged |
-| **Total** | **140** | **59 migrated, 81 retained** |
+| Role | Style | Drawables |
+|:---|:---|:---|
+| UI chrome, Settings, Cloud Account, secondary actions & metadata | Outlined Rounded (`fill=0`, `default`) | `ic_beach_access`, `ic_calendar`, `ic_calendar_add_on`, `ic_cloud`, `ic_content_copy`, `ic_dark_mode`, `ic_description`, `ic_event`, `ic_feedback`, `ic_image`, `ic_info`, `ic_light_mode`, `ic_notifications`, `ic_picture_as_pdf`, `ic_settings`, `ic_shield`, `ic_smartphone`, `ic_timer`, `ic_verified_user` |
+| Shared `TempoIcon` filled counterparts | Filled Rounded (`fill=1`) | `ic_calendar_filled`, `ic_event_filled`, `ic_notifications_filled` (new), `ic_shield_filled` (new), `ic_timer_filled` (new) |
+| All other `TempoIcon` (habits/categories), onboarding heroes, active/selected states, alerts, editor/playback actions | Filled Rounded (`fill=1`) | Remaining `TempoIcon` drawables (incl. `ic_palette_outlined` keeping persisted key `"palette_outlined"`), `ic_palette`, `ic_check_circle`, `ic_warning`, `ic_star`, `ic_flag`, etc. |
+| Pure-stroke icons | Rounded (identical in `fill=0` & `fill=1`) | `ic_arrow_back` (`autoMirrored="true"`), `ic_chevron_right` (`autoMirrored="true"`), `ic_expand_less`, `ic_expand_more`, `ic_add`, `ic_close`, `ic_remove`, `ic_check`, `ic_attach_file`, `ic_checklist`, `ic_code`, `ic_sync`, `ic_refresh`, `ic_repeat`, etc. |
+| Stateful navigation outlined exceptions | Outlined Rounded | `ic_focus_outlined`, `ic_routine_outlined`, `ic_tasks_outlined` (paired with filled `ic_focus`, `ic_routine`, `ic_tasks`) |
+| Custom / widget / launcher drawables | Retained unchanged | `ic_launcher_foreground`, `ic_add_task_widget_preview`, `widget_card_*`, `widget_check_*`, `widget_flag_*` |
 
-## Migrated Drawables (59)
+## Shared Icon Wiring (`TempoIcon.kt`)
 
-- **Group A (13):** `ic_arrow_back` (`arrow_back`, `autoMirrored="true"`), `ic_attach_file` (`attach_file`), `ic_chevron_right` (`chevron_right`, `autoMirrored="true"`), `ic_description` (`description`), `ic_expand_less` (`keyboard_arrow_up`), `ic_expand_more` (`keyboard_arrow_down`), `ic_feedback` (`feedback`), `ic_image` (`image`), `ic_info` (`info`), `ic_palette` (`palette`), `ic_picture_as_pdf` (`picture_as_pdf`), `ic_star` (`star`), `ic_wifi` (`wifi`).
-- **Group B (16):** `ic_checklist`, `ic_code`, `ic_directions_bike`, `ic_diversity_3`, `ic_event_filled` (`event`), `ic_flight`, `ic_hiking`, `ic_history`, `ic_pool`, `ic_recycling`, `ic_refresh`, `ic_remove`, `ic_self_improvement`, `ic_sports_gymnastics`, `ic_translate`, `ic_trending_up`.
-- **Group C (20):** `ic_bedtime`, `ic_celebration`, `ic_chat`, `ic_cleaning_services`, `ic_directions_car`, `ic_edit_note`, `ic_event`, `ic_lunch_dining`, `ic_medical_services`, `ic_medication`, `ic_military_tech`, `ic_no_food`, `ic_photo_camera`, `ic_potted_plant`, `ic_psychology`, `ic_savings`, `ic_shopping_cart`, `ic_timer`, `ic_verified_user`, `ic_videocam`.
-- **Group D (10):** `ic_account_balance_wallet`, `ic_beach_access`, `ic_calendar` (`calendar_month`), `ic_calendar_add_on`, `ic_cloud`, `ic_local_laundry_service`, `ic_monitor_weight`, `ic_nutrition`, `ic_palette_outlined` (`palette`), `ic_smartphone`.
+Five icons appear both as UI chrome/metadata and as `TempoIcon` picker entries. Keeping their base drawable outlined and wiring `TempoIcon` to `*_filled` preserves visual calm in Settings/metadata while keeping all 72 picker icons consistently filled:
+
+- `TempoIcon.CALENDAR` → `R.drawable.ic_calendar_filled`
+- `TempoIcon.EVENT` → `R.drawable.ic_event_filled`
+- `TempoIcon.TIMER` → `R.drawable.ic_timer_filled`
+- `TempoIcon.REMIND` → `R.drawable.ic_notifications_filled`
+- `TempoIcon.SHIELD` → `R.drawable.ic_shield_filled`
+
+No `iconName` strings change, so persisted Room records remain fully compatible.
 
 ## SVG → Android VectorDrawable Conversion Invariants
 
-Google Material Symbols SVGs use `viewBox="0 -960 960 960"`, whereas Tempo's Android VectorDrawables use `viewportWidth="960" viewportHeight="960"`.
-
-1. **Y-axis translation:** Every absolute Y coordinate is shifted by `+960`. Relative Y deltas (`l`, `v`, `q`, `t`, `c`, `s`, `a`) remain unchanged.
-2. **Initial lowercase `m` rule:** Per the SVG path grammar, an initial lowercase `m` at the start of `pathData` specifies an **absolute** move-to point; its Y coordinate MUST be shifted by `+960` (emitted as `M`), while subsequent coordinate pairs in the same `m` command remain relative deltas.
-3. **Curve preservation:** Smooth curve commands (`Q`/`q`, `T`/`t`, `C`/`c`, `S`/`s`) are converted cleanly to absolute coordinates (or kept with accurate reflection for `T`/`t`) and verified back against the source SVG via Hausdorff distance `<= 0.1` and `[0, 960]` bounding-box assertion.
-4. **Tinting & theme compatibility:** Every migrated XML sets `android:tint="?android:attr/colorControlNormal"` and `android:fillColor="@android:color/white"`, ensuring Compose `Icon(..., tint = ...)` and View `ImageView` tinting work identically in Light and Dark themes.
-5. **Compatibility invariant:** `ic_palette_outlined.xml` retains its filename and `TempoIcon.PALETTE_OUTLINED` enum entry so persisted Room records storing `"palette_outlined"` continue resolving cleanly.
-6. **Transaction & scheduler boundaries:** Not applicable — this change touches only static drawable XML resources, a JVM audit test, and screenshot test reference images.
-7. **Adaptive layout impact:** None — all migrated icons remain `24dp x 24dp`, so layout geometry is identical across compact, medium, and expanded window sizes.
+1. **Y-axis translation:** Google Material Symbols SVGs use `viewBox="0 -960 960 960"`. Absolute Y coordinates shift by `+960`; relative deltas remain unchanged.
+2. **Initial lowercase `m` rule:** Per SVG spec, an initial lowercase `m` specifies an absolute move-to point; its Y coordinate shifts by `+960` (emitted as `M`), while subsequent pairs in that command stay relative deltas.
+3. **Curve expansion & verification:** `T`/`t` and `S`/`s` expand to explicit `Q`/`C` commands and every written XML is re-parsed and checked for Hausdorff distance `<= 0.1` against the Google CDN source SVG plus `[0, 960]` bounding box.
+4. **Adaptive layout impact:** None — all icons remain `24dp x 24dp`, identical across compact, medium, and expanded widths.

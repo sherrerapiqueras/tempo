@@ -2,6 +2,7 @@ package com.mandrecode.tempo.core.ui.theme
 
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import com.mandrecode.tempo.R
 import org.junit.Test
 import org.w3c.dom.Element
 import java.io.File
@@ -58,6 +59,29 @@ class VectorDrawableAuditTest {
         }
     }
 
+    @Test
+    fun givenSharedUiAndTempoIcons_whenAudited_thenFilledCounterpartsExistAndAreWired() {
+        val dir = drawableDirectory()
+        SHARED_FILLED_PAIRS.forEach { (outlinedName, filledName) ->
+            assertWithMessage("$outlinedName must exist").that(File(dir, outlinedName).exists()).isTrue()
+            assertWithMessage("$filledName must exist").that(File(dir, filledName).exists()).isTrue()
+        }
+
+        val tempoIconExpected =
+            mapOf(
+                TempoIcon.CALENDAR to R.drawable.ic_calendar_filled,
+                TempoIcon.EVENT to R.drawable.ic_event_filled,
+                TempoIcon.TIMER to R.drawable.ic_timer_filled,
+                TempoIcon.REMIND to R.drawable.ic_notifications_filled,
+                TempoIcon.SHIELD to R.drawable.ic_shield_filled,
+            )
+        tempoIconExpected.forEach { (icon, expectedRes) ->
+            assertWithMessage("${icon.name} must use its filled rounded drawable")
+                .that(icon.iconRes)
+                .isEqualTo(expectedRes)
+        }
+    }
+
     private fun drawableDirectory(): File {
         val candidates = listOf(File("src/main/res/drawable"), File("app/src/main/res/drawable"))
         return candidates.firstOrNull { it.isDirectory }
@@ -111,6 +135,15 @@ class VectorDrawableAuditTest {
                 "ic_focus.xml" to "ic_focus_outlined.xml",
                 "ic_routine.xml" to "ic_routine_outlined.xml",
                 "ic_tasks.xml" to "ic_tasks_outlined.xml",
+            )
+
+        private val SHARED_FILLED_PAIRS =
+            listOf(
+                "ic_calendar.xml" to "ic_calendar_filled.xml",
+                "ic_event.xml" to "ic_event_filled.xml",
+                "ic_timer.xml" to "ic_timer_filled.xml",
+                "ic_notifications.xml" to "ic_notifications_filled.xml",
+                "ic_shield.xml" to "ic_shield_filled.xml",
             )
     }
 }
