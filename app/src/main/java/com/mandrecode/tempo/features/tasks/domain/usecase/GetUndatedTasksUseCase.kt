@@ -13,9 +13,10 @@ import kotlinx.coroutines.flow.combine
  * The loose ends: open, top-level work carrying no date at all.
  *
  * The same population `GetFocusAgendaUseCase` counts for the Focus footer offering to give them a
- * day, so the sheet that footer opens lists exactly what it promised. A step with no time of its
- * own is deliberately not one of them — it is part of whatever its parent is, not a task waiting
- * to be planned on its own.
+ * day, so the sheet that footer opens lists exactly what it promised. Top-level rows are ordered by
+ * priority (highest first, unset last) with manual rank tie-breaking; nested steps keep their
+ * manual rank order regardless of priority. A step with no time of its own is deliberately not one
+ * of them — it is part of whatever its parent is, not a task waiting to be planned on its own.
  */
 class GetUndatedTasksUseCase
     @Inject
@@ -49,7 +50,7 @@ class GetUndatedTasksUseCase
                 val subtasksByParent: Map<Long?, List<Task>> =
                     tasks.filter { it.parentTaskId != null }.groupBy { it.parentTaskId }
                 select(tasks)
-                    .sortedWith(compareBy<Task>({ it.rank }, { it.uid }, { it.id }))
+                    .sortedWith(UNDATED_TASK_COMPARATOR)
                     .map { task ->
                         UndatedTask(
                             task = task,
@@ -57,7 +58,7 @@ class GetUndatedTasksUseCase
                             subtasks =
                                 subtasksByParent[task.id]
                                     .orEmpty()
-                                    .sortedWith(compareBy<Task>({ it.rank }, { it.uid }, { it.id })),
+                                    .sortedWith(SUBTASK_COMPARATOR),
                         )
                     }
             }
@@ -66,4 +67,15 @@ class GetUndatedTasksUseCase
             task.parentTaskId == null &&
                 task.reminderDate == null &&
                 !task.isCompleted
+
+        private companion object {
+            val UNDATED_TASK_COMPARATOR: Comparator<Task> =
+                compareBy<Task, Int?>(nullsLast()) { it.priority?.sortOrder }
+                    .thenBy { it.rank }
+                    .thenBy { it.uid }
+                    .thenBy { it.id }
+
+            val SUBTASK_COMPARATOR: Comparator<Task> =
+                compareBy({ it.rank }, { it.uid }, { it.id })
+        }
     }

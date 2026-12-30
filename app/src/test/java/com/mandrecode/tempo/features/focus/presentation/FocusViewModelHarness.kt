@@ -1,6 +1,7 @@
 package com.mandrecode.tempo.features.focus.presentation
 
 import com.mandrecode.tempo.core.domain.model.DailyFocusActivity
+import com.mandrecode.tempo.core.domain.model.Priority
 import com.mandrecode.tempo.core.domain.model.VacationPeriod
 import com.mandrecode.tempo.core.domain.repository.VacationModeRepository
 import com.mandrecode.tempo.features.focus.domain.model.FocusAgenda
@@ -156,6 +157,7 @@ abstract class FocusViewModelHarness {
         title: String = "Loose end $id",
         category: Category? = null,
         reminderDate: LocalDateTime? = null,
+        priority: Priority? = null,
     ) = UndatedTask(
         task =
             Task(
@@ -163,6 +165,7 @@ abstract class FocusViewModelHarness {
                 title = title,
                 description = "",
                 reminderDate = reminderDate,
+                priority = priority,
             ),
         category = category,
     )

@@ -61,14 +61,14 @@ private fun sheetOf(vararg rows: UndatedTask) =
 
 private val nothingPlanned =
     sheetOf(
-        row(1, "Renew the passport", work, description = "Book the appointment first"),
+        row(1, "Renew the passport", work, description = "Book the appointment first", priority = Priority.HIGH),
         row(2, "Fix the shelf", home, priority = Priority.LOW),
         row(3, "Return the parcel", errands),
     )
 
 private val partlyPlanned =
     sheetOf(
-        row(1, "Renew the passport", work, description = "Book the appointment first"),
+        row(1, "Renew the passport", work, description = "Book the appointment first", priority = Priority.HIGH),
         row(2, "Fix the shelf", home, priority = Priority.LOW, plannedFor = today),
         row(3, "Return the parcel", errands),
     )
