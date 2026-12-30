@@ -11,10 +11,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -25,7 +25,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.R
+import com.mandrecode.tempo.core.ui.components.CardGroupPosition
+import com.mandrecode.tempo.core.ui.components.ConnectedCardGap
 import com.mandrecode.tempo.core.ui.components.ExpressiveSnackbarHost
+import com.mandrecode.tempo.core.ui.components.glassCardElevation
+import com.mandrecode.tempo.core.ui.glass.glassCardColor
 import com.mandrecode.tempo.features.cloud.domain.model.CloudLogLevel
 import com.mandrecode.tempo.features.cloud.domain.model.CloudLogSanitizer
 import com.mandrecode.tempo.features.cloud.domain.model.CloudRequestOutcome
@@ -34,7 +38,6 @@ import kotlin.time.Instant
 internal const val CLOUD_RAW_LOGS_LIST_TEST_TAG = "cloud_raw_logs_list"
 internal const val CLOUD_RAW_LOGS_EMPTY_TEST_TAG = "cloud_raw_logs_empty"
 private val CARD_CORNER_RADIUS = 24.dp
-private val ZERO_CORNER_RADIUS = 0.dp
 
 private data class RawLogLine(
     val key: String,
@@ -118,38 +121,32 @@ private fun CloudRawLogsList(
             items = lines,
             key = { _, line -> line.key },
         ) { index, line ->
-            val topRadius = if (index == 0) CARD_CORNER_RADIUS else ZERO_CORNER_RADIUS
-            val bottomRadius = if (index == lines.lastIndex) CARD_CORNER_RADIUS else ZERO_CORNER_RADIUS
-            val topPadding = if (index == 0) 16.dp else 4.dp
-            val bottomPadding = if (index == lines.lastIndex) 16.dp else 4.dp
+            val position = CardGroupPosition.of(index, lines.size)
+            val shape = position.animatedShape(CARD_CORNER_RADIUS)
             val lineColor =
                 when (line.level) {
                     CloudLogLevel.ERROR -> MaterialTheme.colorScheme.error
                     CloudLogLevel.WARN -> MaterialTheme.colorScheme.onSurfaceVariant
                     CloudLogLevel.INFO -> MaterialTheme.colorScheme.onSurface
                 }
-            Surface(
-                shape =
-                    RoundedCornerShape(
-                        topStart = topRadius,
-                        topEnd = topRadius,
-                        bottomStart = bottomRadius,
-                        bottomEnd = bottomRadius,
+            Card(
+                shape = shape,
+                border = null,
+                colors =
+                    CardDefaults.cardColors(
+                        containerColor = glassCardColor(MaterialTheme.colorScheme.surfaceContainer),
                     ),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth(),
+                elevation = glassCardElevation(),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = if (index > 0) ConnectedCardGap else 0.dp),
             ) {
                 Text(
                     text = line.text,
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                     color = lineColor,
-                    modifier =
-                        Modifier.padding(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = topPadding,
-                            bottom = bottomPadding,
-                        ),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                 )
             }
         }

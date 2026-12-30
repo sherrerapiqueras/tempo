@@ -14,20 +14,21 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -41,10 +42,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.R
+import com.mandrecode.tempo.core.ui.components.CardGroupPosition
+import com.mandrecode.tempo.core.ui.components.ConnectedCardGap
 import com.mandrecode.tempo.core.ui.components.DialogCancelButton
 import com.mandrecode.tempo.core.ui.components.DialogConfirmButton
 import com.mandrecode.tempo.core.ui.components.ExpressiveSnackbarHost
+import com.mandrecode.tempo.core.ui.components.glassCardElevation
 import com.mandrecode.tempo.core.ui.glass.DialogWindowGlass
+import com.mandrecode.tempo.core.ui.glass.glassCardColor
 import com.mandrecode.tempo.core.ui.theme.TempoSpacing
 import com.mandrecode.tempo.core.ui.theme.dialogTitle
 import com.mandrecode.tempo.core.ui.theme.emptyStateTitle
@@ -55,11 +60,13 @@ import com.mandrecode.tempo.features.cloud.domain.model.CloudRequestOutcome
 import com.mandrecode.tempo.features.settings.presentation.SettingsIcon
 import com.mandrecode.tempo.features.settings.presentation.SettingsItem
 import com.mandrecode.tempo.features.settings.presentation.SettingsItemPadding
+import com.mandrecode.tempo.features.settings.presentation.SettingsRowMinHeight
 import com.mandrecode.tempo.features.settings.presentation.SettingsSection
 
 internal const val CLOUD_ACTIVITY_RAW_BUTTON_TEST_TAG = "cloud_activity_raw_button"
 internal const val CLOUD_ACTIVITY_EMPTY_TEST_TAG = "cloud_activity_empty"
 internal const val CLOUD_ACTIVITY_CARD_PREFIX = "cloud_activity_card_"
+private val ACTIVITY_CARD_RADIUS = 24.dp
 private const val EMPTY_TITLE_ALPHA = 0.6f
 private const val EMPTY_SUBTITLE_ALPHA = 0.4f
 
@@ -127,23 +134,24 @@ private fun CloudActivityListColumn(
                         .weight(1f)
                         .fillMaxWidth(),
                 contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "privacy_note") {
                     Text(
                         text = stringResource(R.string.cloud_activity_privacy_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 12.dp),
                     )
                 }
-                items(
+                itemsIndexed(
                     items = uiState.snapshot.networkEntries,
-                    key = { it.id },
-                ) { entry ->
+                    key = { _, entry -> entry.id },
+                ) { index, entry ->
                     CloudActivityEntryCard(
                         entry = entry,
                         expanded = uiState.expandedEntryId == entry.id,
+                        position = CardGroupPosition.of(index, uiState.snapshot.networkEntries.size),
+                        hasSeamAbove = index > 0,
                         onClick = { onEvent(CloudActivityContract.UiEvent.EntryClicked(entry.id)) },
                     )
                 }
@@ -180,34 +188,41 @@ private fun CloudActivityRawLogFooter(onOpenRawLogs: () -> Unit) {
 private fun CloudActivityEntryCard(
     entry: CloudNetworkActivityEntry,
     expanded: Boolean,
+    position: CardGroupPosition,
+    hasSeamAbove: Boolean,
     onClick: () -> Unit,
 ) {
     val isError = entry.outcome != CloudRequestOutcome.SUCCESS
     val accentColor = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-    val directionArrow = if (entry.direction == CloudActivityDirection.OUTBOUND) "↑" else "↓"
     val statusText =
         entry.statusCode?.let { stringResource(R.string.cloud_activity_status_http, it) }
             ?: stringResource(R.string.cloud_activity_status_network_error)
+    val shape = position.animatedShape(ACTIVITY_CARD_RADIUS)
 
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    Card(
+        shape = shape,
+        border = null,
+        colors =
+            CardDefaults.cardColors(
+                containerColor = glassCardColor(MaterialTheme.colorScheme.surfaceContainer),
+            ),
+        elevation = glassCardElevation(),
         modifier =
             Modifier
                 .fillMaxWidth()
+                .padding(top = if (hasSeamAbove) ConnectedCardGap else 0.dp)
                 .testTag("$CLOUD_ACTIVITY_CARD_PREFIX${entry.id}"),
     ) {
         Column(
             modifier =
                 Modifier
-                    .clickable(onClick = onClick)
-                    .padding(SettingsItemPadding),
+                    .fillMaxWidth()
+                    .clickable(onClick = onClick),
         ) {
             CloudActivityEntryHeader(
                 entry = entry,
                 expanded = expanded,
                 accentColor = accentColor,
-                directionArrow = directionArrow,
                 statusText = statusText,
                 isError = isError,
             )
@@ -218,28 +233,39 @@ private fun CloudActivityEntryCard(
     }
 }
 
-@Suppress("LongParameterList")
 @Composable
 private fun CloudActivityEntryHeader(
     entry: CloudNetworkActivityEntry,
     expanded: Boolean,
     accentColor: androidx.compose.ui.graphics.Color,
-    directionArrow: String,
     statusText: String,
     isError: Boolean,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    val directionIcon =
+        if (entry.direction == CloudActivityDirection.OUTBOUND) {
+            R.drawable.ic_file_upload
+        } else {
+            R.drawable.ic_file_download
+        }
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = SettingsRowMinHeight)
+                .padding(SettingsItemPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         SettingsIcon(
-            icon = if (isError) R.drawable.ic_warning else R.drawable.ic_check_circle,
+            icon = directionIcon,
             tint = accentColor,
         )
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(16.dp))
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
-                text = "$directionArrow ${stringResource(entry.operation.labelRes())}",
+                text = stringResource(entry.operation.labelRes()),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -269,7 +295,7 @@ private fun CloudActivityEntryHeader(
 @Composable
 private fun CloudActivityExpandedDetails(entry: CloudNetworkActivityEntry) {
     Column(
-        modifier = Modifier.padding(start = 52.dp, top = 12.dp),
+        modifier = Modifier.padding(start = 72.dp, end = 16.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
