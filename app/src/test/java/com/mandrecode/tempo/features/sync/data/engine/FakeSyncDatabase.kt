@@ -201,6 +201,11 @@ class FakeSyncDatabase {
             coEvery { clearAllSyncedAt() } answers {
                 tombstones.replaceAll { _, row -> row.copy(syncedAt = null) }
             }
+            coEvery { deleteByKeys(any(), any()) } answers {
+                val entityType = firstArg<String>()
+                val uids = secondArg<List<String>>().toSet()
+                tombstones.entries.removeAll { (k, _) -> k.second == entityType && k.first in uids }
+            }
         }
 
     val pendingChangeDao: PendingChangeDao =

@@ -89,6 +89,7 @@ internal class SyncRecordApplier(
                     .map { it.uid }
                     .chunked(SQLITE_IN_CLAUSE_CHUNK_SIZE)
                     .forEach { chunk ->
+                        entityDaos.tombstoneDao.deleteByKeys(SyncEntityTypeMapper.TABLE_TASKS, chunk)
                         metaDaos.pendingChangeDao.deleteByKeys(SyncEntityTypeMapper.TABLE_TASKS, chunk)
                     }
                 tasks.forEach { task -> metaDaos.syncedRecordDao.delete(task.uid, SyncEntityTypeMapper.TABLE_TASKS) }
@@ -100,6 +101,7 @@ internal class SyncRecordApplier(
                     .map { it.uid }
                     .chunked(SQLITE_IN_CLAUSE_CHUNK_SIZE)
                     .forEach { chunk ->
+                        entityDaos.tombstoneDao.deleteByKeys(SyncEntityTypeMapper.TABLE_TASK_SECTIONS, chunk)
                         metaDaos.pendingChangeDao.deleteByKeys(SyncEntityTypeMapper.TABLE_TASK_SECTIONS, chunk)
                     }
                 sections.forEach { section ->
@@ -116,6 +118,7 @@ internal class SyncRecordApplier(
                 }
             }
         }
+        entityDaos.tombstoneDao.deleteByKeys(SyncEntityTypeMapper.TABLE_CATEGORIES, listOf(uid))
         metaDaos.pendingChangeDao.deleteByKeys(SyncEntityTypeMapper.TABLE_CATEGORIES, listOf(uid))
         metaDaos.syncedRecordDao.delete(uid, SyncEntityTypeMapper.TABLE_CATEGORIES)
     }

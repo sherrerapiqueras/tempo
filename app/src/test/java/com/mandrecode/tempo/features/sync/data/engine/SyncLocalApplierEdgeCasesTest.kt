@@ -21,6 +21,7 @@ import com.mandrecode.tempo.features.sync.data.remote.SyncPushResponseDto
 import com.mandrecode.tempo.features.sync.data.remote.SyncRecordEnvelopeDto
 import com.mandrecode.tempo.features.sync.data.remote.TaskRecordDto
 import com.mandrecode.tempo.features.sync.data.remote.TaskSectionRecordDto
+import io.mockk.coVerify
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -191,6 +192,10 @@ class SyncLocalApplierEdgeCasesTest {
             assertThat(db.categories).doesNotContainKey(1L)
             assertThat(db.tombstones).isEmpty()
             assertThat(db.syncedRecords).doesNotContainKey("sec-lost" to "task_sections")
+            coVerify { db.tombstoneDao.deleteByKeys("tasks", listOf("t-live")) }
+            coVerify { db.tombstoneDao.deleteByKeys("task_sections", listOf("sec-lost")) }
+            coVerify { db.tombstoneDao.deleteByKeys("categories", listOf("cat-lost")) }
+            coVerify(exactly = 0) { db.tombstoneDao.upsert(any()) }
         }
 
     @Test

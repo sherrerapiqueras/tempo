@@ -42,4 +42,10 @@ interface TombstoneDao {
 
     @Query("DELETE FROM tombstones WHERE deletedAt < :cutoffMillis")
     suspend fun purgeOlderThan(cutoffMillis: Long): Int
+
+    @Query("DELETE FROM tombstones WHERE entityType = :entityType AND uid IN (:uids)")
+    suspend fun deleteByKeys(
+        entityType: String,
+        uids: List<String>,
+    )
 }

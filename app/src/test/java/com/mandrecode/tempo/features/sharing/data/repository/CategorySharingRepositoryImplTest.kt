@@ -190,12 +190,16 @@ class CategorySharingRepositoryImplTest {
             coEvery { metaDaos.membershipDao.getAll() } returns
                 listOf(SyncedCategoryMembershipEntity(catUid, "EDITOR", "2026-07-21T10:00:00Z"))
 
+            val tombstoneDao = entityDaos.tombstoneDao
             val result = repository.leaveCategory(catUid)
             assertThat(result).isEqualTo(SharingResult.Success(Unit))
             coVerify { entityDaos.categoryDao.deleteCategoryByUid(catUid) }
             coVerify { entityDaos.taskDao.deleteTasksByCategoryId(7L) }
             coVerify { entityDaos.taskSectionDao.deleteSectionsByCategory(7L) }
-            coVerify(exactly = 0) { entityDaos.tombstoneDao.upsert(any()) }
+            coVerify { tombstoneDao.deleteByKeys("tasks", listOf("task-1")) }
+            coVerify { tombstoneDao.deleteByKeys("task_sections", listOf("sec-1")) }
+            coVerify { tombstoneDao.deleteByKeys("categories", listOf(catUid)) }
+            coVerify(exactly = 0) { tombstoneDao.upsert(any()) }
             val effectsSlot = slot<SyncPostCommitEffects>()
             coVerify { sideEffectNotifier.onLocalDataChanged(capture(effectsSlot)) }
             assertThat(effectsSlot.captured.deletedTasks.map { it.uid }).containsExactly("task-1")
