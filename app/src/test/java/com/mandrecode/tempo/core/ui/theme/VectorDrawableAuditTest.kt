@@ -10,7 +10,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 
 class VectorDrawableAuditTest {
     @Test
-    fun givenAppIconDrawables_whenAudited_thenAllFollowFilledRoundedVectorContract() {
+    fun givenAppIconDrawables_whenAudited_thenAllFollowRoundedVectorContract() {
         val iconFiles = drawableDirectory().listAppIconFiles()
         assertThat(iconFiles).isNotEmpty()
 
@@ -19,6 +19,12 @@ class VectorDrawableAuditTest {
             assertWithMessage("${file.name} root tag").that(root.tagName).isEqualTo("vector")
             assertWithMessage("${file.name} width").that(root.getAttribute(ATTR_WIDTH)).isEqualTo("24dp")
             assertWithMessage("${file.name} height").that(root.getAttribute(ATTR_HEIGHT)).isEqualTo("24dp")
+            assertWithMessage("${file.name} viewportWidth")
+                .that(root.getAttribute(ATTR_VIEWPORT_WIDTH))
+                .isEqualTo(EXPECTED_VIEWPORT)
+            assertWithMessage("${file.name} viewportHeight")
+                .that(root.getAttribute(ATTR_VIEWPORT_HEIGHT))
+                .isEqualTo(EXPECTED_VIEWPORT)
             assertWithMessage("${file.name} tint").that(root.getAttribute(ATTR_TINT)).isEqualTo(EXPECTED_TINT)
 
             val paths = root.pathElements()
@@ -109,10 +115,13 @@ class VectorDrawableAuditTest {
     companion object {
         private const val ATTR_WIDTH = "android:width"
         private const val ATTR_HEIGHT = "android:height"
+        private const val ATTR_VIEWPORT_WIDTH = "android:viewportWidth"
+        private const val ATTR_VIEWPORT_HEIGHT = "android:viewportHeight"
         private const val ATTR_TINT = "android:tint"
         private const val ATTR_AUTO_MIRRORED = "android:autoMirrored"
         private const val ATTR_FILL_COLOR = "android:fillColor"
         private const val ATTR_PATH_DATA = "android:pathData"
+        private const val EXPECTED_VIEWPORT = "960"
         private const val EXPECTED_TINT = "?android:attr/colorControlNormal"
         private const val EXPECTED_FILL_COLOR = "@android:color/white"
 

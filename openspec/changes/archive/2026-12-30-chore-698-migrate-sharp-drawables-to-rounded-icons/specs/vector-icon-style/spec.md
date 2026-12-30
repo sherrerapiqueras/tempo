@@ -6,20 +6,20 @@ Ensures all in-app vector icon drawables under `app/src/main/res/drawable/` foll
 
 ## ADDED Requirements
 
-### Requirement: Material Symbols Rounded convention with semantic fill
+### Requirement: Material Symbols Rounded vector geometry and attributes
 
-All standard in-app icon drawables matching `app/src/main/res/drawable/ic_*.xml` (excluding `ic_launcher_foreground.xml` and `ic_add_task_widget_preview.xml`) SHALL use curved rounded Material Symbols vector paths (`Material Symbols Rounded`) rather than sharp polygon-only outlines.
-
-- **UI chrome, Settings, Cloud Account, secondary actions, and metadata** SHALL use the outlined rounded style (`fill=0`, `default`).
-- **Entity/badge icons (`TempoIcon` for habits and categories), onboarding heroes, active/selected states, alerts, and editor/playback actions** SHALL use the filled rounded style (`fill=1`).
-- **Pure-stroke icons** (arrows, chevrons, add, close, remove, check, attach, sync, refresh, repeat, etc.) share identical rounded geometry in both styles.
+All standard in-app icon drawables matching `app/src/main/res/drawable/ic_*.xml` (excluding `ic_launcher_foreground.xml` and `ic_add_task_widget_preview.xml`) SHALL use curved **Material Symbols Rounded** vector paths on a `960x960` viewport rather than sharp polygon-only outlines.
 
 #### Scenario: Standard icon drawable conforms to vector attributes
 
 - **WHEN** an in-app `ic_*.xml` drawable is parsed from `app/src/main/res/drawable/`
-- **THEN** its root `<vector>` declares `android:width="24dp"`, `android:height="24dp"`, and `android:tint="?android:attr/colorControlNormal"`
+- **THEN** its root `<vector>` declares `android:width="24dp"`, `android:height="24dp"`, `android:viewportWidth="960"`, `android:viewportHeight="960"`, and `android:tint="?android:attr/colorControlNormal"`
 - **AND** every `<path>` element declares `android:fillColor="@android:color/white"`
 - **AND** every `<path>` `android:pathData` contains curved path commands (`Q`/`q`, `C`/`c`, or `A`/`a`)
+
+### Requirement: Semantic fill distinguishes UI chrome from entities and active states
+
+UI chrome, Settings, Cloud Account, secondary actions, and metadata SHALL use **Outlined Rounded** (`fill=0`), while `TempoIcon` entries, onboarding heroes, active states, alerts, and editor/playback actions SHALL use **Filled Rounded** (`fill=1`). Pure-stroke icons share identical rounded geometry in both styles.
 
 #### Scenario: Non-stateful TempoIcon picker entry uses filled rounded artwork
 
