@@ -101,7 +101,11 @@ fun TasksContent(
 - Use `quantityStringResource()` for plurals
 - Use `MaterialTheme.colorScheme.*` for colors
 - No hex color codes in composables
-- **Icons:** Always use **Material Icons (filled, rounded)** for any added or updated vector drawables in `app/src/main/res/drawable/` (never sharp variants). Exception: stateful/selectable icons (such as navigation bar destinations) keep separate filled (selected) and outlined (unselected) rounded variants.
+- **Icons:** Always use **Material Symbols Rounded** (never sharp variants) for any added or updated vector drawables in `app/src/main/res/drawable/`:
+  - **Outlined Rounded (`fill=0`)** for UI chrome, Settings, Cloud Account, secondary actions, and metadata rows.
+  - **Filled Rounded (`fill=1`)** for entity/badge icons (`TempoIcon` for habits and categories), onboarding heroes, active/selected states, alerts (`ic_warning`, `ic_check_circle`), and editor/playback actions.
+  - **Stateful/selectable navigation destinations** keep separate filled (selected) and outlined (unselected) rounded variants.
+  - When a shared icon appears in both UI chrome and `TempoIcon`, keep the base name outlined (`ic_calendar.xml`) and pair it with a `*_filled.xml` counterpart (`ic_calendar_filled.xml`) for `TempoIcon`.
 
 ### Accessibility
 
@@ -242,7 +246,7 @@ a release or reviewing UI-heavy changes):
 - [ ] Is the ViewModel reference kept out of `*Content` composables?
 - [ ] Do all strings use `stringResource()`?
 - [ ] Are all icons accessible with content descriptions?
-- [ ] Are any added/updated icons Material Icons in the **filled, rounded** style (with separate filled/outlined rounded variants only for selectable/stateful icons like navigation)?
+- [ ] Are any added/updated icons **Material Symbols Rounded** using the semantic fill rule (outlined rounded for UI chrome/Settings/metadata; filled rounded for `TempoIcon`, heroes, active/selected states, and alerts; separate filled/outlined rounded variants for stateful navigation)?
 - [ ] Does the UI use Material3 design tokens?
 - [ ] Is business logic kept out of composables?
 - [ ] Are routes `@Serializable` type-safe objects?

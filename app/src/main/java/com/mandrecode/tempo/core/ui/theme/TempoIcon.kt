@@ -206,13 +206,13 @@ enum class TempoIcon(
     ),
     EVENT(
         "event",
-        R.drawable.ic_event,
+        R.drawable.ic_event_filled,
         R.string.keywords_event,
         IconCategory.PRODUCTIVITY_WORK,
     ),
     TIMER(
         "timer",
-        R.drawable.ic_timer,
+        R.drawable.ic_timer_filled,
         R.string.keywords_timer,
         IconCategory.PRODUCTIVITY_WORK,
     ),
@@ -224,7 +224,7 @@ enum class TempoIcon(
     ),
     CALENDAR(
         "calendar",
-        R.drawable.ic_calendar,
+        R.drawable.ic_calendar_filled,
         R.string.keywords_calendar,
         IconCategory.HOME_DAILY_LIFE,
     ),
@@ -422,7 +422,7 @@ enum class TempoIcon(
     ),
     REMIND(
         "remind",
-        R.drawable.ic_notifications,
+        R.drawable.ic_notifications_filled,
         R.string.keywords_remind,
         IconCategory.MISCELLANEOUS,
     ),
@@ -446,7 +446,7 @@ enum class TempoIcon(
     ),
     SHIELD(
         "shield",
-        R.drawable.ic_shield,
+        R.drawable.ic_shield_filled,
         R.string.keywords_shield,
         IconCategory.MISCELLANEOUS,
     ),
