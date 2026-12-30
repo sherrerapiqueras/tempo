@@ -90,8 +90,9 @@ The window has to outlast the longest plausible gap between a member device's sy
 that device pushes back a row the others deleted. Half a year is far beyond normal use and still
 covers a phone left in a drawer for a season.
 
-Tombstones from completed-task retention clean-up are recorded like any other delete. Whether
-they propagate to a shared list's members is a sharing decision.
+Tombstones from completed-task retention clean-up are recorded like any other delete. Shared
+categories are excluded from automatic completed-task retention clean-up (manual cleanup by an
+`OWNER` or `EDITOR` only); see [`shared-lists.md`](shared-lists.md).
 
 ### Tombstone provenance
 A tombstone records only `uid`, kind and time, not which category the row was in. After a delete,
@@ -115,8 +116,9 @@ past the window would bring back rows other members deleted after it last synced
 contract (#275) has to enforce this; it can't be left to clients.
 
 ### Unsharing
-Unsharing stops future sync. The owner keeps their rows. What members keep is a sharing-design
-decision (Phase 5), outside this document.
+Unsharing stops future sync. The owner keeps their rows. When a member loses access (unshare,
+removal, or voluntary leave), their device deletes its local copy of the shared category, its
+sections, and its tasks (and cancels local reminders); see [`shared-lists.md`](shared-lists.md).
 
 ### Is the Inbox ever syncable or shareable?
 **No.** The seeded Inbox carries a well-known `uid` that's identical on every install (#30), so

@@ -7,6 +7,7 @@ import com.mandrecode.tempo.core.domain.model.Periodicity
 import com.mandrecode.tempo.core.domain.model.Priority
 import com.mandrecode.tempo.core.ui.components.SnackbarBoldSegment
 import com.mandrecode.tempo.core.ui.model.PermissionInfo
+import com.mandrecode.tempo.features.sharing.domain.model.CategoryRole
 import com.mandrecode.tempo.features.tasks.domain.model.Category
 import com.mandrecode.tempo.features.tasks.domain.model.NO_CATEGORY_ID
 import com.mandrecode.tempo.features.tasks.domain.model.Task
@@ -79,7 +80,12 @@ object TasksContract {
          * [selectedCategoryId] updates immediately so category chips respond at once (#595).
          */
         val listCategoryId: Long = selectedCategoryId,
-    )
+        /** Shared category membership roles keyed by `category.uid` (#298). */
+        val categoryRoles: ImmutableMap<String, CategoryRole> = persistentMapOf(),
+    ) {
+        val selectedCategoryRole: CategoryRole?
+            get() = categories.firstOrNull { it.id == selectedCategoryId }?.let { categoryRoles[it.uid] }
+    }
 
     data class TaskFormState(
         val isVisible: Boolean = false,

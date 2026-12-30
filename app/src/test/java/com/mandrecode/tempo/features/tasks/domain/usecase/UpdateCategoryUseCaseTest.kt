@@ -1,6 +1,8 @@
 package com.mandrecode.tempo.features.tasks.domain.usecase
 
 import com.google.common.truth.Truth.assertThat
+import com.mandrecode.tempo.features.sharing.domain.model.CategoryRole
+import com.mandrecode.tempo.features.sharing.domain.repository.CategorySharingRepository
 import com.mandrecode.tempo.features.tasks.domain.model.Category
 import com.mandrecode.tempo.features.tasks.domain.repository.CategoryRepository
 import io.mockk.coEvery
@@ -14,12 +16,15 @@ import org.junit.Test
 class UpdateCategoryUseCaseTest {
     private lateinit var useCase: UpdateCategoryUseCase
     private lateinit var categoryRepository: CategoryRepository
+    private lateinit var categorySharingRepository: CategorySharingRepository
 
     @Before
     fun setup() {
         categoryRepository = mockk(relaxed = true)
+        categorySharingRepository = mockk(relaxed = true)
         coEvery { categoryRepository.getCategoryByName(any()) } returns null
-        useCase = UpdateCategoryUseCase(categoryRepository)
+        coEvery { categorySharingRepository.getRoleForCategoryUid(any()) } returns null
+        useCase = UpdateCategoryUseCase(categoryRepository, categorySharingRepository)
     }
 
     @Test
@@ -104,5 +109,17 @@ class UpdateCategoryUseCaseTest {
             useCase(category.copy(sectionsEnabled = false))
 
             coVerify { categoryRepository.updateCategory(category.copy(sectionsEnabled = false)) }
+        }
+
+    @Test
+    fun `non-owner cannot edit a shared category`() =
+        runTest {
+            val category = Category(id = 4L, name = "Shared", uid = "cat-shared")
+            coEvery { categorySharingRepository.getRoleForCategoryUid("cat-shared") } returns CategoryRole.EDITOR
+
+            val result = useCase(category)
+
+            assertThat(result).isEqualTo(UpdateCategoryUseCase.Result.Forbidden)
+            coVerify(exactly = 0) { categoryRepository.updateCategory(any()) }
         }
 }

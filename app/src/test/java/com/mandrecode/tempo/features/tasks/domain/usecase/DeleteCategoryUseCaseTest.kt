@@ -1,6 +1,8 @@
 package com.mandrecode.tempo.features.tasks.domain.usecase
 
 import com.google.common.truth.Truth.assertThat
+import com.mandrecode.tempo.features.sharing.domain.model.CategoryRole
+import com.mandrecode.tempo.features.sharing.domain.repository.CategorySharingRepository
 import com.mandrecode.tempo.features.tasks.TEST_INBOX_CATEGORY
 import com.mandrecode.tempo.features.tasks.domain.model.Category
 import com.mandrecode.tempo.features.tasks.domain.model.CategoryDeletionSnapshot
@@ -17,13 +19,16 @@ class DeleteCategoryUseCaseTest {
     private lateinit var useCase: DeleteCategoryUseCase
     private lateinit var categoryRepository: CategoryRepository
     private lateinit var taskReminderScheduler: TaskReminderScheduler
+    private lateinit var categorySharingRepository: CategorySharingRepository
 
     @Before
     fun setup() {
         categoryRepository = mockk(relaxed = true)
         taskReminderScheduler = mockk(relaxed = true)
+        categorySharingRepository = mockk(relaxed = true)
         coEvery { categoryRepository.getCategoryCount() } returns 3
-        useCase = DeleteCategoryUseCase(categoryRepository, taskReminderScheduler)
+        coEvery { categorySharingRepository.getRoleForCategoryUid(any()) } returns null
+        useCase = DeleteCategoryUseCase(categoryRepository, taskReminderScheduler, categorySharingRepository)
     }
 
     @Test
@@ -35,8 +40,33 @@ class DeleteCategoryUseCaseTest {
 
             val result = useCase(category)
 
-            assertThat(result).isEqualTo(DeleteCategoryUseCase.Result.Success(snapshot))
+            assertThat(result).isEqualTo(DeleteCategoryUseCase.Result.Success(snapshot, isShared = false))
             coVerify { categoryRepository.deleteCategoryWithSnapshot(category) }
+        }
+
+    @Test
+    fun `owner deleting shared category returns isShared true`() =
+        runTest {
+            val category = Category(id = 5L, name = "Shared", uid = "cat-shared")
+            val snapshot = CategoryDeletionSnapshot(category, emptyList())
+            coEvery { categorySharingRepository.getRoleForCategoryUid("cat-shared") } returns CategoryRole.OWNER
+            coEvery { categoryRepository.deleteCategoryWithSnapshot(category) } returns snapshot
+
+            val result = useCase(category)
+
+            assertThat(result).isEqualTo(DeleteCategoryUseCase.Result.Success(snapshot, isShared = true))
+        }
+
+    @Test
+    fun `non-owner deleting shared category returns Forbidden`() =
+        runTest {
+            val category = Category(id = 5L, name = "Shared", uid = "cat-shared")
+            coEvery { categorySharingRepository.getRoleForCategoryUid("cat-shared") } returns CategoryRole.EDITOR
+
+            val result = useCase(category)
+
+            assertThat(result).isEqualTo(DeleteCategoryUseCase.Result.Forbidden)
+            coVerify(exactly = 0) { categoryRepository.deleteCategoryWithSnapshot(any()) }
         }
 
     @Test

@@ -27,7 +27,10 @@ class TaskReminderNotifier
     constructor(
         @ApplicationContext private val context: Context,
     ) {
-        fun notify(task: Task) {
+        fun notify(
+            task: Task,
+            allowCompleteAction: Boolean = true,
+        ) {
             val notificationManager =
                 context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             NotificationChannelManager.ensureTaskReminderChannel(context, notificationManager)
@@ -72,35 +75,45 @@ class TaskReminderNotifier
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
 
-            val sb = StringBuilder()
-            if (task.description.isNotEmpty()) {
-                sb.append(task.description)
-            }
-
-            val bigText = sb.toString()
-
             val notification =
-                NotificationCompat
-                    .Builder(context, NotificationChannelManager.TASK_REMINDER_CHANNEL_ID)
-                    .setSmallIcon(R.drawable.ic_track_changes)
-                    .setContentTitle(task.title)
-                    .setContentText(task.description.takeIf { it.isNotEmpty() })
-                    .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
-                    .setPriority(NotificationCompat.PRIORITY_HIGH)
-                    .setAutoCancel(true)
-                    .setContentIntent(pendingIntent)
-                    .addAction(
+                buildNotification(
+                    task = task,
+                    pendingIntent = pendingIntent,
+                    markAsCompletePendingIntent = markAsCompletePendingIntent,
+                    taskRequestCode = taskRequestCode,
+                    allowCompleteAction = allowCompleteAction,
+                )
+            notificationManager.notify(taskRequestCode, notification)
+        }
+
+        private fun buildNotification(
+            task: Task,
+            pendingIntent: PendingIntent,
+            markAsCompletePendingIntent: PendingIntent,
+            taskRequestCode: Int,
+            allowCompleteAction: Boolean,
+        ) = NotificationCompat
+            .Builder(context, NotificationChannelManager.TASK_REMINDER_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_track_changes)
+            .setContentTitle(task.title)
+            .setContentText(task.description.takeIf { it.isNotEmpty() })
+            .setStyle(NotificationCompat.BigTextStyle().bigText(task.description))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .apply {
+                if (allowCompleteAction) {
+                    addAction(
                         R.drawable.ic_check_circle,
                         context.getString(R.string.mark_as_completed),
                         markAsCompletePendingIntent,
-                    ).addAction(
-                        R.drawable.ic_play_arrow,
-                        context.getString(R.string.task_reminder_start_session),
-                        startSessionPendingIntent(task.id, taskRequestCode),
-                    ).build()
-
-            notificationManager.notify(taskRequestCode, notification)
-        }
+                    )
+                }
+            }.addAction(
+                R.drawable.ic_play_arrow,
+                context.getString(R.string.task_reminder_start_session),
+                startSessionPendingIntent(task.id, taskRequestCode),
+            ).build()
 
         /**
          * Same request code as the completion action: broadcasts to different receivers are

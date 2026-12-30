@@ -28,12 +28,12 @@ class FlywayMigrationIntegrationTest {
             val config = PostgresTestHarness.migratorConfig(postgres)
 
             val firstRun = migrator.migrate(config)
-            assertThat(firstRun.migrationsExecuted).isEqualTo(5)
-            assertThat(firstRun.targetSchemaVersion).isEqualTo("5")
+            assertThat(firstRun.migrationsExecuted).isEqualTo(6)
+            assertThat(firstRun.targetSchemaVersion).isEqualTo("6")
 
             val secondRun = migrator.migrate(config)
             assertThat(secondRun.migrationsExecuted).isEqualTo(0)
-            assertThat(secondRun.targetSchemaVersion).isEqualTo("5")
+            assertThat(secondRun.targetSchemaVersion).isEqualTo("6")
 
             val rlsFlags = queryRlsFlags(config)
             assertThat(rlsFlags).containsEntry("accounts", true to true)
@@ -60,10 +60,21 @@ class FlywayMigrationIntegrationTest {
             val securityDefinerFunctions = querySecurityDefinerFunctions(config)
             assertThat(securityDefinerFunctions).containsKey("resolve_account_by_linked_identity")
             assertThat(securityDefinerFunctions).containsKey("merge_account_core")
+            assertThat(securityDefinerFunctions).containsKey("claim_category_owner_if_unowned")
+            assertThat(securityDefinerFunctions).containsKey("list_category_members")
+            assertThat(securityDefinerFunctions).containsKey("update_category_member_role")
+            assertThat(securityDefinerFunctions).containsKey("remove_category_member")
+            assertThat(securityDefinerFunctions).containsKey("leave_shared_category")
+            assertThat(securityDefinerFunctions).containsKey("unshare_category_purge")
+            assertThat(securityDefinerFunctions).containsKey("cleanup_shared_categories_for_deleting_account")
+            assertThat(securityDefinerFunctions).containsKey("merge_category_memberships")
             securityDefinerFunctions.values.forEach { (isSecurityDefiner, configArray) ->
                 assertThat(isSecurityDefiner).isTrue()
                 assertThat(configArray).contains("search_path=pg_catalog, public, pg_temp")
             }
+
+            assertThat(queryTableIndexes(config, "category_memberships"))
+                .contains("uq_category_memberships_single_owner")
 
             assertThat(hasTempPrivilege(config, TEST_APP_USER)).isFalse()
 
@@ -155,7 +166,7 @@ class FlywayMigrationIntegrationTest {
                 )
 
             DatabaseBootstrap.initialize(localConfig).use { resources ->
-                assertThat(resources.migrationSummary?.migrationsExecuted).isEqualTo(5)
+                assertThat(resources.migrationSummary?.migrationsExecuted).isEqualTo(6)
                 assertThat(resources.seededLocalData).isTrue()
                 assertThat(resources.healthCheck.isReady()).isTrue()
 
@@ -286,7 +297,18 @@ class FlywayMigrationIntegrationTest {
             """
             SELECT proname, prosecdef, proconfig
             FROM pg_proc
-            WHERE proname IN ('resolve_account_by_linked_identity', 'merge_account_core')
+            WHERE proname IN (
+                'resolve_account_by_linked_identity',
+                'merge_account_core',
+                'claim_category_owner_if_unowned',
+                'list_category_members',
+                'update_category_member_role',
+                'remove_category_member',
+                'leave_shared_category',
+                'unshare_category_purge',
+                'cleanup_shared_categories_for_deleting_account',
+                'merge_category_memberships'
+            )
             """.trimIndent()
         connection.createStatement().use { stmt ->
             stmt.executeQuery(sql).use { rs ->

@@ -3,6 +3,7 @@ package com.mandrecode.tempo.features.tasks.presentation
 import androidx.lifecycle.viewModelScope
 import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.ui.util.toUserFacingMessage
+import com.mandrecode.tempo.features.sharing.domain.model.CategoryRole
 import com.mandrecode.tempo.features.tasks.domain.model.TaskSection
 import com.mandrecode.tempo.features.tasks.domain.usecase.CreateTaskSectionUseCase
 import com.mandrecode.tempo.features.tasks.domain.usecase.RenameTaskSectionUseCase
@@ -33,6 +34,10 @@ internal fun TasksViewModel.addSection(
             CreateTaskSectionUseCase.Result.TooLong -> {
                 showSnackbar(R.string.msg_section_name_too_long)
             }
+
+            CreateTaskSectionUseCase.Result.Forbidden -> {
+                showSnackbar(R.string.msg_viewer_read_only)
+            }
         }
     }
 }
@@ -56,6 +61,10 @@ internal fun TasksViewModel.renameSection(
             }
 
             RenameTaskSectionUseCase.Result.Success, RenameTaskSectionUseCase.Result.NotFound -> {}
+
+            RenameTaskSectionUseCase.Result.Forbidden -> {
+                showSnackbar(R.string.msg_viewer_read_only)
+            }
         }
     }
 }
@@ -71,7 +80,13 @@ internal fun TasksViewModel.reorderSections(
 internal fun TasksViewModel.deleteSection(section: TaskSection) {
     val wasCollapsed = section.id in mutableUiState.value.collapsedSectionIds
     launchSectionAction {
-        val snapshot = sectionUseCases.delete(section.id) ?: return@launchSectionAction
+        val snapshot = sectionUseCases.delete(section.id)
+        if (snapshot == null) {
+            if (mutableUiState.value.selectedCategoryRole == CategoryRole.VIEWER) {
+                showSnackbar(R.string.msg_viewer_read_only)
+            }
+            return@launchSectionAction
+        }
         setSectionCollapsed(section.id, collapsed = false)
         val token = storePendingDeletion(PendingTaskDeletion.Section(snapshot, wasCollapsed))
         showBoldSnackbar(

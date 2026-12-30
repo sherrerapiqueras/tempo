@@ -2,6 +2,7 @@ package com.mandrecode.tempo.infrastructure.reminders.receivers
 
 import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.core.domain.model.Periodicity
+import com.mandrecode.tempo.features.sharing.domain.model.CategoryRole
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import org.junit.Test
 
@@ -68,6 +69,14 @@ class TaskReminderReceiverTest {
             )
 
         assertThat(outcome.rollOver).isFalse()
+    }
+
+    @Test
+    fun `allowsCompleteAction returns false only for viewer role`() {
+        assertThat(TaskReminderReceiver.allowsCompleteAction(CategoryRole.VIEWER)).isFalse()
+        assertThat(TaskReminderReceiver.allowsCompleteAction(CategoryRole.EDITOR)).isTrue()
+        assertThat(TaskReminderReceiver.allowsCompleteAction(CategoryRole.OWNER)).isTrue()
+        assertThat(TaskReminderReceiver.allowsCompleteAction(null)).isTrue()
     }
 
     private fun task(isCompleted: Boolean): Task =

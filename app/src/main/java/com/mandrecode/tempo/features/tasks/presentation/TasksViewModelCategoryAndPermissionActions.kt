@@ -4,6 +4,7 @@ import androidx.lifecycle.viewModelScope
 import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.ui.model.PermissionInfo
 import com.mandrecode.tempo.core.ui.util.toUserFacingMessage
+import com.mandrecode.tempo.features.sharing.domain.model.CategoryRole
 import com.mandrecode.tempo.features.tasks.domain.model.Category
 import com.mandrecode.tempo.features.tasks.domain.usecase.CreateCategoryUseCase
 import com.mandrecode.tempo.features.tasks.domain.usecase.DeleteCategoryUseCase
@@ -97,6 +98,11 @@ internal fun TasksViewModel.updateCategory(category: Category) {
                     }
                 }
 
+                is UpdateCategoryUseCase.Result.Forbidden -> {
+                    mutableUiState.update { it.copy(categoryForm = CategoryFormState()) }
+                    showSnackbar(R.string.msg_shared_action_forbidden)
+                }
+
                 is UpdateCategoryUseCase.Result.AlreadyExists -> {
                     mutableUiState.update { it.copy(categoryForm = CategoryFormState()) }
                     showBoldSnackbar(
@@ -170,6 +176,16 @@ internal fun TasksViewModel.deleteCategory(category: Category) {
                     showSnackbar(R.string.msg_cannot_delete_last_category)
                 }
 
+                is DeleteCategoryUseCase.Result.Forbidden -> {
+                    mutableUiState.update {
+                        it.copy(
+                            showDeleteCategoryConfirmationDialog = false,
+                            categoryToDelete = null,
+                        )
+                    }
+                    showSnackbar(R.string.msg_shared_action_forbidden)
+                }
+
                 is DeleteCategoryUseCase.Result.Success -> {
                     val fallbackId =
                         if (selectedCategoryIdBeforeDeletion != category.id) {
@@ -191,20 +207,28 @@ internal fun TasksViewModel.deleteCategory(category: Category) {
                             sortOption = sortOption,
                         )
                     }
-                    val token =
-                        storePendingDeletion(
-                            PendingTaskDeletion.Category(
-                                snapshot = result.snapshot,
-                                selectedCategoryIdBeforeDeletion = selectedCategoryIdBeforeDeletion,
-                            ),
+                    if (result.isShared) {
+                        showBoldSnackbar(
+                            prefixResId = R.string.msg_shared_category_deleted_success_prefix,
+                            word = category.name,
+                            suffixResId = R.string.msg_shared_category_deleted_success_suffix,
                         )
-                    showBoldSnackbar(
-                        prefixResId = R.string.msg_category_deleted_success_prefix,
-                        word = category.name,
-                        suffixResId = R.string.msg_category_deleted_success_suffix,
-                        actionResId = R.string.undo,
-                        deletionToken = token,
-                    )
+                    } else {
+                        val token =
+                            storePendingDeletion(
+                                PendingTaskDeletion.Category(
+                                    snapshot = result.snapshot,
+                                    selectedCategoryIdBeforeDeletion = selectedCategoryIdBeforeDeletion,
+                                ),
+                            )
+                        showBoldSnackbar(
+                            prefixResId = R.string.msg_category_deleted_success_prefix,
+                            word = category.name,
+                            suffixResId = R.string.msg_category_deleted_success_suffix,
+                            actionResId = R.string.undo,
+                            deletionToken = token,
+                        )
+                    }
                 }
             }
         } catch (e: CancellationException) {
@@ -231,7 +255,10 @@ internal fun TasksViewModel.clearCategoryError() {
 internal fun TasksViewModel.setDefaultCategory(categoryId: Long) {
     viewModelScope.launch {
         try {
-            setDefaultCategoryUseCase(categoryId)
+            if (!setDefaultCategoryUseCase(categoryId)) {
+                showSnackbar(R.string.msg_viewer_read_only)
+                return@launch
+            }
             mutableUiState.update { state ->
                 val updatedCategory =
                     state.categoryForm.editingCategory?.copy(isDefault = true)
@@ -282,6 +309,10 @@ internal fun TasksViewModel.setTaskSheetMetadataExpanded(expanded: Boolean) {
 }
 
 internal fun TasksViewModel.requestDeleteCompletedTasks() {
+    if (mutableUiState.value.selectedCategoryRole == CategoryRole.VIEWER) {
+        viewModelScope.launch { showSnackbar(R.string.msg_viewer_read_only) }
+        return
+    }
     mutableUiState.update {
         it.copy(showDeleteCompletedConfirmationDialog = true)
     }
@@ -300,6 +331,12 @@ internal fun TasksViewModel.confirmDeleteCompletedTasks() {
             val snapshot = deleteCompletedTasksUseCase(categoryId)
             mutableUiState.update {
                 it.copy(showDeleteCompletedConfirmationDialog = false)
+            }
+            if (snapshot.tasks.isEmpty()) {
+                if (mutableUiState.value.selectedCategoryRole == CategoryRole.VIEWER) {
+                    showSnackbar(R.string.msg_viewer_read_only)
+                }
+                return@launch
             }
             val token = storePendingDeletion(PendingTaskDeletion.Tasks(snapshot))
             showSnackbar(

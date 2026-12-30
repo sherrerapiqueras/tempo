@@ -1,6 +1,7 @@
 package com.mandrecode.tempo.features.tasks.domain.usecase
 
 import com.mandrecode.tempo.core.domain.util.FractionalRank
+import com.mandrecode.tempo.features.sharing.domain.repository.CategorySharingRepository
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskRepository
 import jakarta.inject.Inject
@@ -14,6 +15,7 @@ class ReorderTasksUseCase
     @Inject
     constructor(
         private val taskRepository: TaskRepository,
+        private val categorySharingRepository: CategorySharingRepository,
     ) {
         suspend operator fun invoke(
             fromIndex: Int,
@@ -21,7 +23,16 @@ class ReorderTasksUseCase
             tasks: List<Task>,
         ) {
             if (fromIndex !in tasks.indices || toIndex !in tasks.indices || fromIndex == toIndex) return
+            val role = categorySharingRepository.getRoleForCategoryId(tasks[fromIndex].categoryId)
+            if (role != null && !role.canWriteChildren) return
+            reorderAllowedTasks(fromIndex, toIndex, tasks)
+        }
 
+        private suspend fun reorderAllowedTasks(
+            fromIndex: Int,
+            toIndex: Int,
+            tasks: List<Task>,
+        ) {
             val reorderedTasks = tasks.toMutableList()
             val movedTask = reorderedTasks.removeAt(fromIndex)
             reorderedTasks.add(toIndex, movedTask)

@@ -1,5 +1,6 @@
 package com.mandrecode.tempo.features.tasks.domain.usecase
 
+import com.mandrecode.tempo.features.sharing.domain.repository.CategorySharingRepository
 import com.mandrecode.tempo.features.tasks.domain.model.SectionDeletionSnapshot
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskSectionRepository
 import jakarta.inject.Inject
@@ -12,7 +13,13 @@ class DeleteTaskSectionUseCase
     @Inject
     constructor(
         private val repository: TaskSectionRepository,
+        private val categorySharingRepository: CategorySharingRepository,
     ) {
-        /** The snapshot undo needs, or null when the section was already gone. */
-        suspend operator fun invoke(id: Long): SectionDeletionSnapshot? = repository.deleteSectionWithSnapshot(id)
+        /** The snapshot undo needs, or null when the section was already gone or read-only. */
+        suspend operator fun invoke(id: Long): SectionDeletionSnapshot? {
+            val section = repository.getSectionById(id)
+            val role = section?.let { categorySharingRepository.getRoleForCategoryId(it.categoryId) }
+            val canDelete = section != null && (role == null || role.canWriteChildren)
+            return if (canDelete) repository.deleteSectionWithSnapshot(id) else null
+        }
     }

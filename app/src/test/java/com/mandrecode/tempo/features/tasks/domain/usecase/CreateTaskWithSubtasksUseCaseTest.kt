@@ -55,6 +55,8 @@ class CreateTaskWithSubtasksUseCaseTest {
                 taskAttachmentRepository = taskAttachmentRepository,
                 taskReminderScheduler = taskReminderScheduler,
                 clock = clock,
+                categorySharingRepository =
+                    mockk(relaxed = true) { coEvery { getRoleForCategoryId(any()) } returns null },
             )
     }
 

@@ -32,7 +32,12 @@ class CreateTaskUseCaseTest {
         coEvery { taskRepository.insertTask(any()) } returns 1L
         coEvery { taskReminderScheduler.schedule(any()) } returns ScheduleResult.Skipped
 
-        useCase = CreateTaskUseCase(taskRepository, taskReminderScheduler)
+        useCase =
+            CreateTaskUseCase(
+                taskRepository,
+                taskReminderScheduler,
+                mockk(relaxed = true) { coEvery { getRoleForCategoryId(any()) } returns null },
+            )
     }
 
     @Test

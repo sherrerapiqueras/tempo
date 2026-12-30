@@ -40,6 +40,7 @@ internal class SyncRecordApplier(
     suspend fun applyEnvelopes(
         envelopes: List<SyncRecordEnvelopeDto>,
         nowMs: Long,
+        roleOverrides: Map<String, String> = emptyMap(),
     ): SyncPostCommitEffects {
         val v2Envelopes =
             envelopes.filter { envelope ->
@@ -51,7 +52,7 @@ internal class SyncRecordApplier(
         val upserts = v2Envelopes.filterNot { it.deleted }
         val deletes = v2Envelopes.filter { it.deleted }
 
-        applyCategoryUpserts(upserts, nowMs)
+        applyCategoryUpserts(upserts, nowMs, roleOverrides)
         applySectionUpserts(upserts, nowMs)
         resolveNextInstanceLinks(entityDaos, applyTaskUpserts(upserts, nowMs, upsertedTaskIds))
         deletes.forEach { envelope ->
@@ -63,6 +64,63 @@ internal class SyncRecordApplier(
             )
         }
         return SyncPostCommitEffects(upsertedTaskIds = upsertedTaskIds, deletedTasks = deletedTasks)
+    }
+
+    /**
+     * Removes a revoked/left shared category and its children locally inside `sync_apply_guard`
+     * without recording local tombstones, clearing `synced_records` and `pending_changes`, and
+     * falling back `isDefault` to Inbox if needed (#298).
+     */
+    suspend fun removeRevokedCategoryLocally(
+        uid: String,
+        deletedTasks: MutableList<Task>,
+    ) {
+        val category = entityDaos.categoryDao.getCategoryByUid(uid)
+        if (category != null) {
+            val tasks = entityDaos.taskDao.getTasksByCategoryId(category.id)
+            if (tasks.isNotEmpty()) {
+                deletedTasks += tasks.map { it.toDomain() }
+                tasks
+                    .map { it.id }
+                    .chunked(SQLITE_IN_CLAUSE_CHUNK_SIZE)
+                    .forEach { chunk -> entityDaos.taskDao.clearNextInstanceIdReferencing(chunk) }
+                entityDaos.taskDao.deleteTasksByCategoryId(category.id)
+                tasks
+                    .map { it.uid }
+                    .chunked(SQLITE_IN_CLAUSE_CHUNK_SIZE)
+                    .forEach { chunk ->
+                        entityDaos.tombstoneDao.deleteByKeys(SyncEntityTypeMapper.TABLE_TASKS, chunk)
+                        metaDaos.pendingChangeDao.deleteByKeys(SyncEntityTypeMapper.TABLE_TASKS, chunk)
+                    }
+                tasks.forEach { task -> metaDaos.syncedRecordDao.delete(task.uid, SyncEntityTypeMapper.TABLE_TASKS) }
+            }
+            val sections = entityDaos.taskSectionDao.getSectionsByCategorySync(category.id)
+            if (sections.isNotEmpty()) {
+                entityDaos.taskSectionDao.deleteSectionsByCategory(category.id)
+                sections
+                    .map { it.uid }
+                    .chunked(SQLITE_IN_CLAUSE_CHUNK_SIZE)
+                    .forEach { chunk ->
+                        entityDaos.tombstoneDao.deleteByKeys(SyncEntityTypeMapper.TABLE_TASK_SECTIONS, chunk)
+                        metaDaos.pendingChangeDao.deleteByKeys(SyncEntityTypeMapper.TABLE_TASK_SECTIONS, chunk)
+                    }
+                sections.forEach { section ->
+                    metaDaos.syncedRecordDao.delete(section.uid, SyncEntityTypeMapper.TABLE_TASK_SECTIONS)
+                }
+            }
+            entityDaos.categoryDao.deleteCategoryByUid(uid)
+            if (category.isDefault) {
+                val fallback =
+                    entityDaos.categoryDao.getCategoryByUid(DEFAULT_INBOX_UID)
+                        ?: entityDaos.categoryDao.getAllCategoriesSync().firstOrNull()
+                if (fallback != null) {
+                    entityDaos.categoryDao.setDefault(fallback.id)
+                }
+            }
+        }
+        entityDaos.tombstoneDao.deleteByKeys(SyncEntityTypeMapper.TABLE_CATEGORIES, listOf(uid))
+        metaDaos.pendingChangeDao.deleteByKeys(SyncEntityTypeMapper.TABLE_CATEGORIES, listOf(uid))
+        metaDaos.syncedRecordDao.delete(uid, SyncEntityTypeMapper.TABLE_CATEGORIES)
     }
 
     suspend fun applyTombstone(
@@ -103,34 +161,41 @@ internal class SyncRecordApplier(
     private suspend fun applyCategoryUpserts(
         upserts: List<SyncRecordEnvelopeDto>,
         nowMs: Long,
+        roleOverrides: Map<String, String>,
     ) {
-        upserts
-            .filter { it.entityType == SyncEntityType.CATEGORY.name }
-            .mapNotNull { env ->
-                decodePayload(env.payload, CategoryRecordDto.serializer())?.let { env to it }
-            }.forEach { (envelope, record) ->
-                val existing = entityDaos.categoryDao.getCategoryByUid(envelope.uid)
-                val entity = record.toCategoryEntity(envelope, existing)
-                if (existing == null) {
-                    entityDaos.categoryDao.insertCategory(entity)
-                } else {
-                    entityDaos.categoryDao.updateCategory(entity)
+        val categoryUpserts =
+            upserts
+                .filter { it.entityType == SyncEntityType.CATEGORY.name }
+                .mapNotNull { env ->
+                    decodePayload(env.payload, CategoryRecordDto.serializer())?.let { env to it }
                 }
-                val snapshot =
-                    SyncJson.SNAPSHOT.encodeToString(
-                        CategorySnapshot.serializer(),
-                        CategorySnapshot.fromRecord(record),
-                    )
-                metaDaos.syncedRecordDao.upsert(
-                    SyncedRecordEntity(
-                        uid = envelope.uid,
-                        entityType = SyncEntityTypeMapper.TABLE_CATEGORIES,
-                        serverVersion = envelope.version,
-                        lastSyncedSnapshotJson = snapshot,
-                        syncedAt = nowMs,
-                    ),
-                )
+        if (categoryUpserts.isEmpty()) return
+        val storedRoles = metaDaos.membershipDao.getAll().associate { it.categoryUid to it.role }
+        categoryUpserts.forEach { (envelope, record) ->
+            val existing = entityDaos.categoryDao.getCategoryByUid(envelope.uid)
+            val effectiveRole = roleOverrides[envelope.uid] ?: storedRoles[envelope.uid]
+            val preserveLocalRank = existing != null && effectiveRole != null && effectiveRole != ROLE_OWNER
+            val entity = record.toCategoryEntity(envelope, existing, preserveLocalRank = preserveLocalRank)
+            if (existing == null) {
+                entityDaos.categoryDao.insertCategory(entity)
+            } else {
+                entityDaos.categoryDao.updateCategory(entity)
             }
+            val snapshot =
+                SyncJson.SNAPSHOT.encodeToString(
+                    CategorySnapshot.serializer(),
+                    CategorySnapshot.fromRecord(record),
+                )
+            metaDaos.syncedRecordDao.upsert(
+                SyncedRecordEntity(
+                    uid = envelope.uid,
+                    entityType = SyncEntityTypeMapper.TABLE_CATEGORIES,
+                    serverVersion = envelope.version,
+                    lastSyncedSnapshotJson = snapshot,
+                    syncedAt = nowMs,
+                ),
+            )
+        }
     }
 
     private suspend fun applySectionUpserts(
@@ -342,9 +407,12 @@ private suspend fun resolveNextInstanceLinks(
     }
 }
 
+private const val ROLE_OWNER = "OWNER"
+
 private fun CategoryRecordDto.toCategoryEntity(
     envelope: SyncRecordEnvelopeDto,
     existing: CategoryEntity?,
+    preserveLocalRank: Boolean = false,
 ): CategoryEntity =
     CategoryEntity(
         id = existing?.id ?: 0L,
@@ -352,7 +420,7 @@ private fun CategoryRecordDto.toCategoryEntity(
         color = color,
         icon = icon,
         isDefault = existing?.isDefault ?: false,
-        rank = rank,
+        rank = if (preserveLocalRank && existing != null) existing.rank else rank,
         sectionsEnabled = sectionsEnabled,
         uid = envelope.uid,
         createdAt = existing?.createdAt ?: createdAt,

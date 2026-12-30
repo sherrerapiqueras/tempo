@@ -24,6 +24,14 @@ import com.mandrecode.tempo.backend.features.accounts.domain.AccountDeletionPart
 import com.mandrecode.tempo.backend.features.accounts.domain.AccountExportContributor
 import com.mandrecode.tempo.backend.features.accounts.domain.model.IdentityProvider
 import com.mandrecode.tempo.backend.features.health.ReadinessCheck
+import com.mandrecode.tempo.backend.features.sharing.application.SharingAccountDeletionParticipant
+import com.mandrecode.tempo.backend.features.sharing.application.SharingAccountExportContributor
+import com.mandrecode.tempo.backend.features.sharing.application.SharingAccountMergeParticipant
+import com.mandrecode.tempo.backend.features.sharing.application.SharingRateLimiters
+import com.mandrecode.tempo.backend.features.sharing.application.SharingService
+import com.mandrecode.tempo.backend.features.sharing.application.SharingStores
+import com.mandrecode.tempo.backend.features.sharing.data.repository.PostgresSharingLifecycleRepository
+import com.mandrecode.tempo.backend.features.sharing.data.repository.PostgresSharingRepository
 import com.mandrecode.tempo.backend.features.sync.application.SyncRateLimiters
 import com.mandrecode.tempo.backend.features.sync.application.SyncService
 import com.mandrecode.tempo.backend.features.sync.application.SyncStores
@@ -54,6 +62,8 @@ data class AppDependencies(
     val accountLifecycleService: AccountLifecycleService? = null,
     val syncService: SyncService? = null,
     val syncRateLimiters: SyncRateLimiters = SyncRateLimiters.defaults(),
+    val sharingService: SharingService? = null,
+    val sharingRateLimiters: SharingRateLimiters = SharingRateLimiters.defaults(),
 ) {
     companion object {
         @OptIn(ExperimentalSerializationApi::class)
@@ -76,6 +86,8 @@ data class AppDependencies(
             accountLifecycleService: AccountLifecycleService? = null,
             syncService: SyncService? = null,
             syncRateLimiters: SyncRateLimiters = SyncRateLimiters.defaults(),
+            sharingService: SharingService? = null,
+            sharingRateLimiters: SharingRateLimiters = SharingRateLimiters.defaults(),
         ): AppDependencies =
             AppDependencies(
                 config = config,
@@ -89,6 +101,8 @@ data class AppDependencies(
                 accountLifecycleService = accountLifecycleService,
                 syncService = syncService,
                 syncRateLimiters = syncRateLimiters,
+                sharingService = sharingService,
+                sharingRateLimiters = sharingRateLimiters,
             )
 
         fun withDatabase(
@@ -114,83 +128,144 @@ data class AppDependencies(
             exportContributors: List<AccountExportContributor> = emptyList(),
         ): AppDependencies {
             val tokenService = TokenService.fromConfig(config)
-            val accountRepository = PostgresAccountRepository(databaseClient)
             val deviceRepository = PostgresDeviceRepository(databaseClient)
-            val linkedIdentityRepository = PostgresLinkedIdentityRepository(databaseClient)
-            val (verifiers, webVerifiers) = buildOidcVerifierMaps(config)
-            val accountAuthService =
-                AccountAuthService(
+            val membershipRepository = PostgresCategoryMembershipRepository()
+            val sharingLifecycleRepository = PostgresSharingLifecycleRepository()
+            val syncWriteRepository = PostgresSyncWriteRepository()
+            val accountServices =
+                buildAccountServices(
+                    config = config,
                     databaseClient = databaseClient,
-                    accountRepository = accountRepository,
                     deviceRepository = deviceRepository,
                     tokenService = tokenService,
+                    mergeParticipants =
+                        mergeParticipants +
+                            SharingAccountMergeParticipant(membershipRepository, sharingLifecycleRepository),
+                    deletionParticipants =
+                        deletionParticipants + SharingAccountDeletionParticipant(sharingLifecycleRepository),
+                    exportContributors =
+                        exportContributors + SharingAccountExportContributor(sharingLifecycleRepository),
                 )
-            val accountLinkingService =
-                AccountLinkingService(
-                    stores =
-                        AccountLinkingStores(
-                            databaseClient = databaseClient,
-                            accounts = accountRepository,
-                            devices = deviceRepository,
-                            linkedIdentities = linkedIdentityRepository,
-                        ),
-                    tokenService = tokenService,
-                    verifiers = verifiers,
-                    mergeParticipants = mergeParticipants,
+            val syncService =
+                buildSyncService(
+                    config = config,
+                    databaseClient = databaseClient,
+                    deviceRepository = deviceRepository,
+                    membershipRepository = membershipRepository,
+                    syncWriteRepository = syncWriteRepository,
+                    metrics = metrics,
                 )
-            val accountLifecycleService =
-                AccountLifecycleService(
-                    stores =
-                        AccountLifecycleStores(
-                            databaseClient = databaseClient,
-                            accounts = accountRepository,
-                            devices = deviceRepository,
-                            linkedIdentities = linkedIdentityRepository,
-                        ),
-                    webVerifiers = webVerifiers,
-                    hooks =
-                        AccountLifecycleHooks(
-                            deletionParticipants = deletionParticipants,
-                            exportContributors = exportContributors,
-                        ),
-                )
-            val syncService = buildSyncService(config, databaseClient, deviceRepository, metrics)
             return default(
                 config = config,
                 readinessCheck = ReadinessCheck(databaseHealthCheck::isReady),
                 metrics = metrics,
                 tokenService = tokenService,
                 rateLimiters = rateLimiters,
-                accountAuthService = accountAuthService,
-                accountLinkingService = accountLinkingService,
-                accountLifecycleService = accountLifecycleService,
+                accountAuthService = accountServices.auth,
+                accountLinkingService = accountServices.linking,
+                accountLifecycleService = accountServices.lifecycle,
                 syncService = syncService,
                 syncRateLimiters = SyncRateLimiters.defaults(),
+                sharingService = buildSharingService(databaseClient, deviceRepository, syncWriteRepository),
+                sharingRateLimiters = SharingRateLimiters.defaults(),
             )
         }
+
+        private data class AccountServices(
+            val auth: AccountAuthService,
+            val linking: AccountLinkingService,
+            val lifecycle: AccountLifecycleService,
+        )
+
+        private fun buildAccountServices(
+            config: AppConfig,
+            databaseClient: DatabaseClient,
+            deviceRepository: PostgresDeviceRepository,
+            tokenService: TokenService,
+            mergeParticipants: List<AccountMergeParticipant>,
+            deletionParticipants: List<AccountDeletionParticipant>,
+            exportContributors: List<AccountExportContributor>,
+        ): AccountServices {
+            val accountRepository = PostgresAccountRepository(databaseClient)
+            val linkedIdentityRepository = PostgresLinkedIdentityRepository(databaseClient)
+            val (verifiers, webVerifiers) = buildOidcVerifierMaps(config)
+            return AccountServices(
+                auth =
+                    AccountAuthService(
+                        databaseClient = databaseClient,
+                        accountRepository = accountRepository,
+                        deviceRepository = deviceRepository,
+                        tokenService = tokenService,
+                    ),
+                linking =
+                    AccountLinkingService(
+                        stores =
+                            AccountLinkingStores(
+                                databaseClient = databaseClient,
+                                accounts = accountRepository,
+                                devices = deviceRepository,
+                                linkedIdentities = linkedIdentityRepository,
+                            ),
+                        tokenService = tokenService,
+                        verifiers = verifiers,
+                        mergeParticipants = mergeParticipants,
+                    ),
+                lifecycle =
+                    AccountLifecycleService(
+                        stores =
+                            AccountLifecycleStores(
+                                databaseClient = databaseClient,
+                                accounts = accountRepository,
+                                devices = deviceRepository,
+                                linkedIdentities = linkedIdentityRepository,
+                            ),
+                        webVerifiers = webVerifiers,
+                        hooks =
+                            AccountLifecycleHooks(
+                                deletionParticipants = deletionParticipants,
+                                exportContributors = exportContributors,
+                            ),
+                    ),
+            )
+        }
+
+        private fun buildSharingService(
+            databaseClient: DatabaseClient,
+            deviceRepository: PostgresDeviceRepository,
+            syncWriteRepository: PostgresSyncWriteRepository,
+        ): SharingService =
+            SharingService(
+                stores =
+                    SharingStores(
+                        databaseClient = databaseClient,
+                        devices = deviceRepository,
+                        sharingRepository = PostgresSharingRepository(),
+                        syncWriteRepository = syncWriteRepository,
+                    ),
+            )
 
         private fun buildSyncService(
             config: AppConfig,
             databaseClient: DatabaseClient,
             deviceRepository: PostgresDeviceRepository,
+            membershipRepository: PostgresCategoryMembershipRepository,
+            syncWriteRepository: PostgresSyncWriteRepository,
             metrics: BackendMetrics,
-        ): SyncService {
-            val membershipRepository = PostgresCategoryMembershipRepository()
-            return SyncService(
+        ): SyncService =
+            SyncService(
                 stores =
                     SyncStores(
                         databaseClient = databaseClient,
                         devices = deviceRepository,
                         memberships = membershipRepository,
                         queryRepository = PostgresSyncQueryRepository(membershipRepository),
-                        writeRepository = PostgresSyncWriteRepository(),
+                        writeRepository = syncWriteRepository,
                         idempotencyRepository = PostgresSyncIdempotencyRepository(),
                     ),
                 cursorCodec = SyncCursorCodec(config.authTokenPepper),
                 metrics = metrics,
                 json = defaultJson(),
             )
-        }
 
         private fun buildOidcVerifierMaps(
             config: AppConfig,

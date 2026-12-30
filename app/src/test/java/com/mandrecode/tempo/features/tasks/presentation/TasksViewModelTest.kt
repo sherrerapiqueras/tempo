@@ -113,6 +113,7 @@ class TasksViewModelTest {
         updateCategoryUseCase = mockk(relaxed = true)
         deleteCategoryUseCase = mockk(relaxed = true)
         setDefaultCategoryUseCase = mockk(relaxed = true)
+        coEvery { setDefaultCategoryUseCase.invoke(any()) } returns true
         reorderCategoriesUseCase = mockk(relaxed = true)
         deleteCompletedTasksUseCase = mockk(relaxed = true)
         clearAllRemindersUseCase = mockk(relaxed = true)
@@ -159,6 +160,7 @@ class TasksViewModelTest {
             sectionUseCases,
             clock,
             createTaskWithSubtasksUseCase,
+            mockk(relaxed = true) { every { this@mockk() } returns flowOf(emptyMap()) },
         )
 
     /** Moved by the tests that cross midnight; the real time otherwise. */

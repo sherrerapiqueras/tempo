@@ -3,6 +3,7 @@ package com.mandrecode.tempo.features.tasks.domain.usecase
 import com.mandrecode.tempo.core.domain.model.ScheduleResult
 import com.mandrecode.tempo.core.domain.repository.SyncProvenanceStore
 import com.mandrecode.tempo.core.domain.util.FractionalRank
+import com.mandrecode.tempo.features.sharing.domain.repository.CategorySharingRepository
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskAttachmentRepository
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskRepository
@@ -26,6 +27,7 @@ class RollOverduePeriodicTaskUseCase
         private val taskReminderScheduler: TaskReminderScheduler,
         private val taskAttachmentRepository: TaskAttachmentRepository,
         private val syncProvenanceStore: SyncProvenanceStore,
+        private val categorySharingRepository: CategorySharingRepository,
     ) {
         sealed class Result {
             data object NotApplicable : Result()
@@ -79,8 +81,9 @@ class RollOverduePeriodicTaskUseCase
             task: Task,
             now: LocalDateTime = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()),
         ): Result {
+            val role = categorySharingRepository.getRoleForCategoryId(task.categoryId)
             val transactionResult =
-                if (task.canRollOver(now)) {
+                if ((role == null || role.canWriteChildren) && task.canRollOver(now)) {
                     taskRepository.runInTransaction {
                         rollOverInTransaction(task.id, now)
                     }

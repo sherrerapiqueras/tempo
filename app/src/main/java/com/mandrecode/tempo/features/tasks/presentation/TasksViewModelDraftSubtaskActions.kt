@@ -152,6 +152,11 @@ internal fun TasksViewModel.addTaskWithDraftSubtasks(
                 showSnackbar(result.type.toSubtaskValidationMessageResId())
             }
 
+            is CreateTaskWithSubtasksUseCase.Result.Forbidden -> {
+                mutableUiState.update { it.copy(taskForm = TaskFormState()) }
+                showSnackbar(R.string.msg_viewer_read_only)
+            }
+
             is CreateTaskWithSubtasksUseCase.Result.Success -> {
                 val messageResId =
                     subtaskAddMessageResId(

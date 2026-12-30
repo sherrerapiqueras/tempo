@@ -6,6 +6,8 @@ import com.mandrecode.tempo.core.domain.model.MonthDayOption
 import com.mandrecode.tempo.core.domain.model.Periodicity
 import com.mandrecode.tempo.core.domain.model.ScheduleResult
 import com.mandrecode.tempo.core.domain.repository.SyncProvenanceStore
+import com.mandrecode.tempo.features.sharing.domain.model.CategoryRole
+import com.mandrecode.tempo.features.sharing.domain.repository.CategorySharingRepository
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskAttachmentRepository
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskRepository
@@ -24,6 +26,7 @@ import org.junit.Test
 class RollOverduePeriodicTaskUseCaseTest {
     private val taskAttachmentRepository = mockk<TaskAttachmentRepository>(relaxed = true)
     private val syncProvenanceStore = mockk<SyncProvenanceStore>(relaxed = true)
+    private val categorySharingRepository = mockk<CategorySharingRepository>(relaxed = true)
     private lateinit var useCase: RollOverduePeriodicTaskUseCase
     private lateinit var taskRepository: TaskRepository
     private lateinit var taskReminderScheduler: TaskReminderScheduler
@@ -40,6 +43,7 @@ class RollOverduePeriodicTaskUseCaseTest {
         coEvery { taskRepository.getTaskByUid(any()) } returns null
         coEvery { taskRepository.getMaxSubtaskRank(any()) } returns null
         coEvery { syncProvenanceStore.hasTombstoneSynced(any(), any()) } returns false
+        coEvery { categorySharingRepository.getRoleForCategoryId(any()) } returns null
         coEvery { taskRepository.insertTask(any()) } returns 10L
 
         useCase =
@@ -48,8 +52,24 @@ class RollOverduePeriodicTaskUseCaseTest {
                 taskReminderScheduler,
                 taskAttachmentRepository,
                 syncProvenanceStore,
+                categorySharingRepository,
             )
     }
+
+    @Test
+    fun `given viewer shared category periodic task when invoked then skips rollover`() =
+        runTest {
+            val now = LocalDateTime(2026, 4, 25, 10, 0)
+            val overdueTask = overdueTask()
+            coEvery { categorySharingRepository.getRoleForCategoryId(overdueTask.categoryId) } returns
+                CategoryRole.VIEWER
+
+            val result = useCase(overdueTask, now)
+
+            assertThat(result).isEqualTo(RollOverduePeriodicTaskUseCase.Result.NotApplicable)
+            coVerify(exactly = 0) { taskRepository.runInTransaction<Any?>(any()) }
+            coVerify(exactly = 0) { taskRepository.insertTask(any()) }
+        }
 
     @Test
     fun `given overdue periodic task when invoked then preserves original and creates next instance`() =

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import com.mandrecode.tempo.core.data.preferences.TasksScreenPreferencesRepository
 import com.mandrecode.tempo.core.di.DefaultDispatcher
 import com.mandrecode.tempo.core.ui.components.SnackbarBoldSegment
+import com.mandrecode.tempo.features.sharing.domain.usecase.ObserveCategoryRolesUseCase
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.repository.CategoryRepository
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskAttachmentRepository
@@ -70,6 +71,7 @@ class TasksViewModel
         internal val sectionUseCases: TaskSectionUseCases,
         private val clock: Clock,
         internal val createTaskWithSubtasksUseCase: CreateTaskWithSubtasksUseCase,
+        internal val observeCategoryRolesUseCase: ObserveCategoryRolesUseCase,
     ) : ViewModel() {
         private val initialSelectedCategoryId = tasksScreenPreferencesRepository.getSelectedCategoryId()
 
@@ -154,6 +156,7 @@ class TasksViewModel
 
         init {
             loadData()
+            observeCategoryRoles()
             observeEditedTaskAttachments()
         }
 

@@ -332,6 +332,7 @@ fun TasksScreen(
                     onCancelDeleteCategory = { viewModel.onEvent(TasksContract.UiEvent.CancelDeleteCategory) },
                     onDeleteCategory = { viewModel.onEvent(TasksContract.UiEvent.DeleteCategory(it)) },
                     categoryToDelete = categoryToDelete,
+                    isSharedCategory = categoryToDelete.uid in uiState.categoryRoles,
                 )
             }
         }

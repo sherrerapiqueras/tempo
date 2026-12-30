@@ -110,6 +110,8 @@ class TasksViewModelSubtasksSheetTest {
                 sectionUseCases = sectionUseCases,
                 clock = clock,
                 createTaskWithSubtasksUseCase = createTaskWithSubtasksUseCase,
+                observeCategoryRolesUseCase =
+                    mockk(relaxed = true) { every { this@mockk() } returns flowOf(emptyMap()) },
             )
     }
 
