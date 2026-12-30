@@ -68,7 +68,10 @@ import com.mandrecode.tempo.core.ui.theme.metadataLabel
 import com.mandrecode.tempo.core.ui.theme.resolveColor
 import com.mandrecode.tempo.core.ui.util.rememberPressableChipAnimation
 import com.mandrecode.tempo.core.ui.util.rememberPressableIconButtonAnimation
+import com.mandrecode.tempo.features.sharing.domain.model.CategoryRole
 import com.mandrecode.tempo.features.tasks.domain.model.Category
+import kotlinx.collections.immutable.ImmutableMap
+import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
@@ -84,6 +87,7 @@ fun CategoryChipRow(
     onReorderCategories: (fromIndex: Int, toIndex: Int, categories: List<Category>) -> Unit,
     modifier: Modifier = Modifier,
     onAddSection: () -> Unit = {},
+    categoryRoles: ImmutableMap<String, CategoryRole> = persistentMapOf(),
 ) {
     val listState = rememberLazyListState()
     val density = LocalDensity.current
@@ -145,6 +149,7 @@ fun CategoryChipRow(
                 onEdit = { onShowCategoryDialog(category) },
                 onRequestDelete = { onRequestDeleteCategory(category) },
                 onAddSection = onAddSection,
+                role = categoryRoles[category.uid],
                 modifier =
                     Modifier
                         .graphicsLayer {
@@ -223,6 +228,7 @@ private fun CategoryItem(
     onRequestDelete: () -> Unit,
     onAddSection: () -> Unit,
     modifier: Modifier = Modifier,
+    role: CategoryRole? = null,
 ) {
     var isDropdownExpanded by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
@@ -268,6 +274,10 @@ private fun CategoryItem(
 
     val categoryName = category.name
 
+    val canEditCategory = role == null || role.canEditCategory
+    val canWriteChildren = role == null || role.canWriteChildren
+    val hasMenuActions = canEditCategory || (category.sectionsEnabled && canWriteChildren)
+
     val chipShape = RoundedCornerShape(animatedCornerRadius)
     Surface(
         modifier =
@@ -280,8 +290,10 @@ private fun CategoryItem(
                     indication = null,
                     onClick = {
                         if (isSelected) {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            isDropdownExpanded = true
+                            if (hasMenuActions) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                isDropdownExpanded = true
+                            }
                         } else {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onSelectCategory()
@@ -343,66 +355,70 @@ private fun CategoryItem(
                     )
                 }
 
-                DropdownMenu(
-                    expanded = isDropdownExpanded,
-                    onDismissRequest = { isDropdownExpanded = false },
-                    shape = RoundedCornerShape(16.dp),
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.edit)) },
-                        leadingIcon = {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_edit),
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
+                if (hasMenuActions) {
+                    DropdownMenu(
+                        expanded = isDropdownExpanded,
+                        onDismissRequest = { isDropdownExpanded = false },
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        if (canEditCategory) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.edit)) },
+                                leadingIcon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_edit),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                },
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onEdit()
+                                    isDropdownExpanded = false
+                                },
                             )
-                        },
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onEdit()
-                            isDropdownExpanded = false
-                        },
-                    )
-                    // Only a category with sections on offers to add one (#61).
-                    if (category.sectionsEnabled) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.section_add)) },
-                            leadingIcon = {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_add_row_below),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            },
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onAddSection()
-                                isDropdownExpanded = false
-                            },
-                        )
-                    }
-                    if (!category.isDefault) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    stringResource(R.string.delete),
-                                    color = MaterialTheme.colorScheme.error,
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_delete_forever),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
-                                    tint = MaterialTheme.colorScheme.error,
-                                )
-                            },
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onRequestDelete()
-                                isDropdownExpanded = false
-                            },
-                        )
+                        }
+                        // Only a category with sections on offers to add one (#61).
+                        if (category.sectionsEnabled && canWriteChildren) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.section_add)) },
+                                leadingIcon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_add_row_below),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                },
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onAddSection()
+                                    isDropdownExpanded = false
+                                },
+                            )
+                        }
+                        if (!category.isDefault && canEditCategory) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        stringResource(R.string.delete),
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_delete_forever),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                },
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onRequestDelete()
+                                    isDropdownExpanded = false
+                                },
+                            )
+                        }
                     }
                 }
             } else {

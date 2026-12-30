@@ -6,6 +6,7 @@ import com.mandrecode.tempo.core.domain.model.ScheduleResult
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskRepository
 import com.mandrecode.tempo.features.tasks.domain.scheduler.TaskReminderScheduler
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -29,7 +30,12 @@ class UpdateTaskUseCaseTest {
     fun setup() {
         taskRepository = mockk(relaxed = true)
         taskReminderScheduler = mockk(relaxed = true)
-        useCase = UpdateTaskUseCase(taskRepository, taskReminderScheduler)
+        useCase =
+            UpdateTaskUseCase(
+                taskRepository,
+                taskReminderScheduler,
+                mockk(relaxed = true) { coEvery { getRoleForCategoryId(any()) } returns null },
+            )
     }
 
     @Test

@@ -150,7 +150,11 @@ interface TaskDao {
     @Query(
         "SELECT id FROM tasks " +
             "WHERE isCompleted = 1 AND parentTaskId IS NULL " +
-            "AND completedAt IS NOT NULL AND completedAt <= :cutoff",
+            "AND completedAt IS NOT NULL AND completedAt <= :cutoff " +
+            "AND categoryId NOT IN (" +
+            "SELECT c.id FROM categories c " +
+            "INNER JOIN synced_category_memberships m ON m.categoryUid = c.uid" +
+            ")",
     )
     suspend fun getCompletedTopLevelTaskIdsAtOrBefore(cutoff: String): List<Long>
 

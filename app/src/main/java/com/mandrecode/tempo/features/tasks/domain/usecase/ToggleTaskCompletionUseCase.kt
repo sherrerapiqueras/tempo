@@ -4,6 +4,7 @@ import com.mandrecode.tempo.core.domain.model.ScheduleResult
 import com.mandrecode.tempo.core.domain.repository.SyncProvenanceStore
 import com.mandrecode.tempo.core.domain.usecase.DailyActivityRecorder
 import com.mandrecode.tempo.core.domain.util.FractionalRank
+import com.mandrecode.tempo.features.sharing.domain.repository.CategorySharingRepository
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskAttachmentRepository
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskRepository
@@ -29,6 +30,7 @@ class ToggleTaskCompletionUseCase
         private val dailyActivityRecorder: DailyActivityRecorder,
         private val taskAttachmentRepository: TaskAttachmentRepository,
         private val syncProvenanceStore: SyncProvenanceStore,
+        private val categorySharingRepository: CategorySharingRepository,
     ) {
         sealed class Result {
             data class PeriodicCompleted(
@@ -43,9 +45,15 @@ class ToggleTaskCompletionUseCase
             data class SubtaskToggled(
                 val updateResult: UpdateTaskUseCase.Result,
             ) : Result()
+
+            data object Forbidden : Result()
         }
 
         suspend operator fun invoke(task: Task): Result {
+            val role = categorySharingRepository.getRoleForCategoryId(task.categoryId)
+            if (role != null && !role.canWriteChildren) {
+                return Result.Forbidden
+            }
             val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
 
             val result =

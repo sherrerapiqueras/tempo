@@ -20,7 +20,12 @@ class DeleteCompletedTasksUseCaseTest {
     fun setup() {
         taskRepository = mockk(relaxed = true)
         taskReminderScheduler = mockk(relaxed = true)
-        useCase = DeleteCompletedTasksUseCase(taskRepository, taskReminderScheduler)
+        useCase =
+            DeleteCompletedTasksUseCase(
+                taskRepository,
+                taskReminderScheduler,
+                mockk(relaxed = true) { coEvery { getRoleForCategoryId(any()) } returns null },
+            )
     }
 
     @Test

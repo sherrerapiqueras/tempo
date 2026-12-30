@@ -143,6 +143,9 @@ class TasksScreenTest {
                 },
                 kotlin.time.Clock.System,
                 mockk(relaxed = true),
+                mockk(relaxed = true) {
+                    every { this@mockk() } returns flowOf(emptyMap())
+                },
             )
     }
 
@@ -209,6 +212,9 @@ class TasksScreenTest {
                 },
                 kotlin.time.Clock.System,
                 mockk(relaxed = true),
+                mockk(relaxed = true) {
+                    every { this@mockk() } returns flowOf(emptyMap())
+                },
             )
 
         composeTestRule.setContent {

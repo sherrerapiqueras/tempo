@@ -143,6 +143,13 @@
     <string name="delete_completed_tasks_confirm_message">Are you sure you want to delete all completed tasks? You can undo this briefly afterward.</string>
     <string name="delete_category_message_prefix">Are you sure you want to delete category </string>
     <string name="delete_category_message_suffix">\u003F This will also delete all tasks within it. You can undo this briefly afterward.</string>
+    <string name="delete_shared_category_message_suffix">\u003F This permanently removes the shared list and all its tasks for every member. This cannot be undone. To keep a private copy for yourself, stop sharing the list instead.</string>
+    <string name="msg_shared_action_forbidden">You do not have permission to edit this shared list.</string>
+    <string name="msg_shared_category_deleted_success_prefix">Deleted shared category </string>
+    <string name="msg_shared_category_deleted_success_suffix"> for all members</string>
+    <string name="msg_task_removed_remotely">This task was removed from the shared list.</string>
+    <string name="msg_category_removed_remotely">This shared list is no longer available.</string>
+    <string name="msg_viewer_read_only">You have view-only access to this shared list.</string>
     <string name="undo">Undo</string>
     <string name="msg_undo_success">Deletion undone</string>
     <string name="msg_undo_failed">Couldn’t undo deletion</string>

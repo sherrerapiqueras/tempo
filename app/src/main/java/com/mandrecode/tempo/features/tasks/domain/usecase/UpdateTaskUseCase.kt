@@ -3,6 +3,7 @@ package com.mandrecode.tempo.features.tasks.domain.usecase
 import com.mandrecode.tempo.core.domain.model.ScheduleResult
 import com.mandrecode.tempo.core.domain.util.TitleDescriptionValidationResult
 import com.mandrecode.tempo.core.domain.util.ValidationUtils
+import com.mandrecode.tempo.features.sharing.domain.repository.CategorySharingRepository
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskRepository
 import com.mandrecode.tempo.features.tasks.domain.scheduler.TaskReminderScheduler
@@ -14,6 +15,7 @@ class UpdateTaskUseCase
     constructor(
         private val taskRepository: TaskRepository,
         private val taskReminderScheduler: TaskReminderScheduler,
+        private val categorySharingRepository: CategorySharingRepository,
     ) {
         sealed class Result {
             data class Success(
@@ -25,9 +27,22 @@ class UpdateTaskUseCase
             data class ValidationError(
                 val type: CreateTaskUseCase.ValidationErrorType,
             ) : Result()
+
+            data object Forbidden : Result()
         }
 
         suspend operator fun invoke(task: Task): Result {
+            val targetRole = categorySharingRepository.getRoleForCategoryId(task.categoryId)
+            val existingCategoryId = taskRepository.getTaskById(task.id)?.categoryId
+            val sourceRole =
+                existingCategoryId
+                    ?.takeIf { it != task.categoryId }
+                    ?.let { categorySharingRepository.getRoleForCategoryId(it) }
+            val targetForbidden = targetRole != null && !targetRole.canWriteChildren
+            val sourceForbidden = sourceRole != null && !sourceRole.canWriteChildren
+            if (targetForbidden || sourceForbidden) {
+                return Result.Forbidden
+            }
             val trimmedTask = task.copy(title = task.title.trim(), description = task.description.trim())
             when (ValidationUtils.validateTitleAndDescription(trimmedTask.title, trimmedTask.description)) {
                 TitleDescriptionValidationResult.TitleEmpty -> {

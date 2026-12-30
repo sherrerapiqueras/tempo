@@ -187,7 +187,9 @@ class SyncLocalApplierEdgeCasesTest {
             assertThat(summary.permanentErrorCode).isEqualTo("VALIDATION_FAILED")
 
             applier.applyPullPage("acc-1", pullResp("c-lost", emptyList(), emptyList()), nowMs = 120L)
-            assertThat(db.sections).containsKey(2L)
+            assertThat(db.sections).doesNotContainKey(2L)
+            assertThat(db.categories).doesNotContainKey(1L)
+            assertThat(db.tombstones).isEmpty()
             assertThat(db.syncedRecords).doesNotContainKey("sec-lost" to "task_sections")
         }
 
@@ -367,5 +369,48 @@ class SyncLocalApplierEdgeCasesTest {
 
             assertThat(db.tombstones["t-child" to "tasks"]?.syncedAt).isEqualTo(catDeletedAt)
             assertThat(db.pendingChanges).doesNotContainKey("t-child" to "tasks")
+        }
+
+    @Test
+    fun givenNonOwnerCategory_whenPulledWithNewRank_thenPreservesLocalRankWhileUpdatingName() =
+        runTest {
+            db.categories[1L] = CategoryEntity(id = 1L, name = "Old", uid = "cat-ed", rank = "a5")
+            db.memberships["cat-ed"] = SyncedCategoryMembershipEntity("cat-ed", "EDITOR", "2026-01-01T00:00:00Z")
+            val payload =
+                SyncJson.SNAPSHOT
+                    .encodeToJsonElement(
+                        CategoryRecordDto.serializer(),
+                        CategoryRecordDto(
+                            name = "Renamed",
+                            color = null,
+                            icon = null,
+                            sectionsEnabled = false,
+                            rank = "a0",
+                            createdAt = 1L,
+                            updatedAt = 200L,
+                        ),
+                    ).let { it as kotlinx.serialization.json.JsonObject }
+            val env =
+                SyncRecordEnvelopeDto(
+                    uid = "cat-ed",
+                    entityType = "CATEGORY",
+                    version = 2L,
+                    deleted = false,
+                    updatedAt = 200L,
+                    payload = payload,
+                )
+
+            applier.applyPullPage(
+                "acc-1",
+                pullResp(
+                    "c-rank",
+                    listOf(env),
+                    listOf(CategoryMembershipSummaryDto("cat-ed", "EDITOR", "2026-01-01T00:00:00Z")),
+                ),
+                nowMs = 200L,
+            )
+
+            assertThat(db.categories[1L]?.name).isEqualTo("Renamed")
+            assertThat(db.categories[1L]?.rank).isEqualTo("a5")
         }
 }

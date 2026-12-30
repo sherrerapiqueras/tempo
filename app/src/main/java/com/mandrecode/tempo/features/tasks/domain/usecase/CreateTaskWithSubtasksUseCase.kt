@@ -4,6 +4,7 @@ import com.mandrecode.tempo.core.domain.model.ScheduleResult
 import com.mandrecode.tempo.core.domain.util.FractionalRank
 import com.mandrecode.tempo.core.domain.util.TitleDescriptionValidationResult
 import com.mandrecode.tempo.core.domain.util.ValidationUtils
+import com.mandrecode.tempo.features.sharing.domain.repository.CategorySharingRepository
 import com.mandrecode.tempo.features.tasks.domain.model.DraftSubtask
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.model.TaskAttachment
@@ -28,6 +29,7 @@ class CreateTaskWithSubtasksUseCase
         private val taskAttachmentRepository: TaskAttachmentRepository,
         private val taskReminderScheduler: TaskReminderScheduler,
         private val clock: Clock,
+        private val categorySharingRepository: CategorySharingRepository,
     ) {
         sealed class Result {
             data class Success(
@@ -40,6 +42,8 @@ class CreateTaskWithSubtasksUseCase
             data class ValidationError(
                 val type: CreateTaskUseCase.ValidationErrorType,
             ) : Result()
+
+            data object Forbidden : Result()
         }
 
         suspend operator fun invoke(
@@ -47,6 +51,7 @@ class CreateTaskWithSubtasksUseCase
             parentPendingAttachments: List<TaskAttachment>,
             draftSubtasks: List<DraftSubtask>,
         ): Result {
+            val role = categorySharingRepository.getRoleForCategoryId(parentTask.categoryId)
             val trimmedParent =
                 parentTask.copy(
                     title = parentTask.title.trim(),
@@ -55,10 +60,19 @@ class CreateTaskWithSubtasksUseCase
                 )
             val trimmedSubtasks =
                 draftSubtasks.map { it.copy(title = it.title.trim(), description = it.description.trim()) }
-
             val validationError = validateInputs(trimmedParent, trimmedSubtasks)
-            if (validationError != null) return Result.ValidationError(validationError)
+            return when {
+                role != null && !role.canWriteChildren -> Result.Forbidden
+                validationError != null -> Result.ValidationError(validationError)
+                else -> insertAndSchedule(trimmedParent, parentPendingAttachments, trimmedSubtasks)
+            }
+        }
 
+        private suspend fun insertAndSchedule(
+            trimmedParent: Task,
+            parentPendingAttachments: List<TaskAttachment>,
+            trimmedSubtasks: List<DraftSubtask>,
+        ): Result {
             val adjustedParent = TaskReminderDateUtil.advanceReminderIfNeeded(trimmedParent)
             val now = clock.now().toLocalDateTime(TimeZone.currentSystemDefault())
             val (savedParent, savedSubtasks) =

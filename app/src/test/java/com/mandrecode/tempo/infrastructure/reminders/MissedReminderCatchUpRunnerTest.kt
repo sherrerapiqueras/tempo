@@ -2,6 +2,8 @@ package com.mandrecode.tempo.infrastructure.reminders
 
 import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.features.focus.domain.usecase.HasFocusTimeTodayUseCase
+import com.mandrecode.tempo.features.sharing.domain.model.CategoryRole
+import com.mandrecode.tempo.features.sharing.domain.repository.CategorySharingRepository
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.repository.MissedReminderPreferences
 import com.mandrecode.tempo.features.tasks.domain.scheduler.MissedReminderScheduler
@@ -29,6 +31,8 @@ class MissedReminderCatchUpRunnerTest {
     private val hasFocusTimeToday: HasFocusTimeTodayUseCase =
         mockk { every { this@mockk(any()) } returns false }
     private val scheduler: MissedReminderScheduler = mockk(relaxed = true)
+    private val categorySharingRepository: CategorySharingRepository =
+        mockk { coEvery { getRoleForCategoryId(any()) } returns null }
 
     private val now = LocalDateTime(2026, 7, 28, 9, 0)
 
@@ -148,6 +152,19 @@ class MissedReminderCatchUpRunnerTest {
             verify(exactly = 1) { scheduler.sync() }
         }
 
+    @Test
+    fun `omits complete action for viewer shared category tasks`() =
+        runTest {
+            val viewerTask = task(3L)
+            coEvery { getOverdueIncompleteTasks(now) } returns listOf(viewerTask)
+            coEvery { categorySharingRepository.getRoleForCategoryId(viewerTask.categoryId) } returns
+                CategoryRole.VIEWER
+
+            runner().run()
+
+            verify(exactly = 1) { notifier.notify(viewerTask, allowCompleteAction = false) }
+        }
+
     private fun runner(): MissedReminderCatchUpRunner =
         MissedReminderCatchUpRunner(
             preferences = preferences,
@@ -155,6 +172,7 @@ class MissedReminderCatchUpRunnerTest {
             taskReminderNotifier = notifier,
             hasFocusTimeToday = hasFocusTimeToday,
             missedReminderScheduler = scheduler,
+            categorySharingRepository = categorySharingRepository,
             clock = fixedClock(now),
         )
 

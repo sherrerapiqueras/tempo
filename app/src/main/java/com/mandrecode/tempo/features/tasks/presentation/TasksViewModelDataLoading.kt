@@ -29,6 +29,16 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+internal fun TasksViewModel.observeCategoryRoles() {
+    viewModelScope.launch {
+        observeCategoryRolesUseCase()
+            .distinctUntilChanged()
+            .collect { roles ->
+                mutableUiState.update { it.copy(categoryRoles = roles.toPersistentMap()) }
+            }
+    }
+}
+
 internal fun TasksViewModel.selectCategory(categoryId: Long) {
     val sortOption = tasksScreenPreferencesRepository.getSortOption(categoryId)
     mutableUiState.update { it.copy(selectedCategoryId = categoryId, sortOption = sortOption) }
@@ -313,6 +323,22 @@ internal fun TasksViewModel.loadData() {
                 // the first load: pruning later could race an undo that is re-collapsing a section.
                 val isFirstLoad = mutableUiState.value.isLoading
                 val existingSectionIds = data.existingSectionIds
+                val removedTaskId =
+                    mutableUiState.value.taskForm
+                        .takeIf { it.isVisible && !mutableUiState.value.showDeleteTaskConfirmationDialog }
+                        ?.editingTask
+                        ?.id
+                        ?.takeIf { id ->
+                            mutableUiState.value.tasks.any { it.id == id } && data.tasks.none { it.id == id }
+                        }
+                val removedCategoryId =
+                    mutableUiState.value.categoryForm
+                        .takeIf { it.isVisible && !mutableUiState.value.showDeleteCategoryConfirmationDialog }
+                        ?.editingCategory
+                        ?.id
+                        ?.takeIf { id ->
+                            mutableUiState.value.categories.any { it.id == id } && data.categories.none { it.id == id }
+                        }
 
                 mutableUiState.update { currentState ->
                     currentState.copy(
@@ -334,8 +360,25 @@ internal fun TasksViewModel.loadData() {
                         selectedCategoryId = data.effectiveSelectedId,
                         listCategoryId = data.effectiveSelectedId,
                         sortOption = sortOption,
+                        taskForm =
+                            if (removedTaskId != null) {
+                                TasksContract.TaskFormState()
+                            } else {
+                                currentState.taskForm
+                            },
+                        categoryForm =
+                            if (removedCategoryId != null) {
+                                TasksContract.CategoryFormState()
+                            } else {
+                                currentState.categoryForm
+                            },
                         isLoading = false,
                     )
+                }
+                if (removedTaskId != null) {
+                    showSnackbar(R.string.msg_task_removed_remotely)
+                } else if (removedCategoryId != null) {
+                    showSnackbar(R.string.msg_category_removed_remotely)
                 }
                 if (isFirstLoad) {
                     viewModelScope.launch(defaultDispatcher) {

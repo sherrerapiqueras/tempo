@@ -63,6 +63,7 @@ import com.mandrecode.tempo.core.ui.glass.glassPanel
 import com.mandrecode.tempo.core.ui.navigation.floatingNavigationBottomClearancePadding
 import com.mandrecode.tempo.core.ui.theme.groupLabel
 import com.mandrecode.tempo.core.ui.util.rememberViewportHold
+import com.mandrecode.tempo.features.sharing.domain.model.CategoryRole
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.presentation.components.cards.TaskItem
 import com.mandrecode.tempo.features.tasks.presentation.components.sections.CategoryChipRow
@@ -134,6 +135,7 @@ fun TasksContent(
     val hasCompletedTasks = completedTaskGroups.isNotEmpty()
     val hasActiveTasks = activeTaskGroups.isNotEmpty()
     val expandedTaskIdsSet = remember(uiState.expandedTaskIds) { uiState.expandedTaskIds.toSet() }
+    val isViewerCategory = uiState.selectedCategoryRole == CategoryRole.VIEWER
 
     // Checking a task off sends it to the completed section, which is below — and the list would
     // otherwise go after it, because the row checked is usually the first one visible. Held here
@@ -183,7 +185,7 @@ fun TasksContent(
                         .animateItem()
                         .then(gestures ?: Modifier)
                         .taskReorderGestures(
-                            enabled = gestures == null,
+                            enabled = gestures == null && !isViewerCategory,
                             reorderableRun = uiState.reorderableRuns[task.id],
                             taskId = task.id,
                             dragState = dragState,
@@ -225,6 +227,7 @@ fun TasksContent(
                         )
                     },
                     onAddSection = { sectionEditState.newSectionDraft = NewSectionDraft.AtEnd },
+                    categoryRoles = uiState.categoryRoles,
                 )
 
                 if (showSectionShortcuts && sectionedList != null && sectionedList.sections.isNotEmpty()) {
@@ -402,13 +405,15 @@ fun TasksContent(
 
                                         // Below the last completed task rather than in the separator: it
                                         // only shows once the tasks it deletes are on screen.
-                                        item(key = "completed_clear", contentType = "completed_clear") {
-                                            ClearCompletedFooter(
-                                                onClick = {
-                                                    onEvent(TasksContract.UiEvent.RequestDeleteCompletedTasks)
-                                                },
-                                                modifier = Modifier.animateItem().padding(top = GroupSeparation),
-                                            )
+                                        if (!isViewerCategory) {
+                                            item(key = "completed_clear", contentType = "completed_clear") {
+                                                ClearCompletedFooter(
+                                                    onClick = {
+                                                        onEvent(TasksContract.UiEvent.RequestDeleteCompletedTasks)
+                                                    },
+                                                    modifier = Modifier.animateItem().padding(top = GroupSeparation),
+                                                )
+                                            }
                                         }
                                     }
                                 }

@@ -4,6 +4,7 @@ import com.mandrecode.tempo.core.domain.model.ScheduleResult
 import com.mandrecode.tempo.core.domain.util.FractionalRank
 import com.mandrecode.tempo.core.domain.util.TitleDescriptionValidationResult
 import com.mandrecode.tempo.core.domain.util.ValidationUtils
+import com.mandrecode.tempo.features.sharing.domain.repository.CategorySharingRepository
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskRepository
 import com.mandrecode.tempo.features.tasks.domain.scheduler.TaskReminderScheduler
@@ -15,6 +16,7 @@ class CreateTaskUseCase
     constructor(
         private val taskRepository: TaskRepository,
         private val taskReminderScheduler: TaskReminderScheduler,
+        private val categorySharingRepository: CategorySharingRepository,
     ) {
         sealed class Result {
             data class Success(
@@ -27,11 +29,17 @@ class CreateTaskUseCase
             data class ValidationError(
                 val type: ValidationErrorType,
             ) : Result()
+
+            data object Forbidden : Result()
         }
 
         enum class ValidationErrorType { TITLE_EMPTY, TITLE_TOO_LONG, DESCRIPTION_TOO_LONG }
 
         suspend operator fun invoke(task: Task): Result {
+            val role = categorySharingRepository.getRoleForCategoryId(task.categoryId)
+            if (role != null && !role.canWriteChildren) {
+                return Result.Forbidden
+            }
             val trimmedTask = task.copy(title = task.title.trim(), description = task.description.trim())
             when (ValidationUtils.validateTitleAndDescription(trimmedTask.title, trimmedTask.description)) {
                 TitleDescriptionValidationResult.TitleEmpty -> {

@@ -59,13 +59,13 @@ class ToggleTaskCompletionUseCaseTest {
         coEvery { taskRepository.insertTask(any()) } returns 10L
 
         useCase =
-            ToggleTaskCompletionUseCase(
-                taskRepository,
-                taskReminderScheduler,
-                updateTaskUseCase,
-                dailyActivityRecorder,
-                taskAttachmentRepository,
-                syncProvenanceStore,
+            buildToggleTaskCompletionUseCase(
+                taskRepository = taskRepository,
+                taskReminderScheduler = taskReminderScheduler,
+                updateTaskUseCase = updateTaskUseCase,
+                dailyActivityRecorder = dailyActivityRecorder,
+                taskAttachmentRepository = taskAttachmentRepository,
+                syncProvenanceStore = syncProvenanceStore,
             )
     }
 
@@ -744,3 +744,24 @@ class ToggleTaskCompletionUseCaseTest {
             assertThat(updatedSlot.captured.nextInstanceId).isNull()
         }
 }
+
+private fun buildToggleTaskCompletionUseCase(
+    taskRepository: TaskRepository,
+    taskReminderScheduler: TaskReminderScheduler,
+    updateTaskUseCase: UpdateTaskUseCase,
+    dailyActivityRecorder: DailyActivityRecorder,
+    taskAttachmentRepository: TaskAttachmentRepository,
+    syncProvenanceStore: SyncProvenanceStore,
+): ToggleTaskCompletionUseCase =
+    ToggleTaskCompletionUseCase(
+        taskRepository = taskRepository,
+        taskReminderScheduler = taskReminderScheduler,
+        updateTaskUseCase = updateTaskUseCase,
+        dailyActivityRecorder = dailyActivityRecorder,
+        taskAttachmentRepository = taskAttachmentRepository,
+        syncProvenanceStore = syncProvenanceStore,
+        categorySharingRepository =
+            mockk(relaxed = true) {
+                coEvery { getRoleForCategoryId(any()) } returns null
+            },
+    )

@@ -2,8 +2,10 @@ package com.mandrecode.tempo.features.tasks.domain.usecase
 
 import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.core.domain.util.FractionalRank
+import com.mandrecode.tempo.features.sharing.domain.repository.CategorySharingRepository
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskRepository
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
@@ -14,11 +16,14 @@ import org.junit.Test
 class ReorderTasksUseCaseTest {
     private lateinit var useCase: ReorderTasksUseCase
     private lateinit var taskRepository: TaskRepository
+    private lateinit var categorySharingRepository: CategorySharingRepository
 
     @Before
     fun setup() {
         taskRepository = mockk(relaxed = true)
-        useCase = ReorderTasksUseCase(taskRepository)
+        categorySharingRepository = mockk(relaxed = true)
+        coEvery { categorySharingRepository.getRoleForCategoryId(any()) } returns null
+        useCase = ReorderTasksUseCase(taskRepository, categorySharingRepository)
     }
 
     @Test

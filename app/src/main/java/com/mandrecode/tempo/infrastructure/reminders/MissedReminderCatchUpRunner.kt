@@ -1,6 +1,8 @@
 package com.mandrecode.tempo.infrastructure.reminders
 
 import com.mandrecode.tempo.features.focus.domain.usecase.HasFocusTimeTodayUseCase
+import com.mandrecode.tempo.features.sharing.domain.model.CategoryRole
+import com.mandrecode.tempo.features.sharing.domain.repository.CategorySharingRepository
 import com.mandrecode.tempo.features.tasks.domain.repository.MissedReminderPreferences
 import com.mandrecode.tempo.features.tasks.domain.scheduler.MissedReminderScheduler
 import com.mandrecode.tempo.features.tasks.domain.usecase.GetOverdueIncompleteTasksUseCase
@@ -24,6 +26,7 @@ class MissedReminderCatchUpRunner
         private val taskReminderNotifier: TaskReminderNotifier,
         private val hasFocusTimeToday: HasFocusTimeTodayUseCase,
         private val missedReminderScheduler: MissedReminderScheduler,
+        private val categorySharingRepository: CategorySharingRepository,
         private val clock: Clock,
     ) {
         suspend fun run() {
@@ -35,7 +38,10 @@ class MissedReminderCatchUpRunner
                     // The sweep exists to catch what slipped past you, and work you have already
                     // put a session into today is the opposite of that.
                     .filterNot { hasFocusTimeToday(it.id) }
-                    .forEach(taskReminderNotifier::notify)
+                    .forEach { task ->
+                        val role = categorySharingRepository.getRoleForCategoryId(task.categoryId)
+                        taskReminderNotifier.notify(task, allowCompleteAction = role != CategoryRole.VIEWER)
+                    }
             } finally {
                 // Losing tomorrow's catch-up would be worse than a failed sweep, so re-arm even
                 // when the sweep threw.

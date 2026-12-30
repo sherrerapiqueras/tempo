@@ -101,6 +101,7 @@ class TasksViewModelSectionTest {
             sectionUseCases,
             kotlin.time.Clock.System,
             mockk(relaxed = true),
+            mockk(relaxed = true) { every { this@mockk() } returns flowOf(emptyMap()) },
         )
 
     private fun task(

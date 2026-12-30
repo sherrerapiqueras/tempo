@@ -20,6 +20,8 @@ import com.mandrecode.tempo.features.routines.data.repository.HabitRepositoryImp
 import com.mandrecode.tempo.features.routines.domain.repository.HabitChainRepository
 import com.mandrecode.tempo.features.routines.domain.repository.HabitRepository
 import com.mandrecode.tempo.features.settings.domain.repository.SettingsWidgetRefresher
+import com.mandrecode.tempo.features.sharing.data.repository.CategorySharingRepositoryImpl
+import com.mandrecode.tempo.features.sharing.domain.repository.CategorySharingRepository
 import com.mandrecode.tempo.features.tasks.data.attachment.AttachmentFileStore
 import com.mandrecode.tempo.features.tasks.data.repository.CategoryRepositoryImpl
 import com.mandrecode.tempo.features.tasks.data.repository.TaskAttachmentRepositoryImpl
@@ -71,6 +73,9 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindCloudAccountRepository(impl: CloudAccountRepositoryImpl): CloudAccountRepository
+
+    @Binds
+    abstract fun bindCategorySharingRepository(impl: CategorySharingRepositoryImpl): CategorySharingRepository
 
     @Binds
     abstract fun bindDailyFocusActivityRepository(impl: DailyFocusActivityRepositoryImpl): DailyFocusActivityRepository

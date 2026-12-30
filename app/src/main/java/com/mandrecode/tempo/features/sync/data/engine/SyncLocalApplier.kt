@@ -72,10 +72,17 @@ class SyncLocalApplier
         ): SyncPostCommitEffects =
             txRunner.runInTransaction {
                 withApplyGuard {
-                    val effects = recordApplier.applyEnvelopes(response.changes, nowMs)
+                    val roleOverrides =
+                        if (!response.hasMore) {
+                            response.memberships.associate { it.categoryUid to it.role }
+                        } else {
+                            emptyMap()
+                        }
+                    val effects = recordApplier.applyEnvelopes(response.changes, nowMs, roleOverrides)
+                    val deletedTasks = effects.deletedTasks.toMutableList()
                     val currentState = metaDaos.syncStateDao.get() ?: SyncStateEntity(accountId = accountId)
                     if (!response.hasMore) {
-                        handleMembershipChanges(response.memberships)
+                        handleMembershipChanges(response.memberships, deletedTasks)
                         metaDaos.syncStateDao.upsert(
                             currentState.copy(
                                 accountId = accountId,
@@ -93,7 +100,7 @@ class SyncLocalApplier
                             ),
                         )
                     }
-                    effects
+                    SyncPostCommitEffects(effects.upsertedTaskIds, deletedTasks)
                 }
             }
 
@@ -154,7 +161,8 @@ class SyncLocalApplier
                                 SyncEntityTypeMapper.toRoomTable(env.entityType)?.let { env.uid to it }
                             }.toSet()
 
-                    val applyEffects = recordApplier.applyEnvelopes(envelopes, nowMs)
+                    val roleOverrides = memberships.associate { it.categoryUid to it.role }
+                    val applyEffects = recordApplier.applyEnvelopes(envelopes, nowMs, roleOverrides)
                     stagedAllKeys
                         .groupBy({ it.second }, { it.first })
                         .forEach { (table, uids) ->
@@ -164,7 +172,7 @@ class SyncLocalApplier
                         }
                     val deletedTasks = applyEffects.deletedTasks.toMutableList()
                     pruneAbsentSyncedRows(existingSynced, stagedAllKeys, activeUids, lostUids, nowMs, deletedTasks)
-                    handleMembershipChanges(memberships)
+                    handleMembershipChanges(memberships, deletedTasks)
                     metaDaos.stagingDao.deleteAll()
 
                     val currentState = metaDaos.syncStateDao.get() ?: SyncStateEntity(accountId = accountId)
@@ -202,10 +210,16 @@ class SyncLocalApplier
             }
         }
 
-        private suspend fun handleMembershipChanges(newMemberships: List<CategoryMembershipSummaryDto>) {
+        private suspend fun handleMembershipChanges(
+            newMemberships: List<CategoryMembershipSummaryDto>,
+            deletedTasks: MutableList<Task>,
+        ) {
             val previous = metaDaos.membershipDao.getAll()
             val lostUids = previous.map { it.categoryUid }.toSet() - newMemberships.map { it.categoryUid }.toSet()
             if (lostUids.isNotEmpty()) {
+                lostUids.forEach { lostUid ->
+                    recordApplier.removeRevokedCategoryLocally(lostUid, deletedTasks)
+                }
                 metaDaos.syncedRecordDao
                     .getAll()
                     .filter { snapshotCategoryUid(it) in lostUids }

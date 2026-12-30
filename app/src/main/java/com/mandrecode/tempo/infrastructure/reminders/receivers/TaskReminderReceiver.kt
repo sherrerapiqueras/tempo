@@ -6,6 +6,8 @@ import android.content.Intent
 import androidx.annotation.VisibleForTesting
 import com.mandrecode.tempo.core.di.IoDispatcher
 import com.mandrecode.tempo.features.focus.domain.usecase.HasFocusTimeTodayUseCase
+import com.mandrecode.tempo.features.sharing.domain.model.CategoryRole
+import com.mandrecode.tempo.features.sharing.domain.repository.CategorySharingRepository
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskRepository
 import com.mandrecode.tempo.features.tasks.domain.usecase.RollOverduePeriodicTaskUseCase
@@ -30,6 +32,9 @@ class TaskReminderReceiver : BroadcastReceiver() {
     lateinit var hasFocusTimeToday: HasFocusTimeTodayUseCase
 
     @Inject
+    lateinit var categorySharingRepository: CategorySharingRepository
+
+    @Inject
     @IoDispatcher
     lateinit var ioDispatcher: CoroutineDispatcher
 
@@ -46,11 +51,18 @@ class TaskReminderReceiver : BroadcastReceiver() {
                 val activeTask = requireNotNull(task)
                 val outcome = reminderOutcome(activeTask, hasFocusTimeToday(activeTask.id))
 
+                val role =
+                    if (outcome.notify || outcome.rollOver) {
+                        categorySharingRepository.getRoleForCategoryId(activeTask.categoryId)
+                    } else {
+                        null
+                    }
+                val allowWrite = allowsCompleteAction(role)
                 if (outcome.notify) {
-                    taskReminderNotifier.notify(activeTask)
+                    taskReminderNotifier.notify(activeTask, allowCompleteAction = allowWrite)
                 }
                 // Preserve the overdue occurrence and schedule a linked next instance.
-                if (outcome.rollOver) {
+                if (outcome.rollOver && allowWrite) {
                     rollOverduePeriodicTaskUseCase(activeTask)
                 }
             }
@@ -70,6 +82,9 @@ class TaskReminderReceiver : BroadcastReceiver() {
 
         @VisibleForTesting
         internal fun shouldProcessTaskReminder(task: Task?): Boolean = task != null && !task.isCompleted
+
+        @VisibleForTesting
+        internal fun allowsCompleteAction(role: CategoryRole?): Boolean = role != CategoryRole.VIEWER
 
         /**
          * Focus time silences the notification and nothing else. Rollover is bookkeeping the alarm

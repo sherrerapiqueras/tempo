@@ -162,6 +162,13 @@
     <string name="delete_completed_tasks_confirm_message">¿Estás seguro de que quieres eliminar todas las tareas completadas? Podrás deshacerlo durante unos instantes.</string>
     <string name="delete_category_message_prefix">¿Estás seguro de que quieres eliminar la categoría </string>
     <string name="delete_category_message_suffix">\u003F Esto también eliminará todas las tareas dentro de ella. Podrás deshacerlo durante unos instantes.</string>
+    <string name="delete_shared_category_message_suffix">\u003F Esto eliminará permanentemente la lista compartida y todas sus tareas para todos los miembros. No se puede deshacer. Para conservar una copia privada, deja de compartir la lista en su lugar.</string>
+    <string name="msg_shared_action_forbidden">No tienes permiso para editar esta lista compartida.</string>
+    <string name="msg_shared_category_deleted_success_prefix">Categoría compartida </string>
+    <string name="msg_shared_category_deleted_success_suffix"> eliminada para todos los miembros</string>
+    <string name="msg_task_removed_remotely">Esta tarea se eliminó de la lista compartida.</string>
+    <string name="msg_category_removed_remotely">Esta lista compartida ya no está disponible.</string>
+    <string name="msg_viewer_read_only">Solo tienes permiso de lectura en esta lista compartida.</string>
     <string name="undo">Deshacer</string>
     <string name="msg_undo_success">Eliminación deshecha</string>
     <string name="msg_undo_failed">No se pudo deshacer la eliminación</string>

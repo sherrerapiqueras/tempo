@@ -459,7 +459,9 @@ class SyncLocalApplierTest {
             applier.stageFullResyncPage("acc-1", page2)
             applier.commitFullResync("acc-1", "resync-final", page2.memberships, nowMs = 900L)
 
-            assertThat(db.tasks.values.map { it.uid }).containsExactly("t-keep", "t-new-local", "t-lost", "t-priv")
+            assertThat(db.tasks.values.map { it.uid }).containsExactly("t-keep", "t-new-local", "t-priv")
+            assertThat(db.categories.values.map { it.uid }).doesNotContain("cat-lost")
+            assertThat(db.tombstones["t-lost" to "tasks"]).isNull()
             assertThat(db.tombstones["t-gone" to "tasks"]?.syncedAt).isEqualTo(900L)
             assertThat(db.pendingChanges).doesNotContainKey("t-gone" to "tasks")
             assertThat(db.pendingChanges).doesNotContainKey("t-keep" to "tasks")

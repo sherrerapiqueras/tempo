@@ -54,6 +54,7 @@ class ToggleTaskCompletionUseCaseSyncTest {
                 dailyActivityRecorder,
                 taskAttachmentRepository,
                 syncProvenanceStore,
+                mockk(relaxed = true) { coEvery { getRoleForCategoryId(any()) } returns null },
             )
     }
 

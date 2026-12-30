@@ -166,6 +166,10 @@ private suspend fun TasksViewModel.applySaveExistingSubtaskResult(
             showSnackbar(result.type.toSubtaskValidationMessageResId())
         }
 
+        is UpdateTaskUseCase.Result.Forbidden -> {
+            showSnackbar(R.string.msg_viewer_read_only)
+        }
+
         is UpdateTaskUseCase.Result.Success -> {
             mutableUiState.update { state ->
                 val currentSub = state.taskForm.subtaskEditor
@@ -225,6 +229,10 @@ private fun TasksViewModel.saveNewSubtaskForPersistedParent(
         when (val result = createTaskUseCase(newSubtask)) {
             is CreateTaskUseCase.Result.ValidationError -> {
                 showSnackbar(result.type.toSubtaskValidationMessageResId())
+            }
+
+            is CreateTaskUseCase.Result.Forbidden -> {
+                showSnackbar(R.string.msg_viewer_read_only)
             }
 
             is CreateTaskUseCase.Result.Success -> {

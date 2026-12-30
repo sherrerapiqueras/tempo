@@ -18,6 +18,7 @@ fun DeleteCategoryDialog(
     onDeleteCategory: (Category) -> Unit,
     categoryToDelete: Category,
     modifier: Modifier = Modifier,
+    isSharedCategory: Boolean = false,
 ) {
     TempoConfirmDialog(
         title = stringResource(R.string.confirm_deletion),
@@ -27,6 +28,12 @@ fun DeleteCategoryDialog(
         modifier = modifier,
         text = {
             val categoryName = categoryToDelete.name
+            val suffixResId =
+                if (isSharedCategory) {
+                    R.string.delete_shared_category_message_suffix
+                } else {
+                    R.string.delete_category_message_suffix
+                }
             Text(
                 buildAnnotatedString {
                     val messagePrefix = stringResource(R.string.delete_category_message_prefix).trimEnd()
@@ -40,7 +47,7 @@ fun DeleteCategoryDialog(
                     ) {
                         append(categoryName)
                     }
-                    append(stringResource(R.string.delete_category_message_suffix).trimStart())
+                    append(stringResource(suffixResId).trimStart())
                 },
             )
         },

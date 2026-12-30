@@ -2,6 +2,7 @@ package com.mandrecode.tempo.features.tasks.domain.usecase
 
 import com.mandrecode.tempo.core.domain.util.ValidationResult
 import com.mandrecode.tempo.core.domain.util.ValidationUtils
+import com.mandrecode.tempo.features.sharing.domain.repository.CategorySharingRepository
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskSectionRepository
 import jakarta.inject.Inject
 
@@ -13,6 +14,7 @@ class CreateTaskSectionUseCase
     @Inject
     constructor(
         private val sectionRepository: TaskSectionRepository,
+        private val categorySharingRepository: CategorySharingRepository,
     ) {
         sealed class Result {
             data class Success(
@@ -26,6 +28,8 @@ class CreateTaskSectionUseCase
             ) : Result()
 
             data object TooLong : Result()
+
+            data object Forbidden : Result()
         }
 
         suspend operator fun invoke(
@@ -33,6 +37,10 @@ class CreateTaskSectionUseCase
             name: String,
             afterSectionId: Long? = null,
         ): Result {
+            val role = categorySharingRepository.getRoleForCategoryId(categoryId)
+            if (role != null && !role.canWriteChildren) {
+                return Result.Forbidden
+            }
             val trimmedName = name.trim()
             return when (ValidationUtils.validateCategoryName(trimmedName)) {
                 ValidationResult.Empty -> {
