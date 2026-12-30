@@ -15,6 +15,7 @@ import com.mandrecode.tempo.features.cloud.domain.usecase.CreateAnonymousAccount
 import com.mandrecode.tempo.features.cloud.domain.usecase.GetCloudAccountSummaryUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.LinkGoogleAccountUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ListCloudDevicesUseCase
+import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveCloudAccountMetadataUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveCloudAccountUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveCloudRestoreStateUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveTransferProtectionStatusUseCase
@@ -47,6 +48,7 @@ class CloudAccountViewModel
     @Inject
     constructor(
         observeCloudAccount: ObserveCloudAccountUseCase,
+        private val observeCloudAccountMetadata: ObserveCloudAccountMetadataUseCase,
         private val createAnonymousAccount: CreateAnonymousAccountUseCase,
         private val getCloudAccountSummary: GetCloudAccountSummaryUseCase,
         private val linkGoogleAccount: LinkGoogleAccountUseCase,
@@ -61,13 +63,23 @@ class CloudAccountViewModel
     ) : ViewModel() {
         private val _uiState =
             MutableStateFlow(
-                CloudAccountContract.UiState(
-                    account = observeCloudAccount().value,
-                    syncStatus = syncDelegate.initialStatus,
-                    isServerConfigured = syncDelegate.isServerConfigured,
-                    transferProtectionStatus = observeTransferProtectionStatus().value,
-                    restoreState = observeCloudRestoreState().value,
-                ),
+                run {
+                    val initialAccount = observeCloudAccount().value
+                    val initialMetadata =
+                        observeCloudAccountMetadata()
+                            .value
+                            ?.takeIf { initialAccount != null && it.accountId == initialAccount.accountId }
+                    CloudAccountContract.UiState(
+                        account = initialAccount,
+                        linkedProviders = initialMetadata?.linkedProviders.orEmpty().toImmutableList(),
+                        devices = initialMetadata?.devices.orEmpty().toImmutableList(),
+                        devicesUpdatedAt = initialMetadata?.devicesUpdatedAt,
+                        syncStatus = syncDelegate.initialStatus,
+                        isServerConfigured = syncDelegate.isServerConfigured,
+                        transferProtectionStatus = observeTransferProtectionStatus().value,
+                        restoreState = observeCloudRestoreState().value,
+                    )
+                },
             )
         val uiState: StateFlow<CloudAccountContract.UiState> = _uiState.asStateFlow()
 
@@ -95,6 +107,8 @@ class CloudAccountViewModel
                                 account = null,
                                 linkedProviders = persistentListOf(),
                                 devices = persistentListOf(),
+                                devicesUpdatedAt = null,
+                                isDevicesRefreshOffline = false,
                                 pendingRevokeDeviceId = null,
                                 pendingActivationAction = null,
                                 showMergeConfirmDialog = false,
@@ -105,8 +119,33 @@ class CloudAccountViewModel
                                 isExportingData = false,
                             )
                         } else {
-                            state.copy(account = account)
+                            val matchingMetadata =
+                                observeCloudAccountMetadata().value?.takeIf { it.accountId == account.accountId }
+                            if (state.account != null && state.account.accountId != account.accountId) {
+                                state.copy(
+                                    account = account,
+                                    linkedProviders = matchingMetadata?.linkedProviders.orEmpty().toImmutableList(),
+                                    devices = matchingMetadata?.devices.orEmpty().toImmutableList(),
+                                    devicesUpdatedAt = matchingMetadata?.devicesUpdatedAt,
+                                    isDevicesRefreshOffline = false,
+                                )
+                            } else {
+                                state.copy(account = account)
+                            }
                         }
+                    }
+                }
+            }
+            viewModelScope.launch {
+                observeCloudAccountMetadata().collect { metadata ->
+                    _uiState.update { state ->
+                        val activeAccountId = state.account?.accountId ?: return@update state
+                        if (metadata == null || metadata.accountId != activeAccountId) return@update state
+                        state.copy(
+                            linkedProviders = metadata.linkedProviders.toImmutableList(),
+                            devices = metadata.devices.toImmutableList(),
+                            devicesUpdatedAt = metadata.devicesUpdatedAt,
+                        )
                     }
                 }
             }
@@ -382,6 +421,7 @@ class CloudAccountViewModel
                             it.copy(
                                 isLoading = false,
                                 devices = result.data.toImmutableList(),
+                                isDevicesRefreshOffline = false,
                                 isSessionExpired = false,
                             )
                         }
@@ -389,6 +429,11 @@ class CloudAccountViewModel
 
                     is CloudResult.Failure -> {
                         applyCloudError(_uiState, result.error)
+                        if (result.error != CloudError.SessionRevoked) {
+                            _uiState.update { state ->
+                                state.copy(isDevicesRefreshOffline = state.devices.isNotEmpty())
+                            }
+                        }
                     }
                 }
             }
@@ -491,6 +536,9 @@ private fun applyCloudError(
             errorMessageRes = error.toMessageRes(),
             isSessionExpired = isExpired,
             devices = if (isExpired) persistentListOf() else it.devices,
+            devicesUpdatedAt = if (isExpired) null else it.devicesUpdatedAt,
+            isDevicesRefreshOffline = if (isExpired) false else it.isDevicesRefreshOffline,
+            linkedProviders = if (isExpired) persistentListOf() else it.linkedProviders,
         )
     }
 }

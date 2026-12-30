@@ -2,6 +2,7 @@ package com.mandrecode.tempo.core.di
 
 import com.mandrecode.tempo.BuildConfig
 import com.mandrecode.tempo.features.cloud.data.repository.CloudAccountAuthenticatedExecutor
+import com.mandrecode.tempo.features.cloud.domain.repository.CloudAccountMetadataStore
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudAuthenticatedExecutor
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudCredentialStore
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudSecretTransferStore
@@ -9,6 +10,7 @@ import com.mandrecode.tempo.infrastructure.cloud.BlockStoreCloudSecretTransferSt
 import com.mandrecode.tempo.infrastructure.cloud.BlockStoreGateway
 import com.mandrecode.tempo.infrastructure.cloud.KeystoreCloudCredentialStore
 import com.mandrecode.tempo.infrastructure.cloud.PlayServicesBlockStoreGateway
+import com.mandrecode.tempo.infrastructure.cloud.SharedPrefsCloudAccountMetadataStore
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -39,6 +41,10 @@ abstract class CloudAccountModule {
     @Binds
     @Singleton
     abstract fun bindCloudCredentialStore(impl: KeystoreCloudCredentialStore): CloudCredentialStore
+
+    @Binds
+    @Singleton
+    abstract fun bindCloudAccountMetadataStore(impl: SharedPrefsCloudAccountMetadataStore): CloudAccountMetadataStore
 
     @Binds
     @Singleton

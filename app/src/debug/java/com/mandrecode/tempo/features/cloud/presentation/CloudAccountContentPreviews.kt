@@ -228,3 +228,39 @@ private fun CloudDevicesEmptyPreview() {
         )
     }
 }
+
+@Preview(name = "Connected Devices Offline Cached - Light", device = "id:pixel_9", showBackground = true)
+@Preview(
+    name = "Connected Devices Offline Cached - Dark",
+    device = "id:pixel_9",
+    showBackground = true,
+    uiMode = Configuration.UI_MODE_NIGHT_YES,
+)
+@Composable
+private fun CloudDevicesOfflineCachedPreview() {
+    val sampleTime = Instant.parse("2026-12-22T20:00:00Z")
+    TempoTheme {
+        CloudDevicesContent(
+            uiState =
+                CloudAccountContract.UiState(
+                    account =
+                        CloudAccount(
+                            accountId = "11111111-2222-3333-4444-555555555555",
+                            deviceId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                        ),
+                    devices =
+                        persistentListOf(
+                            CloudDevice(
+                                id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                                createdAt = sampleTime,
+                                lastSeenAt = sampleTime,
+                                isCurrent = true,
+                            ),
+                        ),
+                    devicesUpdatedAt = sampleTime,
+                    isDevicesRefreshOffline = true,
+                ),
+            onEvent = {},
+        )
+    }
+}

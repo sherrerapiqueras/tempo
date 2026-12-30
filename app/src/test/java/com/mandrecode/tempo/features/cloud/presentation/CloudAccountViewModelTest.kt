@@ -23,6 +23,7 @@ import com.mandrecode.tempo.features.cloud.domain.usecase.GetCloudAccountSummary
 import com.mandrecode.tempo.features.cloud.domain.usecase.IsCloudServerConfiguredUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.LinkGoogleAccountUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ListCloudDevicesUseCase
+import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveCloudAccountMetadataUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveCloudAccountUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveCloudRestoreStateUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveTransferProtectionStatusUseCase
@@ -139,6 +140,10 @@ class CloudAccountViewModelTest {
     private fun createViewModel(): CloudAccountViewModel =
         CloudAccountViewModel(
             observeCloudAccount = observeAccount,
+            observeCloudAccountMetadata =
+                mockk<ObserveCloudAccountMetadataUseCase> {
+                    every { this@mockk.invoke() } returns MutableStateFlow(null)
+                },
             createAnonymousAccount = createAccount,
             getCloudAccountSummary = getAccountSummary,
             linkGoogleAccount = linkGoogleAccount,
