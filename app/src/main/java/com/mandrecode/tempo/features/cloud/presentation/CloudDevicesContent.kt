@@ -25,7 +25,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,6 +45,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.R
+import com.mandrecode.tempo.core.ui.components.ExpressiveSnackbarHost
 import com.mandrecode.tempo.features.cloud.domain.model.CloudDevice
 import com.mandrecode.tempo.features.settings.presentation.SettingsIcon
 import com.mandrecode.tempo.features.settings.presentation.SettingsItemPadding
@@ -129,7 +129,7 @@ fun CloudDevicesContent(
         ) {
             CloudDevicesSection(uiState = uiState, onEvent = onEvent)
         }
-        SnackbarHost(
+        ExpressiveSnackbarHost(
             hostState = snackbarHostState,
             modifier =
                 Modifier
