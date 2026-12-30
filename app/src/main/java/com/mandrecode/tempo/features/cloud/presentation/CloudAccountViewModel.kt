@@ -121,7 +121,7 @@ class CloudAccountViewModel
                         } else {
                             val matchingMetadata =
                                 observeCloudAccountMetadata().value?.takeIf { it.accountId == account.accountId }
-                            if (state.account != null && state.account.accountId != account.accountId) {
+                            if (state.account?.accountId != account.accountId) {
                                 state.copy(
                                     account = account,
                                     linkedProviders = matchingMetadata?.linkedProviders.orEmpty().toImmutableList(),

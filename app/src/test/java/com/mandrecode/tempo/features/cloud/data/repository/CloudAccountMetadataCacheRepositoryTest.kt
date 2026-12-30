@@ -149,4 +149,35 @@ class CloudAccountMetadataCacheRepositoryTest {
             assertThat(repo.cachedMetadata.value).isNull()
             assertThat(metadataStore.read("acc-1")).isNull()
         }
+
+    @Test
+    fun givenCachedMetadataForAccountOne_whenSignedInToAccountTwo_thenWipesAccountOneMetadata() =
+        runTest {
+            metadataStore.saveDevices("acc-1", listOf(dev1), t1)
+            metadataStore.saveLinkedProviders("acc-1", listOf(IdentityProvider.GOOGLE), t1)
+            val engine =
+                MockEngine { request ->
+                    if (request.url.encodedPath == "/v1/auth/sign-in") {
+                        respond(
+                            content =
+                                """{"accountId":"acc-2","deviceId":"dev-9",""" +
+                                    """"accessToken":"access-2","refreshToken":"refresh-2",""" +
+                                    """"tokenType":"Bearer","expiresAt":"2027-01-01T00:00:00Z"}""",
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                        )
+                    } else {
+                        error("Unexpected request: ${request.url}")
+                    }
+                }
+            val repo = createRepo(engine)
+            assertThat(repo.cachedMetadata.value?.devices).containsExactly(dev1)
+
+            val result = repo.signInWithGoogle(idToken = "id-token", displayLabel = "Test", nonce = null)
+
+            assertThat(result).isInstanceOf(CloudResult.Success::class.java)
+            assertThat(metadataStore.read("acc-1")).isNull()
+            assertThat(repo.cachedMetadata.value?.accountId).isEqualTo("acc-2")
+            assertThat(repo.cachedMetadata.value?.devices).isEmpty()
+        }
 }

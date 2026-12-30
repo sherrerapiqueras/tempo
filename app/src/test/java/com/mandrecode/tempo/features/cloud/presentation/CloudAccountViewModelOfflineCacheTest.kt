@@ -158,4 +158,25 @@ class CloudAccountViewModelOfflineCacheTest {
             assertThat(viewModel.uiState.value.devicesUpdatedAt).isNull()
             assertThat(viewModel.uiState.value.isDevicesRefreshOffline).isFalse()
         }
+
+    @Test
+    fun givenNullAccountThenAccountWithCachedMetadata_whenObserved_thenHydratesImmediately() =
+        runTest {
+            accountFlow.value = null
+            coEvery { listDevices() } returns CloudResult.Failure(CloudError.NetworkError)
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+
+            assertThat(viewModel.uiState.value.devices).isEmpty()
+            assertThat(viewModel.uiState.value.isGoogleLinked).isFalse()
+            assertThat(viewModel.uiState.value.devicesUpdatedAt).isNull()
+
+            accountFlow.value = sampleAccount
+            advanceUntilIdle()
+
+            assertThat(viewModel.uiState.value.devices).containsExactly(dev1)
+            assertThat(viewModel.uiState.value.isGoogleLinked).isTrue()
+            assertThat(viewModel.uiState.value.devicesUpdatedAt).isEqualTo(sampleTime)
+            assertThat(viewModel.uiState.value.isDevicesRefreshOffline).isFalse()
+        }
 }

@@ -39,7 +39,9 @@ internal class CloudAccountMetadataCache(
             metadataStore.clear()
             _state.value = null
         } else if (previousAccountId != newAccount.accountId) {
-            metadataStore.clear()
+            if (previousAccountId != null) {
+                metadataStore.clear()
+            }
             _state.value = metadataStore.read(newAccount.accountId)
         }
         currentAccountFlow.value = newAccount
