@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.29.0](https://github.com/sherrerapiqueras/tempo/compare/v1.28.0...v1.29.0) (2026-12-30)
+
+
+### Features
+
+* **#298:** implement category ownership and membership model ([#706](https://github.com/sherrerapiqueras/tempo/issues/706)) ([5aad217](https://github.com/sherrerapiqueras/tempo/commit/5aad21763833e0adb6e99ea3698c3624d03efc9f)), refs [#298](https://github.com/sherrerapiqueras/tempo/issues/298)
+
 ## [1.28.0](https://github.com/sherrerapiqueras/tempo/compare/v1.27.2...v1.28.0) (2026-12-30)
 
 
