@@ -24,6 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.R
 import com.mandrecode.tempo.features.settings.presentation.SettingsIcon
+import com.mandrecode.tempo.features.settings.presentation.SettingsItem
 import com.mandrecode.tempo.features.settings.presentation.SettingsItemPadding
 import com.mandrecode.tempo.features.settings.presentation.SettingsRowMinHeight
 import com.mandrecode.tempo.features.settings.presentation.SettingsSection
@@ -43,6 +44,7 @@ internal fun CloudSyncStatusSection(
     isServerConfigured: Boolean,
     isBusy: Boolean,
     onSyncNowClick: () -> Unit,
+    onOpenActivity: () -> Unit = {},
 ) {
     val isSyncing = isServerConfigured && syncStatus.status == SyncStatus.SYNCING
     val canSyncNow = isServerConfigured && !isBusy && !isSyncing
@@ -62,6 +64,16 @@ internal fun CloudSyncStatusSection(
                 enabled = canSyncNow,
                 isSyncing = isSyncing,
                 onClick = onSyncNowClick,
+            )
+        }
+        item {
+            SettingsItem(
+                icon = R.drawable.ic_history,
+                title = stringResource(R.string.cloud_activity_title),
+                subtitle = stringResource(R.string.cloud_activity_entry_subtitle),
+                trailingIcon = R.drawable.ic_chevron_right,
+                onClick = onOpenActivity,
+                modifier = Modifier.testTag(CLOUD_ACCOUNT_ACTIVITY_ENTRY_TEST_TAG),
             )
         }
     }

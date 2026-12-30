@@ -96,7 +96,14 @@ fun SettingsScreen(
 }
 
 /** The pages Settings shows inside its own overlay. */
-internal enum class SettingsPage { MAIN, CLOUD_ACCOUNT, CLOUD_DEVICES, FEATURE_FLAGS }
+internal enum class SettingsPage {
+    MAIN,
+    CLOUD_ACCOUNT,
+    CLOUD_DEVICES,
+    CLOUD_ACTIVITY,
+    CLOUD_RAW_LOGS,
+    FEATURE_FLAGS,
+}
 
 /**
  * Settings and its inner pages. An inner page slides in over the main one inside the Settings
@@ -121,27 +128,45 @@ internal fun SettingsScaffold(
                 .toFloat()
         }
     val targetInner = page.levelOnePage()
-    val targetSub = page.takeIf { it == SettingsPage.CLOUD_DEVICES }
+    val targetSub = page.levelTwoPage()
+    val targetThird = page.takeIf { it == SettingsPage.CLOUD_RAW_LOGS }
     val (activeInnerPage, innerOffsetX) = rememberOverlaySlidePage(targetInner, widthPx)
     val (activeSubPage, subOffsetX) = rememberOverlaySlidePage(targetSub, widthPx)
+    val (activeThirdPage, thirdOffsetX) = rememberOverlaySlidePage(targetThird, widthPx)
 
     InnerPagePredictiveBackHandler(
-        enabled = targetInner != null && targetSub == null,
+        enabled = targetInner != null && targetSub == null && targetThird == null,
         widthPx = widthPx,
         innerOffsetX = innerOffsetX,
         scope = scope,
         onNavigateBack = { page = SettingsPage.MAIN },
     )
     InnerPagePredictiveBackHandler(
-        enabled = targetSub != null,
+        enabled = targetSub != null && targetThird == null,
         widthPx = widthPx,
         innerOffsetX = subOffsetX,
         scope = scope,
         onNavigateBack = { page = SettingsPage.CLOUD_ACCOUNT },
     )
+    InnerPagePredictiveBackHandler(
+        enabled = targetThird != null,
+        widthPx = widthPx,
+        innerOffsetX = thirdOffsetX,
+        scope = scope,
+        onNavigateBack = { page = SettingsPage.CLOUD_ACTIVITY },
+    )
 
     SettingsPagesStack(
-        stackState = SettingsPagesStackState(activeInnerPage, activeSubPage, innerOffsetX, subOffsetX, widthPx),
+        stackState =
+            SettingsPagesStackState(
+                activeInnerPage = activeInnerPage,
+                activeSubPage = activeSubPage,
+                activeThirdPage = activeThirdPage,
+                innerOffsetX = innerOffsetX,
+                subOffsetX = subOffsetX,
+                thirdOffsetX = thirdOffsetX,
+                widthPx = widthPx,
+            ),
         pageStates = pageStates,
         uiState = uiState,
         onEvent = onEvent,
@@ -157,15 +182,30 @@ internal fun SettingsScaffold(
 private fun SettingsPage.levelOnePage(): SettingsPage? =
     when (this) {
         SettingsPage.MAIN -> null
-        SettingsPage.CLOUD_ACCOUNT, SettingsPage.CLOUD_DEVICES -> SettingsPage.CLOUD_ACCOUNT
+
+        SettingsPage.CLOUD_ACCOUNT,
+        SettingsPage.CLOUD_DEVICES,
+        SettingsPage.CLOUD_ACTIVITY,
+        SettingsPage.CLOUD_RAW_LOGS,
+        -> SettingsPage.CLOUD_ACCOUNT
+
         SettingsPage.FEATURE_FLAGS -> SettingsPage.FEATURE_FLAGS
+    }
+
+private fun SettingsPage.levelTwoPage(): SettingsPage? =
+    when (this) {
+        SettingsPage.CLOUD_DEVICES -> SettingsPage.CLOUD_DEVICES
+        SettingsPage.CLOUD_ACTIVITY, SettingsPage.CLOUD_RAW_LOGS -> SettingsPage.CLOUD_ACTIVITY
+        else -> null
     }
 
 private data class SettingsPagesStackState(
     val activeInnerPage: SettingsPage?,
     val activeSubPage: SettingsPage?,
+    val activeThirdPage: SettingsPage?,
     val innerOffsetX: Animatable<Float, *>,
     val subOffsetX: Animatable<Float, *>,
+    val thirdOffsetX: Animatable<Float, *>,
     val widthPx: Float,
 )
 
@@ -214,7 +254,15 @@ private fun SettingsPagesStack(
         }
         stackState.activeSubPage?.let { shownSub ->
             SlidingOverlayLayer(offsetX = stackState.subOffsetX) {
-                renderPage(shownSub, Modifier)
+                renderPage(
+                    shownSub,
+                    underlayModifier(stackState.activeThirdPage, stackState.thirdOffsetX, stackState.widthPx),
+                )
+            }
+        }
+        stackState.activeThirdPage?.let { shownThird ->
+            SlidingOverlayLayer(offsetX = stackState.thirdOffsetX) {
+                renderPage(shownThird, Modifier)
             }
         }
     }
@@ -281,20 +329,18 @@ private fun SettingsPageContent(
             }
         }
 
-        SettingsPage.CLOUD_ACCOUNT -> {
-            CloudAccountSettingsPage(
-                uiState = uiState,
-                onPageChange = onPageChange,
-                modifier = modifier,
-            )
-        }
-
-        SettingsPage.CLOUD_DEVICES -> {
-            CloudDevicesSettingsPage(
-                uiState = uiState,
-                onPageChange = onPageChange,
-                modifier = modifier,
-            )
+        SettingsPage.CLOUD_ACCOUNT,
+        SettingsPage.CLOUD_DEVICES,
+        SettingsPage.CLOUD_ACTIVITY,
+        SettingsPage.CLOUD_RAW_LOGS,
+        -> {
+            when (page) {
+                SettingsPage.CLOUD_ACCOUNT -> CloudAccountSettingsPage(uiState, onPageChange, modifier)
+                SettingsPage.CLOUD_DEVICES -> CloudDevicesSettingsPage(uiState, onPageChange, modifier)
+                SettingsPage.CLOUD_ACTIVITY -> CloudActivitySettingsPage(uiState, onPageChange, modifier)
+                SettingsPage.CLOUD_RAW_LOGS -> CloudRawLogsSettingsPage(uiState, onPageChange, modifier)
+                else -> Unit
+            }
         }
 
         SettingsPage.FEATURE_FLAGS -> {
@@ -325,6 +371,7 @@ private fun CloudAccountSettingsPage(
         ) { padding ->
             CloudAccountScreen(
                 onOpenDevices = { onPageChange(SettingsPage.CLOUD_DEVICES) },
+                onOpenActivity = { onPageChange(SettingsPage.CLOUD_ACTIVITY) },
                 modifier = Modifier.padding(padding),
             )
         }

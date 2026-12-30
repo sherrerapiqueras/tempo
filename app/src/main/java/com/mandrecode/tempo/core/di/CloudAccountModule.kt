@@ -3,14 +3,17 @@ package com.mandrecode.tempo.core.di
 import com.mandrecode.tempo.BuildConfig
 import com.mandrecode.tempo.features.cloud.data.repository.CloudAccountAuthenticatedExecutor
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudAccountMetadataStore
+import com.mandrecode.tempo.features.cloud.domain.repository.CloudActivityLogStore
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudAuthenticatedExecutor
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudCredentialStore
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudSecretTransferStore
 import com.mandrecode.tempo.infrastructure.cloud.BlockStoreCloudSecretTransferStore
 import com.mandrecode.tempo.infrastructure.cloud.BlockStoreGateway
+import com.mandrecode.tempo.infrastructure.cloud.CloudNetworkActivityInterceptor
 import com.mandrecode.tempo.infrastructure.cloud.KeystoreCloudCredentialStore
 import com.mandrecode.tempo.infrastructure.cloud.PlayServicesBlockStoreGateway
 import com.mandrecode.tempo.infrastructure.cloud.SharedPrefsCloudAccountMetadataStore
+import com.mandrecode.tempo.infrastructure.cloud.SharedPrefsCloudActivityLogStore
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -48,6 +51,10 @@ abstract class CloudAccountModule {
 
     @Binds
     @Singleton
+    abstract fun bindCloudActivityLogStore(impl: SharedPrefsCloudActivityLogStore): CloudActivityLogStore
+
+    @Binds
+    @Singleton
     abstract fun bindBlockStoreGateway(impl: PlayServicesBlockStoreGateway): BlockStoreGateway
 
     @Binds
@@ -64,11 +71,12 @@ abstract class CloudAccountModule {
 
         @Provides
         @Singleton
-        fun provideCloudHttpClient(): HttpClient =
+        fun provideCloudHttpClient(activityInterceptor: CloudNetworkActivityInterceptor): HttpClient =
             HttpClient(OkHttp) {
                 expectSuccess = false
                 followRedirects = false
                 engine {
+                    addInterceptor(activityInterceptor)
                     config {
                         retryOnConnectionFailure(false)
                     }
