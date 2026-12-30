@@ -3,8 +3,10 @@ package com.mandrecode.tempo.features.cloud.data.repository
 import com.mandrecode.tempo.features.cloud.domain.model.CachedCloudAccountMetadata
 import com.mandrecode.tempo.features.cloud.domain.model.CloudAccount
 import com.mandrecode.tempo.features.cloud.domain.model.CloudDevice
+import com.mandrecode.tempo.features.cloud.domain.model.CloudLogLevel
 import com.mandrecode.tempo.features.cloud.domain.model.IdentityProvider
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudAccountMetadataStore
+import com.mandrecode.tempo.features.cloud.domain.repository.CloudActivityLogStore
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudCredentialStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +28,7 @@ internal class CloudAccountMetadataCache(
     private val refreshMutex: Mutex,
     private val clock: Clock,
     initialAccountId: String?,
+    private val activityLogStore: CloudActivityLogStore = NoOpCloudActivityLogStore(),
 ) {
     private val _state = MutableStateFlow(initialAccountId?.let { metadataStore.read(it) })
     val state: StateFlow<CachedCloudAccountMetadata?> = _state.asStateFlow()
@@ -37,14 +40,29 @@ internal class CloudAccountMetadataCache(
         val previousAccountId = currentAccountFlow.value?.accountId
         if (newAccount == null) {
             metadataStore.clear()
+            if (previousAccountId != null) {
+                activityLogStore.clear()
+            }
             _state.value = null
         } else if (previousAccountId != newAccount.accountId) {
             if (previousAccountId != null) {
                 metadataStore.clear()
+                activityLogStore.clear()
             }
             _state.value = metadataStore.read(newAccount.accountId)
         }
         currentAccountFlow.value = newAccount
+    }
+
+    fun clearActivityLog() {
+        activityLogStore.clear()
+    }
+
+    fun logEvent(
+        level: CloudLogLevel,
+        message: String,
+    ) {
+        activityLogStore.recordAppLog(level = level, tag = "CloudAccount", message = message)
     }
 
     fun replaceLinkedProvidersLocked(

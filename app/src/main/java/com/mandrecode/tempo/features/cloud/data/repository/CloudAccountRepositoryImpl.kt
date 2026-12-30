@@ -13,6 +13,7 @@ import com.mandrecode.tempo.features.cloud.domain.model.CloudAccountSummary
 import com.mandrecode.tempo.features.cloud.domain.model.CloudCredential
 import com.mandrecode.tempo.features.cloud.domain.model.CloudDevice
 import com.mandrecode.tempo.features.cloud.domain.model.CloudError
+import com.mandrecode.tempo.features.cloud.domain.model.CloudLogLevel
 import com.mandrecode.tempo.features.cloud.domain.model.CloudRestoreState
 import com.mandrecode.tempo.features.cloud.domain.model.CloudResult
 import com.mandrecode.tempo.features.cloud.domain.model.IdentityProvider
@@ -20,6 +21,7 @@ import com.mandrecode.tempo.features.cloud.domain.model.LinkOutcome
 import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudAccountMetadataStore
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudAccountRepository
+import com.mandrecode.tempo.features.cloud.domain.repository.CloudActivityLogStore
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudCredentialStore
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudSecretTransferStore
 import com.mandrecode.tempo.infrastructure.cloud.KeystoreCloudCredentialStore
@@ -59,6 +61,7 @@ class CloudAccountRepositoryImpl internal constructor(
     private val featureFlags: FeatureFlags,
     pendingDeletePrefsProvider: () -> SharedPreferences,
     private val metadataStore: CloudAccountMetadataStore = InMemoryCloudAccountMetadataStore(),
+    private val activityLogStore: CloudActivityLogStore = NoOpCloudActivityLogStore(),
     private val clock: Clock = Clock.System,
 ) : CloudAccountRepository {
     @Inject
@@ -67,6 +70,7 @@ class CloudAccountRepositoryImpl internal constructor(
         credentialStore: CloudCredentialStore,
         secretTransferStore: CloudSecretTransferStore,
         metadataStore: CloudAccountMetadataStore,
+        activityLogStore: CloudActivityLogStore,
         hasLocalData: HasLocalDataUseCase,
         featureFlags: FeatureFlags,
         @ApplicationContext context: Context,
@@ -83,6 +87,7 @@ class CloudAccountRepositoryImpl internal constructor(
             )
         },
         metadataStore = metadataStore,
+        activityLogStore = activityLogStore,
         clock = Clock.System,
     )
 
@@ -110,6 +115,7 @@ class CloudAccountRepositoryImpl internal constructor(
             refreshMutex = refreshMutex,
             clock = clock,
             initialAccountId = initialAccount?.accountId,
+            activityLogStore = activityLogStore,
         )
     override val cachedMetadata: StateFlow<CachedCloudAccountMetadata?> = metadataCache.state
 
@@ -144,6 +150,7 @@ class CloudAccountRepositoryImpl internal constructor(
             pendingDeleteFlag = pendingDeleteFlag,
             isEnabled = { isEnabled },
             onAccountChanged = { account -> metadataCache.applyAccountChange(_currentAccount, account) },
+            onSessionCleared = { metadataCache.clearActivityLog() },
             onRestoreStateChanged = { _restoreState.value = it },
             onProtectionStatusChanged = { _transferProtectionStatus.value = it },
         )
@@ -165,6 +172,7 @@ class CloudAccountRepositoryImpl internal constructor(
                                 preserveExistingLabel = false,
                             )
                             metadataCache.replaceLinkedProvidersLocked(result.data.accountId, emptyList())
+                            metadataCache.logEvent(CloudLogLevel.INFO, "Anonymous account created")
                             _restoreState.value = CloudRestoreState.Active
                             CloudResult.Success(result.data.toAccount())
                         }
@@ -217,6 +225,7 @@ class CloudAccountRepositoryImpl internal constructor(
             if (activeAccountId != null) {
                 metadataCache.saveProvidersIfActive(activeAccountId, handled.data.linkedProviders)
             }
+            metadataCache.logEvent(CloudLogLevel.INFO, "Identity link outcome: ${handled.data.outcome.name}")
         }
         return handled
     }
@@ -253,6 +262,7 @@ class CloudAccountRepositoryImpl internal constructor(
                                 accountId = result.data.accountId,
                                 linkedProviders = listOf(IdentityProvider.GOOGLE),
                             )
+                            metadataCache.logEvent(CloudLogLevel.INFO, "Signed in with Google")
                             _restoreState.value = CloudRestoreState.Active
                             CloudResult.Success(result.data.toAccount(localDisplayLabel = normalizedLabel))
                         }
@@ -300,6 +310,7 @@ class CloudAccountRepositoryImpl internal constructor(
                             deviceId = initial.deviceId,
                         )
                     } else {
+                        metadataCache.logEvent(CloudLogLevel.INFO, "Remote device revoked")
                         metadataCache.pruneDeviceIfActive(initial.accountId, deviceId)
                     }
                 }
@@ -378,6 +389,7 @@ internal class CloudSessionExecutor(
     private val pendingDeleteFlag: PendingBlockStoreDeleteFlag,
     private val isEnabled: () -> Boolean,
     private val onAccountChanged: (CloudAccount?) -> Unit,
+    private val onSessionCleared: () -> Unit = {},
     private val onRestoreStateChanged: (CloudRestoreState) -> Unit,
     private val onProtectionStatusChanged: (TransferProtectionStatus) -> Unit,
 ) {
@@ -520,6 +532,7 @@ internal class CloudSessionExecutor(
         credentialStore.clear()
         credentialGeneration.incrementAndGet()
         onAccountChanged(null)
+        onSessionCleared()
         onRestoreStateChanged(CloudRestoreState.LocalOnly)
         // Persist the retry marker before attempting IPC so a crash mid-delete cannot resurrect
         // a dead credential from Block Store on next launch.

@@ -56,6 +56,7 @@ internal const val CLOUD_ACCOUNT_SIGN_IN_GOOGLE_BUTTON_TEST_TAG = "cloud_account
 internal const val CLOUD_ACCOUNT_DEVICES_LIST_TEST_TAG = "cloud_account_devices_list"
 internal const val CLOUD_ACCOUNT_ID_ROW_TEST_TAG = "cloud_account_id_row"
 internal const val CLOUD_ACCOUNT_TYPE_ROW_TEST_TAG = "cloud_account_type_row"
+internal const val CLOUD_ACCOUNT_ACTIVITY_ENTRY_TEST_TAG = "cloud_account_activity_entry"
 private const val DISABLED_ROW_ALPHA = 0.38f
 
 /**
@@ -119,6 +120,7 @@ fun CloudAccountContent(
     onEvent: (CloudAccountContract.UiEvent) -> Unit,
     modifier: Modifier = Modifier,
     onOpenDevices: () -> Unit = {},
+    onOpenActivity: () -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -152,6 +154,7 @@ fun CloudAccountContent(
                     isBusy = uiState.isBusy,
                     onCreateClick = { onEvent(CloudAccountContract.UiEvent.CreateAccountClicked) },
                     onSignInWithGoogleClick = { onEvent(CloudAccountContract.UiEvent.SignInWithGoogleClicked) },
+                    onOpenActivity = onOpenActivity,
                 )
             } else {
                 CloudAccountSignedInSections(
@@ -159,6 +162,7 @@ fun CloudAccountContent(
                     uiState = uiState,
                     onEvent = onEvent,
                     onOpenDevices = onOpenDevices,
+                    onOpenActivity = onOpenActivity,
                 )
             }
         }
@@ -180,12 +184,14 @@ private fun CloudAccountSignedInSections(
     uiState: CloudAccountContract.UiState,
     onEvent: (CloudAccountContract.UiEvent) -> Unit,
     onOpenDevices: () -> Unit,
+    onOpenActivity: () -> Unit,
 ) {
     CloudSyncStatusSection(
         syncStatus = uiState.syncStatus,
         isServerConfigured = uiState.isServerConfigured,
         isBusy = uiState.isBusy,
         onSyncNowClick = { onEvent(CloudAccountContract.UiEvent.SyncNowClicked) },
+        onOpenActivity = onOpenActivity,
     )
     CloudAccountDetailsSection(
         account = account,
@@ -217,6 +223,7 @@ private fun CloudAccountOptInCard(
     isBusy: Boolean,
     onCreateClick: () -> Unit,
     onSignInWithGoogleClick: () -> Unit,
+    onOpenActivity: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
         Text(
@@ -241,6 +248,18 @@ private fun CloudAccountOptInCard(
                     onClick = onSignInWithGoogleClick,
                     enabled = !isBusy,
                     modifier = Modifier.testTag(CLOUD_ACCOUNT_SIGN_IN_GOOGLE_BUTTON_TEST_TAG),
+                )
+            }
+        }
+        SettingsSection(title = stringResource(R.string.cloud_activity_transparency_section)) {
+            item {
+                SettingsItem(
+                    icon = R.drawable.ic_history,
+                    title = stringResource(R.string.cloud_activity_title),
+                    subtitle = stringResource(R.string.cloud_activity_local_only_entry_subtitle),
+                    trailingIcon = R.drawable.ic_chevron_right,
+                    onClick = onOpenActivity,
+                    modifier = Modifier.testTag(CLOUD_ACCOUNT_ACTIVITY_ENTRY_TEST_TAG),
                 )
             }
         }

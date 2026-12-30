@@ -6,8 +6,10 @@ import com.mandrecode.tempo.core.di.CloudApiBaseUrl
 import com.mandrecode.tempo.core.domain.model.FeatureFlag
 import com.mandrecode.tempo.core.domain.model.FeatureFlags
 import com.mandrecode.tempo.features.cloud.domain.model.CloudError
+import com.mandrecode.tempo.features.cloud.domain.model.CloudLogLevel
 import com.mandrecode.tempo.features.cloud.domain.model.CloudResult
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudAccountRepository
+import com.mandrecode.tempo.features.cloud.domain.repository.CloudActivityLogStore
 import com.mandrecode.tempo.features.cloud.domain.repository.CloudAuthenticatedExecutor
 import com.mandrecode.tempo.features.sync.data.diff.SparsePatchBuilder
 import com.mandrecode.tempo.features.sync.data.diff.SyncJson
@@ -58,6 +60,9 @@ class SyncEngineImpl
         private val pushPlanner = SyncPushPlanner()
         private val stateStore = SyncEngineStateStore(metaDaos, localApplier, syncScheduler)
 
+        @Inject
+        internal lateinit var activityLogStore: CloudActivityLogStore
+
         override suspend fun syncNow(trigger: SyncTrigger): SyncRunResult =
             syncMutex.withLock {
                 val account = activeAccountOrNull(featureFlags, baseUrl, cloudAccountRepository)
@@ -65,9 +70,14 @@ class SyncEngineImpl
                     syncScheduler.cancelAll()
                     SyncRunResult.Skipped
                 } else {
+                    val logger = if (::activityLogStore.isInitialized) activityLogStore else null
+                    logger?.recordAppLog(CloudLogLevel.INFO, "SyncEngine", "Sync started trigger=${trigger.name}")
                     try {
-                        executeCycle(account.accountId)
+                        executeCycle(account.accountId).also { result ->
+                            logger?.recordSyncResult(result)
+                        }
                     } catch (e: CancellationException) {
+                        logger?.recordAppLog(CloudLogLevel.WARN, "SyncEngine", "Sync cancelled")
                         withContext(NonCancellable) {
                             stateStore.resetStuckSyncing(account.accountId)
                         }
@@ -748,5 +758,41 @@ private class SyncEngineStateStore(
         private const val CODE_FORBIDDEN = "FORBIDDEN"
         private const val CODE_RATE_LIMITED = "RATE_LIMITED"
         private const val CODE_SYNC_CURSOR_EXPIRED = "SYNC_CURSOR_EXPIRED"
+    }
+}
+
+private fun CloudActivityLogStore.recordSyncResult(result: SyncRunResult) {
+    when (result) {
+        SyncRunResult.Success -> {
+            recordAppLog(CloudLogLevel.INFO, "SyncEngine", "Sync completed successfully")
+        }
+
+        SyncRunResult.Skipped -> {
+            recordAppLog(CloudLogLevel.INFO, "SyncEngine", "Sync skipped")
+        }
+
+        is SyncRunResult.RetryableFailure -> {
+            val code =
+                result.failure.errorCode
+                    ?.let { " code=$it" }
+                    .orEmpty()
+            recordAppLog(
+                CloudLogLevel.WARN,
+                "SyncEngine",
+                "Sync retryable failure kind=${result.failure.kind.name}$code",
+            )
+        }
+
+        is SyncRunResult.PermanentFailure -> {
+            val code =
+                result.failure.errorCode
+                    ?.let { " code=$it" }
+                    .orEmpty()
+            recordAppLog(
+                CloudLogLevel.ERROR,
+                "SyncEngine",
+                "Sync permanent failure kind=${result.failure.kind.name}$code",
+            )
+        }
     }
 }

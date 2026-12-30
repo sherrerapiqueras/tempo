@@ -45,10 +45,11 @@ internal fun copyTextToClipboard(
     label: String,
     value: String,
     copiedToastMessage: String,
+    showLegacyToast: Boolean = true,
 ) {
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
     clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+    if (showLegacyToast && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
         Toast.makeText(context, copiedToastMessage, Toast.LENGTH_SHORT).show()
     }
 }

@@ -5,10 +5,14 @@ import com.mandrecode.tempo.core.domain.model.FeatureFlag
 import com.mandrecode.tempo.core.domain.model.FeatureFlags
 import com.mandrecode.tempo.features.backup.domain.usecase.HasLocalDataUseCase
 import com.mandrecode.tempo.features.cloud.data.remote.CloudAccountApiClient
+import com.mandrecode.tempo.features.cloud.domain.model.CloudActivitySnapshot
 import com.mandrecode.tempo.features.cloud.domain.model.CloudCredential
 import com.mandrecode.tempo.features.cloud.domain.model.CloudDevice
+import com.mandrecode.tempo.features.cloud.domain.model.CloudLogLevel
+import com.mandrecode.tempo.features.cloud.domain.model.CloudNetworkActivityEntry
 import com.mandrecode.tempo.features.cloud.domain.model.CloudResult
 import com.mandrecode.tempo.features.cloud.domain.model.IdentityProvider
+import com.mandrecode.tempo.features.cloud.domain.repository.CloudActivityLogStore
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -20,6 +24,8 @@ import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import io.mockk.coEvery
 import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Before
@@ -55,7 +61,10 @@ class CloudAccountMetadataCacheRepositoryTest {
         hasLocalData = mockk { coEvery { this@mockk.invoke() } returns true }
     }
 
-    private fun createRepo(mockEngine: MockEngine): CloudAccountRepositoryImpl {
+    private fun createRepo(
+        mockEngine: MockEngine,
+        activityLogStore: CloudActivityLogStore = NoOpCloudActivityLogStore(),
+    ): CloudAccountRepositoryImpl {
         val client =
             HttpClient(mockEngine) {
                 expectSuccess = false
@@ -71,6 +80,7 @@ class CloudAccountMetadataCacheRepositoryTest {
             featureFlags = FeatureFlags.of(FeatureFlag.CLOUD_ACCOUNT to true),
             pendingDeletePrefsProvider = { InMemorySharedPreferences() },
             metadataStore = metadataStore,
+            activityLogStore = activityLogStore,
             clock = fixedClock,
         )
     }
@@ -180,4 +190,75 @@ class CloudAccountMetadataCacheRepositoryTest {
             assertThat(repo.cachedMetadata.value?.accountId).isEqualTo("acc-2")
             assertThat(repo.cachedMetadata.value?.devices).isEmpty()
         }
+
+    @Test
+    fun givenLocalOnlyMode_whenCheckSecretRestoreRuns_thenDoesNotClearActivityLog() =
+        runTest {
+            credentialStore = FakeCredentialStore(stored = null)
+            val activityLog = CountingActivityLogStore()
+            val repo = createRepo(MockEngine { error("No network call expected") }, activityLog)
+
+            repo.checkSecretRestore()
+
+            assertThat(activityLog.clearCount).isEqualTo(0)
+        }
+
+    @Test
+    fun givenSignedInOrLocalAccount_whenClearCloudAccountCalled_thenClearsActivityLog() =
+        runTest {
+            credentialStore = FakeCredentialStore(stored = null)
+            val activityLog = CountingActivityLogStore()
+            val repo = createRepo(MockEngine { error("No network call expected") }, activityLog)
+
+            repo.clearCloudAccount()
+
+            assertThat(activityLog.clearCount).isEqualTo(1)
+        }
+
+    @Test
+    fun givenAccountOneLogs_whenSignedInToAccountTwo_thenClearsActivityLog() =
+        runTest {
+            val activityLog = CountingActivityLogStore()
+            val engine =
+                MockEngine { request ->
+                    if (request.url.encodedPath == "/v1/auth/sign-in") {
+                        respond(
+                            content =
+                                """{"accountId":"acc-2","deviceId":"dev-9",""" +
+                                    """"accessToken":"access-2","refreshToken":"refresh-2",""" +
+                                    """"tokenType":"Bearer","expiresAt":"2027-01-01T00:00:00Z"}""",
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                        )
+                    } else {
+                        error("Unexpected request: ${request.url}")
+                    }
+                }
+            val repo = createRepo(engine, activityLog)
+
+            val result = repo.signInWithGoogle(idToken = "id-token", displayLabel = "Test", nonce = null)
+
+            assertThat(result).isInstanceOf(CloudResult.Success::class.java)
+            assertThat(activityLog.clearCount).isEqualTo(1)
+        }
+}
+
+private class CountingActivityLogStore : CloudActivityLogStore {
+    var clearCount: Int = 0
+        private set
+
+    private val _activity = MutableStateFlow(CloudActivitySnapshot())
+    override val activity: StateFlow<CloudActivitySnapshot> = _activity
+
+    override fun recordNetworkActivity(entry: CloudNetworkActivityEntry) = Unit
+
+    override fun recordAppLog(
+        level: CloudLogLevel,
+        tag: String,
+        message: String,
+    ) = Unit
+
+    override fun clear() {
+        clearCount++
+    }
 }

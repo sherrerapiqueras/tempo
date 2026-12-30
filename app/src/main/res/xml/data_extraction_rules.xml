@@ -41,6 +41,8 @@
         <exclude domain="sharedpref" path="tempo_cloud_secret_prefs.xml"/>
         <!-- Cloud account metadata cache (#696): keep device lists and provider status local to this device. -->
         <exclude domain="sharedpref" path="tempo_cloud_metadata_prefs.xml"/>
+        <!-- Cloud network activity & sanitized logs (#697): keep activity history local to this device. -->
+        <exclude domain="sharedpref" path="tempo_cloud_activity_log_prefs.xml"/>
         <!-- Debug feature flag overrides should stay local to the device where they were set. -->
         <exclude domain="sharedpref" path="feature_flag_overrides.xml"/>
     </cloud-backup>
@@ -74,6 +76,8 @@
         <exclude domain="sharedpref" path="tempo_cloud_secret_prefs.xml"/>
         <!-- Cloud account metadata cache (#696): keep device lists and provider status local to this device. -->
         <exclude domain="sharedpref" path="tempo_cloud_metadata_prefs.xml"/>
+        <!-- Cloud network activity & sanitized logs (#697): keep activity history local to this device. -->
+        <exclude domain="sharedpref" path="tempo_cloud_activity_log_prefs.xml"/>
         <!-- Debug feature flag overrides should stay local to the device where they were set. -->
         <exclude domain="sharedpref" path="feature_flag_overrides.xml"/>
     </device-transfer>
