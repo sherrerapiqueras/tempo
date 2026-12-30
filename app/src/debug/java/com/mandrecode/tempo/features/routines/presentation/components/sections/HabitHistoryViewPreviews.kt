@@ -319,6 +319,36 @@ private fun HabitHistoryView_BottomSheetRowContext() {
     )
 }
 
+@Preview(name = "Light – Recovering Short Row", showBackground = true, device = "id:pixel_9")
+@Preview(
+    name = "Dark – Recovering Short Row",
+    showBackground = true,
+    device = "id:pixel_9",
+    uiMode = Configuration.UI_MODE_NIGHT_YES,
+)
+@Composable
+private fun HabitHistoryView_RecoveringShortRow() {
+    BottomSheetRowHistoryPreview(
+        completionHistory = PREVIEW_TODAY.minus(DatePeriod(days = 2)).toString(),
+        createdDate = PREVIEW_TODAY.minus(DatePeriod(days = 2)),
+    )
+}
+
+@Preview(name = "Light – Recovering Full Row", showBackground = true, device = "id:pixel_9")
+@Preview(
+    name = "Dark – Recovering Full Row",
+    showBackground = true,
+    device = "id:pixel_9",
+    uiMode = Configuration.UI_MODE_NIGHT_YES,
+)
+@Composable
+private fun HabitHistoryView_RecoveringFullRow() {
+    BottomSheetRowHistoryPreview(
+        completionHistory = buildHistoryForDaysAgo(20 downTo 2),
+        createdDate = PREVIEW_FULL_WINDOW_CREATED_DATE,
+    )
+}
+
 @Composable
 private fun BottomSheetRowHistoryPreview(
     completionHistory: String,

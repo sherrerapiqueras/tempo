@@ -340,6 +340,125 @@ class HabitHistoryViewTest {
     }
 
     @Test
+    fun rendersRecoveringLabelOnSingleLine_whenFewDotsLeaveRoomInBottomSheetRow() {
+        // 3-day habit: completed 2 days ago, missed yesterday, today still open.
+        val history = "2026-02-22"
+        val createdDate = LocalDate(2026, 2, 22)
+
+        composeTestRule.setContent {
+            TempoTheme {
+                Row(
+                    modifier =
+                        Modifier
+                            .width(360.dp)
+                            .padding(horizontal = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(modifier = Modifier.width(48.dp))
+                    Box(modifier = Modifier.weight(1f)) {
+                        HabitHistoryView(
+                            completionHistory = history,
+                            createdDate = createdDate,
+                            modifier = Modifier.fillMaxWidth(),
+                            today = fixedToday,
+                        )
+                    }
+                }
+            }
+        }
+
+        val labelNode = composeTestRule.onNodeWithText("keep going!", substring = true)
+        labelNode.assertIsDisplayed()
+        val textLayouts = mutableListOf<TextLayoutResult>()
+        labelNode
+            .fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult]
+            .action
+            ?.invoke(textLayouts)
+        assertThat(textLayouts).isNotEmpty()
+        val layout = textLayouts.first()
+        assertThat(layout.lineCount).isEqualTo(1)
+        assertThat(layout.hasVisualOverflow).isFalse()
+    }
+
+    @Test
+    fun hugsWrappedRecoveringLabelWithoutOverflow_inFullHistoryRow() {
+        val createdDate = LocalDate(2026, 1, 1)
+        // Yesterday (Feb 23) missed, 19 prior days completed -> recovering copy on full 21-day window.
+        val history =
+            (20 downTo 2).joinToString(",") { daysAgo ->
+                LocalDate.fromEpochDays((fixedToday.toEpochDays() - daysAgo).toInt()).toString()
+            }
+        val historySlotTag = "history_slot"
+        lateinit var density: Density
+
+        composeTestRule.setContent {
+            density = LocalDensity.current
+            TempoTheme {
+                Row(
+                    modifier =
+                        Modifier
+                            .width(360.dp)
+                            .padding(horizontal = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(modifier = Modifier.width(48.dp))
+                    Box(
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .testTag(historySlotTag),
+                    ) {
+                        HabitHistoryView(
+                            completionHistory = history,
+                            createdDate = createdDate,
+                            modifier = Modifier.fillMaxWidth(),
+                            today = fixedToday,
+                        )
+                    }
+                }
+            }
+        }
+
+        val labelNode = composeTestRule.onNodeWithText("keep going!", substring = true)
+        labelNode.assertIsDisplayed()
+        val textLayouts = mutableListOf<TextLayoutResult>()
+        labelNode
+            .fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult]
+            .action
+            ?.invoke(textLayouts)
+        assertThat(textLayouts).isNotEmpty()
+        val layout = textLayouts.first()
+        assertThat(layout.lineCount).isGreaterThan(1)
+        assertThat(layout.hasVisualOverflow).isFalse()
+
+        val widestLinePx =
+            (0 until layout.lineCount).maxOf { line ->
+                layout.getLineRight(line) - layout.getLineLeft(line)
+            }
+        val horizontalPaddingPx = with(density) { 20.dp.toPx() }
+        val streakPillWidth =
+            composeTestRule
+                .onNodeWithTag(HABIT_HISTORY_STREAK_PILL_TEST_TAG)
+                .fetchSemanticsNode()
+                .boundsInRoot
+                .width
+        val historySlotWidth =
+            composeTestRule
+                .onNodeWithTag(historySlotTag)
+                .fetchSemanticsNode()
+                .boundsInRoot
+                .width
+        val maxLabelWidthPx = (historySlotWidth - with(density) { 4.dp.toPx() }) / 2f
+        val toggleHeadroomPx = with(density) { 8.dp.toPx() }
+        // Pill stays tightly sized near the widest wrapped line (accounting for the
+        // 1-line toggled candidate "20 day streak") rather than bloating to the 50% cap.
+        assertThat(streakPillWidth).isAtMost(widestLinePx + horizontalPaddingPx + toggleHeadroomPx)
+        assertThat(streakPillWidth).isLessThan(maxLabelWidthPx - toggleHeadroomPx)
+    }
+
+    @Test
     fun keepsDotsVisibleAndStreakPillBounded_inBottomSheetRowContext() {
         val createdDate = LocalDate(2026, 1, 1)
         val fullWindowHistory =

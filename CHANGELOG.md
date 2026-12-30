@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.28.0](https://github.com/sherrerapiqueras/tempo/compare/v1.27.2...v1.28.0) (2026-12-30)
+
+
+### Features
+
+* **#294:** implement Android sync engine ([#692](https://github.com/sherrerapiqueras/tempo/issues/692)) ([e961ac4](https://github.com/sherrerapiqueras/tempo/commit/e961ac48aed57ab191616052971c894174bff911)), refs [#294](https://github.com/sherrerapiqueras/tempo/issues/294)
+* **#295:** implement cloud sync settings and account management UI ([#695](https://github.com/sherrerapiqueras/tempo/issues/695)) ([e866455](https://github.com/sherrerapiqueras/tempo/commit/e866455045595fc0ac3b1cacf68c1db95f7ce6b8)), refs [#295](https://github.com/sherrerapiqueras/tempo/issues/295)
+* **#659:** add client sync prerequisites (rank, spawnEpoch, post-sync undo) ([#689](https://github.com/sherrerapiqueras/tempo/issues/689)) ([0369e61](https://github.com/sherrerapiqueras/tempo/commit/0369e613b5a84f3a90e632f8aaa33c132258a490)), refs [#659](https://github.com/sherrerapiqueras/tempo/issues/659)
+* **#696:** cache cloud account metadata for offline resilience ([#699](https://github.com/sherrerapiqueras/tempo/issues/699)) ([ae8e45e](https://github.com/sherrerapiqueras/tempo/commit/ae8e45e6b312a27da6723693fb872430d9fb6777)), refs [#696](https://github.com/sherrerapiqueras/tempo/issues/696)
+* **#697:** add cloud network activity history and sanitized raw log viewer ([#700](https://github.com/sherrerapiqueras/tempo/issues/700)) ([4cb46d4](https://github.com/sherrerapiqueras/tempo/commit/4cb46d4d12bf61039dc3338719f708e638b9769e)), refs [#697](https://github.com/sherrerapiqueras/tempo/issues/697)
+* **#702:** sort unplanned tasks in planning sheet by priority ([#703](https://github.com/sherrerapiqueras/tempo/issues/703)) ([cf2d9eb](https://github.com/sherrerapiqueras/tempo/commit/cf2d9eb2ba7ee8cfe561112bbcc1236fe1830ff7)), refs [#702](https://github.com/sherrerapiqueras/tempo/issues/702)
+
+
+### Bug Fixes
+
+* prevent awkward wrapping and dead space in recovering streak pill ([#705](https://github.com/sherrerapiqueras/tempo/issues/705)) ([95773f3](https://github.com/sherrerapiqueras/tempo/commit/95773f37cf56c8b82fc6ca57d848c49e7a06d652))
+
 ## [1.27.2](https://github.com/sherrerapiqueras/tempo/compare/v1.27.1...v1.27.2) (2026-12-28)
 
 
