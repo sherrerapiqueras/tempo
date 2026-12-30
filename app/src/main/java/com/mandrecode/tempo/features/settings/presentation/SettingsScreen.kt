@@ -159,6 +159,7 @@ internal fun SettingsScaffold(
     SettingsPagesStack(
         stackState =
             SettingsPagesStackState(
+                foregroundPage = page,
                 activeInnerPage = activeInnerPage,
                 activeSubPage = activeSubPage,
                 activeThirdPage = activeThirdPage,
@@ -200,6 +201,7 @@ private fun SettingsPage.levelTwoPage(): SettingsPage? =
     }
 
 private data class SettingsPagesStackState(
+    val foregroundPage: SettingsPage,
     val activeInnerPage: SettingsPage?,
     val activeSubPage: SettingsPage?,
     val activeThirdPage: SettingsPage?,
@@ -227,6 +229,7 @@ private fun SettingsPagesStack(
         pageStates.SaveableStateProvider(page) {
             SettingsPageContent(
                 page = page,
+                isForeground = page == stackState.foregroundPage,
                 uiState = uiState,
                 onEvent = onEvent,
                 showBackButton = showBackButton,
@@ -296,6 +299,7 @@ private fun InnerPagePredictiveBackHandler(
 @Composable
 private fun SettingsPageContent(
     page: SettingsPage,
+    isForeground: Boolean,
     uiState: SettingsContract.UiState,
     onEvent: (SettingsContract.UiEvent) -> Unit,
     showBackButton: Boolean,
@@ -329,18 +333,20 @@ private fun SettingsPageContent(
             }
         }
 
-        SettingsPage.CLOUD_ACCOUNT,
-        SettingsPage.CLOUD_DEVICES,
-        SettingsPage.CLOUD_ACTIVITY,
-        SettingsPage.CLOUD_RAW_LOGS,
-        -> {
-            when (page) {
-                SettingsPage.CLOUD_ACCOUNT -> CloudAccountSettingsPage(uiState, onPageChange, modifier)
-                SettingsPage.CLOUD_DEVICES -> CloudDevicesSettingsPage(uiState, onPageChange, modifier)
-                SettingsPage.CLOUD_ACTIVITY -> CloudActivitySettingsPage(uiState, onPageChange, modifier)
-                SettingsPage.CLOUD_RAW_LOGS -> CloudRawLogsSettingsPage(uiState, onPageChange, modifier)
-                else -> Unit
-            }
+        SettingsPage.CLOUD_ACCOUNT -> {
+            CloudAccountSettingsPage(uiState, onPageChange, modifier)
+        }
+
+        SettingsPage.CLOUD_DEVICES -> {
+            CloudDevicesSettingsPage(uiState, onPageChange, modifier)
+        }
+
+        SettingsPage.CLOUD_ACTIVITY -> {
+            CloudActivitySettingsPage(uiState, isForeground, onPageChange, modifier)
+        }
+
+        SettingsPage.CLOUD_RAW_LOGS -> {
+            CloudRawLogsSettingsPage(uiState, isForeground, onPageChange, modifier)
         }
 
         SettingsPage.FEATURE_FLAGS -> {

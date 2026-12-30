@@ -1,5 +1,6 @@
 package com.mandrecode.tempo.features.settings.presentation
 
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -25,11 +26,13 @@ import com.mandrecode.tempo.features.cloud.presentation.copyTextToClipboard
 @Composable
 internal fun CloudActivitySettingsPage(
     uiState: SettingsContract.UiState,
+    isForeground: Boolean,
     onPageChange: (SettingsPage) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (uiState.isCloudAccountAvailable) {
         CloudActivityPageContent(
+            isForeground = isForeground,
             onBackClick = { onPageChange(SettingsPage.CLOUD_ACCOUNT) },
             onOpenRawLogs = { onPageChange(SettingsPage.CLOUD_RAW_LOGS) },
             modifier = modifier,
@@ -43,11 +46,13 @@ internal fun CloudActivitySettingsPage(
 @Composable
 internal fun CloudRawLogsSettingsPage(
     uiState: SettingsContract.UiState,
+    isForeground: Boolean,
     onPageChange: (SettingsPage) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (uiState.isCloudAccountAvailable) {
         CloudRawLogsPageContent(
+            isForeground = isForeground,
             onBackClick = { onPageChange(SettingsPage.CLOUD_ACTIVITY) },
             modifier = modifier,
         )
@@ -59,6 +64,7 @@ internal fun CloudRawLogsSettingsPage(
 
 @Composable
 private fun CloudActivityPageContent(
+    isForeground: Boolean,
     onBackClick: () -> Unit,
     onOpenRawLogs: () -> Unit,
     modifier: Modifier = Modifier,
@@ -68,7 +74,8 @@ private fun CloudActivityPageContent(
     val snackbarHostState = remember { SnackbarHostState() }
     val clearedMessage = stringResource(R.string.cloud_activity_cleared_message)
 
-    LaunchedEffect(activityViewModel) {
+    LaunchedEffect(activityViewModel, isForeground) {
+        if (!isForeground) return@LaunchedEffect
         activityViewModel.uiEffect.collect { effect ->
             if (effect is CloudActivityContract.UiEffect.LogCleared) {
                 snackbarHostState.showSnackbar(clearedMessage)
@@ -96,7 +103,7 @@ private fun CloudActivityPageContent(
         modifier = modifier,
     ) { padding ->
         CloudActivityContent(
-            uiState = activityState,
+            uiState = if (isForeground) activityState else activityState.copy(showClearConfirmDialog = false),
             onEvent = activityViewModel::onEvent,
             onOpenRawLogs = onOpenRawLogs,
             snackbarHostState = snackbarHostState,
@@ -107,6 +114,7 @@ private fun CloudActivityPageContent(
 
 @Composable
 private fun CloudRawLogsPageContent(
+    isForeground: Boolean,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     activityViewModel: CloudActivityViewModel = viewModel(),
@@ -118,7 +126,8 @@ private fun CloudRawLogsPageContent(
     val copiedMessage = stringResource(R.string.cloud_raw_logs_copied_message)
     val clearedMessage = stringResource(R.string.cloud_activity_cleared_message)
 
-    LaunchedEffect(activityViewModel) {
+    LaunchedEffect(activityViewModel, isForeground) {
+        if (!isForeground) return@LaunchedEffect
         activityViewModel.uiEffect.collect { effect ->
             when (effect) {
                 is CloudActivityContract.UiEffect.CopyToClipboard -> {
@@ -127,6 +136,7 @@ private fun CloudRawLogsPageContent(
                         label = copyLabel,
                         value = effect.text,
                         copiedToastMessage = copiedMessage,
+                        showLegacyToast = false,
                     )
                     snackbarHostState.showSnackbar(copiedMessage)
                 }
@@ -145,31 +155,40 @@ private fun CloudRawLogsPageContent(
         onBackClick = onBackClick,
         actions = {
             if (!activityState.snapshot.isEmpty) {
-                IconButton(
-                    onClick = { activityViewModel.onEvent(CloudActivityContract.UiEvent.CopyRawLogClicked) },
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_content_copy),
-                        contentDescription = stringResource(R.string.cloud_raw_logs_copy_action),
-                    )
-                }
-                IconButton(
-                    onClick = { activityViewModel.onEvent(CloudActivityContract.UiEvent.ClearClicked) },
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_delete_forever),
-                        contentDescription = stringResource(R.string.cloud_activity_clear_action),
-                    )
-                }
+                CloudRawLogsTopBarActions(
+                    onCopyClick = { activityViewModel.onEvent(CloudActivityContract.UiEvent.CopyRawLogClicked) },
+                    onClearClick = { activityViewModel.onEvent(CloudActivityContract.UiEvent.ClearClicked) },
+                )
             }
         },
         modifier = modifier,
     ) { padding ->
         CloudRawLogsContent(
-            uiState = activityState,
+            uiState = if (isForeground) activityState else activityState.copy(showClearConfirmDialog = false),
             onEvent = activityViewModel::onEvent,
             snackbarHostState = snackbarHostState,
             modifier = Modifier.padding(padding),
         )
+    }
+}
+
+@Composable
+private fun CloudRawLogsTopBarActions(
+    onCopyClick: () -> Unit,
+    onClearClick: () -> Unit,
+) {
+    Row {
+        IconButton(onClick = onCopyClick) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_content_copy),
+                contentDescription = stringResource(R.string.cloud_raw_logs_copy_action),
+            )
+        }
+        IconButton(onClick = onClearClick) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_delete_forever),
+                contentDescription = stringResource(R.string.cloud_activity_clear_action),
+            )
+        }
     }
 }

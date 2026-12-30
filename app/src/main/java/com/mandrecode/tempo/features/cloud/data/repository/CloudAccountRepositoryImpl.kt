@@ -150,6 +150,7 @@ class CloudAccountRepositoryImpl internal constructor(
             pendingDeleteFlag = pendingDeleteFlag,
             isEnabled = { isEnabled },
             onAccountChanged = { account -> metadataCache.applyAccountChange(_currentAccount, account) },
+            onSessionCleared = { metadataCache.clearActivityLog() },
             onRestoreStateChanged = { _restoreState.value = it },
             onProtectionStatusChanged = { _transferProtectionStatus.value = it },
         )
@@ -388,6 +389,7 @@ internal class CloudSessionExecutor(
     private val pendingDeleteFlag: PendingBlockStoreDeleteFlag,
     private val isEnabled: () -> Boolean,
     private val onAccountChanged: (CloudAccount?) -> Unit,
+    private val onSessionCleared: () -> Unit = {},
     private val onRestoreStateChanged: (CloudRestoreState) -> Unit,
     private val onProtectionStatusChanged: (TransferProtectionStatus) -> Unit,
 ) {
@@ -530,6 +532,7 @@ internal class CloudSessionExecutor(
         credentialStore.clear()
         credentialGeneration.incrementAndGet()
         onAccountChanged(null)
+        onSessionCleared()
         onRestoreStateChanged(CloudRestoreState.LocalOnly)
         // Persist the retry marker before attempting IPC so a crash mid-delete cannot resurrect
         // a dead credential from Block Store on next launch.

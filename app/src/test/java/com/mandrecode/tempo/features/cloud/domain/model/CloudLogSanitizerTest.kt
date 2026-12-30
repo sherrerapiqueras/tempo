@@ -95,4 +95,56 @@ class CloudLogSanitizerTest {
         assertThat(exported.lines()[0]).contains("[APP/INFO] SyncEngine: Sync started")
         assertThat(exported.lines()[1]).contains("[HTTP] GET /v1/sync/pull -> 200 (45ms) res=128B cid=cid-1")
     }
+
+    @Test
+    fun givenQuotedAndSnakeCaseSecretsBasicAuthAndUuids_whenSanitized_thenRedactsAll() {
+        val raw =
+            """{"access_token":"accSec99","refresh_token":"refSec88","api_key":"keySec77"} """ +
+                "Basic dXNlcjpwYXNz account=99999999-8888-7777-6666-555555555555"
+        val clean = CloudLogSanitizer.sanitizeLogMessage(raw)
+
+        assertThat(clean).doesNotContain("accSec99")
+        assertThat(clean).doesNotContain("refSec88")
+        assertThat(clean).doesNotContain("keySec77")
+        assertThat(clean).doesNotContain("dXNlcjpwYXNz")
+        assertThat(clean).doesNotContain("99999999-8888-7777-6666-555555555555")
+        assertThat(clean).contains("Basic [REDACTED]")
+        assertThat(clean).contains("[REDACTED_ID]")
+        assertThat(CloudLogSanitizer.sanitizePath("/v1/account/devices/abc-123/sessions"))
+            .isEqualTo("/v1/account/devices/{id}/sessions")
+    }
+
+    @Test
+    fun givenNetworkAndAppEntries_whenFormattedIndividually_thenMatchesRawExportFormat() {
+        val t = Instant.parse("2026-12-30T10:00:00Z")
+        val net =
+            CloudNetworkActivityEntry(
+                id = "n1",
+                timestamp = t,
+                operation = CloudOperationType.SYNC_PUSH,
+                direction = CloudActivityDirection.OUTBOUND,
+                method = "POST",
+                sanitizedPath = "/v1/sync/push",
+                statusCode = 200,
+                outcome = CloudRequestOutcome.SUCCESS,
+                durationMs = 30,
+                requestBytes = 64,
+                responseBytes = 32,
+                correlationId = "cid-2",
+                errorSummary = null,
+            )
+        val app =
+            CloudAppLogEntry(
+                id = "a1",
+                timestamp = t,
+                level = CloudLogLevel.WARN,
+                tag = "SyncEngine",
+                message = "Retry scheduled",
+            )
+
+        assertThat(CloudLogSanitizer.formatNetworkEntryLine(net))
+            .isEqualTo("2026-12-30T10:00:00Z [HTTP] POST /v1/sync/push -> 200 (30ms) req=64B res=32B cid=cid-2")
+        assertThat(CloudLogSanitizer.formatAppLogLine(app))
+            .isEqualTo("2026-12-30T10:00:00Z [APP/WARN] SyncEngine: Retry scheduled")
+    }
 }

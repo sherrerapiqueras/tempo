@@ -40,15 +40,22 @@ internal class CloudAccountMetadataCache(
         val previousAccountId = currentAccountFlow.value?.accountId
         if (newAccount == null) {
             metadataStore.clear()
-            activityLogStore.clear()
+            if (previousAccountId != null) {
+                activityLogStore.clear()
+            }
             _state.value = null
         } else if (previousAccountId != newAccount.accountId) {
             if (previousAccountId != null) {
                 metadataStore.clear()
+                activityLogStore.clear()
             }
             _state.value = metadataStore.read(newAccount.accountId)
         }
         currentAccountFlow.value = newAccount
+    }
+
+    fun clearActivityLog() {
+        activityLogStore.clear()
     }
 
     fun logEvent(

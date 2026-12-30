@@ -1,8 +1,7 @@
 package com.mandrecode.tempo.features.cloud.presentation
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,9 +9,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -28,13 +27,17 @@ import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.ui.components.ExpressiveSnackbarHost
 import com.mandrecode.tempo.features.cloud.domain.model.CloudLogLevel
+import com.mandrecode.tempo.features.cloud.domain.model.CloudLogSanitizer
 import com.mandrecode.tempo.features.cloud.domain.model.CloudRequestOutcome
 import kotlin.time.Instant
 
 internal const val CLOUD_RAW_LOGS_LIST_TEST_TAG = "cloud_raw_logs_list"
 internal const val CLOUD_RAW_LOGS_EMPTY_TEST_TAG = "cloud_raw_logs_empty"
+private val CARD_CORNER_RADIUS = 24.dp
+private val ZERO_CORNER_RADIUS = 0.dp
 
 private data class RawLogLine(
+    val key: String,
     val timestamp: Instant,
     val text: String,
     val level: CloudLogLevel,
@@ -99,43 +102,55 @@ private fun CloudRawLogsList(
     lines: List<RawLogLine>,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier =
-            modifier
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
-                .padding(top = 16.dp, bottom = 24.dp)
-                .testTag(CLOUD_RAW_LOGS_LIST_TEST_TAG),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    LazyColumn(
+        modifier = modifier.testTag(CLOUD_RAW_LOGS_LIST_TEST_TAG),
+        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 24.dp),
     ) {
-        Text(
-            text = stringResource(R.string.cloud_raw_logs_redaction_notice),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                lines.forEach { line ->
-                    val lineColor =
-                        when (line.level) {
-                            CloudLogLevel.ERROR -> MaterialTheme.colorScheme.error
-                            CloudLogLevel.WARN -> MaterialTheme.colorScheme.onSurfaceVariant
-                            CloudLogLevel.INFO -> MaterialTheme.colorScheme.onSurface
-                        }
-                    Text(
-                        text = line.text,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        color = lineColor,
-                    )
+        item(key = "redaction_notice") {
+            Text(
+                text = stringResource(R.string.cloud_raw_logs_redaction_notice),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 12.dp),
+            )
+        }
+        itemsIndexed(
+            items = lines,
+            key = { _, line -> line.key },
+        ) { index, line ->
+            val topRadius = if (index == 0) CARD_CORNER_RADIUS else ZERO_CORNER_RADIUS
+            val bottomRadius = if (index == lines.lastIndex) CARD_CORNER_RADIUS else ZERO_CORNER_RADIUS
+            val topPadding = if (index == 0) 16.dp else 4.dp
+            val bottomPadding = if (index == lines.lastIndex) 16.dp else 4.dp
+            val lineColor =
+                when (line.level) {
+                    CloudLogLevel.ERROR -> MaterialTheme.colorScheme.error
+                    CloudLogLevel.WARN -> MaterialTheme.colorScheme.onSurfaceVariant
+                    CloudLogLevel.INFO -> MaterialTheme.colorScheme.onSurface
                 }
+            Surface(
+                shape =
+                    RoundedCornerShape(
+                        topStart = topRadius,
+                        topEnd = topRadius,
+                        bottomStart = bottomRadius,
+                        bottomEnd = bottomRadius,
+                    ),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = line.text,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = lineColor,
+                    modifier =
+                        Modifier.padding(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = topPadding,
+                            bottom = bottomPadding,
+                        ),
+                )
             }
         }
     }
@@ -144,9 +159,6 @@ private fun CloudRawLogsList(
 private fun buildRawLines(uiState: CloudActivityContract.UiState): List<RawLogLine> =
     buildList {
         uiState.snapshot.networkEntries.forEach { entry ->
-            val statusPart = entry.statusCode?.toString() ?: "NET_ERR"
-            val cidPart = entry.correlationId?.let { " cid=$it" }.orEmpty()
-            val errPart = entry.errorSummary?.let { " err=$it" }.orEmpty()
             val level =
                 when (entry.outcome) {
                     CloudRequestOutcome.SUCCESS -> CloudLogLevel.INFO
@@ -155,10 +167,9 @@ private fun buildRawLines(uiState: CloudActivityContract.UiState): List<RawLogLi
                 }
             add(
                 RawLogLine(
+                    key = "http_${entry.id}",
                     timestamp = entry.timestamp,
-                    text =
-                        "${entry.timestamp} [HTTP] ${entry.method} ${entry.sanitizedPath} -> " +
-                            "$statusPart (${entry.durationMs}ms)$cidPart$errPart",
+                    text = CloudLogSanitizer.formatNetworkEntryLine(entry),
                     level = level,
                 ),
             )
@@ -166,8 +177,9 @@ private fun buildRawLines(uiState: CloudActivityContract.UiState): List<RawLogLi
         uiState.snapshot.appLogs.forEach { entry ->
             add(
                 RawLogLine(
+                    key = "app_${entry.id}",
                     timestamp = entry.timestamp,
-                    text = "${entry.timestamp} [APP/${entry.level.name}] ${entry.tag}: ${entry.message}",
+                    text = CloudLogSanitizer.formatAppLogLine(entry),
                     level = entry.level,
                 ),
             )

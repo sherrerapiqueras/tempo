@@ -22,14 +22,17 @@ object CloudLogSanitizer {
     private const val HTTP_SERVER_ERROR_START = 500
 
     private val CORRELATION_ID_REGEX = Regex("^[A-Za-z0-9._-]{1,$MAX_CORRELATION_ID_LENGTH}$")
-    private val DEVICE_ID_PATH_REGEX = Regex("^(/v1/account/devices/)[^/]+$")
+    private val DEVICE_ID_PATH_REGEX = Regex("^(/v1/account/devices/)[^/]+(/.*)?$")
     private val UUID_REGEX =
         Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
-    private val BEARER_REGEX = Regex("(?i)bearer\\s+[A-Za-z0-9._~+/=-]+")
+    private val BEARER_REGEX = Regex("(?i)(bearer|basic)\\s+[A-Za-z0-9._~+/=-]+")
     private val JWT_REGEX = Regex("eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]+")
     private val EMAIL_REGEX = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
     private val SECRET_KV_REGEX =
-        Regex("""(?i)(token|secret|password|authorization|cookie|idtoken|refreshtoken|accesstoken)\s*[:=]\s*\S+""")
+        Regex(
+            """(?i)(token|secret|password|authorization|cookie|id_?token|refresh_?token|""" +
+                """access_?token|api_?key|session_?id)["']?\s*[:=]\s*["']?[^\s,"'\}]+""",
+        )
     private val CONTROL_CHARS_REGEX = Regex("[\\p{Cntrl}]+")
     private val MULTI_SPACE_REGEX = Regex("\\s{2,}")
 
@@ -37,7 +40,7 @@ object CloudLogSanitizer {
         val withoutQueryOrFragment = rawPath.substringBefore('?').substringBefore('#').trim()
         val normalized =
             if (withoutQueryOrFragment.startsWith('/')) withoutQueryOrFragment else "/$withoutQueryOrFragment"
-        val collapsedDevices = normalized.replace(DEVICE_ID_PATH_REGEX, "$1{id}")
+        val collapsedDevices = normalized.replace(DEVICE_ID_PATH_REGEX, "$1{id}$2")
         val redactedUuids = collapsedDevices.replace(UUID_REGEX, "{id}")
         return redactedUuids
             .replace(CONTROL_CHARS_REGEX, "")
@@ -64,10 +67,11 @@ object CloudLogSanitizer {
     fun sanitizeLogMessage(raw: String): String =
         raw
             .replace(CONTROL_CHARS_REGEX, " ")
-            .replace(BEARER_REGEX, "Bearer [REDACTED]")
+            .replace(BEARER_REGEX, "$1 [REDACTED]")
             .replace(JWT_REGEX, "[REDACTED_JWT]")
             .replace(EMAIL_REGEX, "[REDACTED_EMAIL]")
             .replace(SECRET_KV_REGEX, "$1=[REDACTED]")
+            .replace(UUID_REGEX, "[REDACTED_ID]")
             .replace(MULTI_SPACE_REGEX, " ")
             .trim()
             .take(MAX_MESSAGE_LENGTH)
@@ -143,23 +147,27 @@ object CloudLogSanitizer {
             else -> CloudRequestOutcome.NETWORK_ERROR
         }
 
+    fun formatNetworkEntryLine(entry: CloudNetworkActivityEntry): String {
+        val statusPart = entry.statusCode?.toString() ?: "NET_ERR"
+        val reqPart = entry.requestBytes?.let { " req=${it}B" }.orEmpty()
+        val resPart = entry.responseBytes?.let { " res=${it}B" }.orEmpty()
+        val cidPart = entry.correlationId?.let { " cid=$it" }.orEmpty()
+        val errPart = entry.errorSummary?.let { " err=$it" }.orEmpty()
+        return "${entry.timestamp} [HTTP] ${entry.method} ${entry.sanitizedPath} -> " +
+            "$statusPart (${entry.durationMs}ms)$reqPart$resPart$cidPart$errPart"
+    }
+
+    fun formatAppLogLine(entry: CloudAppLogEntry): String =
+        "${entry.timestamp} [APP/${entry.level.name}] " +
+            "${entry.tag}: ${entry.message}"
+
     fun formatRawLogExport(snapshot: CloudActivitySnapshot): String {
         val lines = mutableListOf<Pair<Long, String>>()
         snapshot.networkEntries.forEach { entry ->
-            val statusPart = entry.statusCode?.toString() ?: "NET_ERR"
-            val reqPart = entry.requestBytes?.let { " req=${it}B" }.orEmpty()
-            val resPart = entry.responseBytes?.let { " res=${it}B" }.orEmpty()
-            val cidPart = entry.correlationId?.let { " cid=$it" }.orEmpty()
-            val errPart = entry.errorSummary?.let { " err=$it" }.orEmpty()
-            lines +=
-                entry.timestamp.toEpochMilliseconds() to
-                "${entry.timestamp} [HTTP] ${entry.method} ${entry.sanitizedPath} -> " +
-                "$statusPart (${entry.durationMs}ms)$reqPart$resPart$cidPart$errPart"
+            lines += entry.timestamp.toEpochMilliseconds() to formatNetworkEntryLine(entry)
         }
         snapshot.appLogs.forEach { entry ->
-            lines +=
-                entry.timestamp.toEpochMilliseconds() to
-                "${entry.timestamp} [APP/${entry.level.name}] ${entry.tag}: ${entry.message}"
+            lines += entry.timestamp.toEpochMilliseconds() to formatAppLogLine(entry)
         }
         return lines
             .sortedBy { it.first }

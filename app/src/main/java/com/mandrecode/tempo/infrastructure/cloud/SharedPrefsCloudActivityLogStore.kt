@@ -82,8 +82,9 @@ class SharedPrefsCloudActivityLogStore internal constructor(
 
     private val lock = Any()
     private val json = Json { ignoreUnknownKeys = true }
+    private var cachedDto: ActivityStoreDto = readDtoLocked()
 
-    private val _activity = MutableStateFlow(readSnapshotSafe())
+    private val _activity = MutableStateFlow(cachedDto.toDomain())
     override val activity: StateFlow<CloudActivitySnapshot> = _activity.asStateFlow()
 
     override fun recordNetworkActivity(entry: CloudNetworkActivityEntry) {
@@ -107,9 +108,9 @@ class SharedPrefsCloudActivityLogStore internal constructor(
                     correlationId = CloudLogSanitizer.sanitizeCorrelationId(entry.correlationId),
                     errorSummary = entry.errorSummary?.let(CloudLogSanitizer::sanitizeLogMessage)?.ifEmpty { null },
                 )
-            val current = readDtoLocked()
-            val updatedNetwork = (listOf(sanitized) + current.networkEntries).take(maxNetworkEntries)
-            val next = current.copy(networkEntries = updatedNetwork)
+            val updatedNetwork = (listOf(sanitized) + cachedDto.networkEntries).take(maxNetworkEntries)
+            val next = cachedDto.copy(networkEntries = updatedNetwork)
+            cachedDto = next
             writeDtoLocked(next)
             _activity.value = next.toDomain()
         }
@@ -131,9 +132,9 @@ class SharedPrefsCloudActivityLogStore internal constructor(
                     tag = CloudLogSanitizer.sanitizeTag(tag),
                     message = sanitizedMessage,
                 )
-            val current = readDtoLocked()
-            val updatedLogs = (listOf(sanitized) + current.appLogs).take(maxAppLogEntries)
-            val next = current.copy(appLogs = updatedLogs)
+            val updatedLogs = (listOf(sanitized) + cachedDto.appLogs).take(maxAppLogEntries)
+            val next = cachedDto.copy(appLogs = updatedLogs)
+            cachedDto = next
             writeDtoLocked(next)
             _activity.value = next.toDomain()
         }
@@ -141,12 +142,11 @@ class SharedPrefsCloudActivityLogStore internal constructor(
 
     override fun clear() {
         synchronized(lock) {
+            cachedDto = ActivityStoreDto()
             prefsProvider().edit { remove(KEY_ACTIVITY_JSON) }
             _activity.value = CloudActivitySnapshot()
         }
     }
-
-    private fun readSnapshotSafe(): CloudActivitySnapshot = synchronized(lock) { readDtoLocked().toDomain() }
 
     private fun readDtoLocked(): ActivityStoreDto {
         val raw = prefsProvider().getString(KEY_ACTIVITY_JSON, null) ?: return ActivityStoreDto()
