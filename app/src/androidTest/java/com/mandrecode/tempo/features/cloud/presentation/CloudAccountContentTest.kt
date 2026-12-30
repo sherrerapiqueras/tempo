@@ -376,6 +376,28 @@ class CloudAccountContentTest {
     }
 
     @Test
+    fun givenNoConnectedDevices_whenNotLoading_thenShowsTempoEmptyStateWithoutSectionHeader() {
+        composeTestRule.setContent {
+            TempoTheme {
+                CloudDevicesContent(
+                    uiState = CloudAccountContract.UiState(account = sampleAccount),
+                    onEvent = {},
+                )
+            }
+        }
+
+        composeTestRule
+            .onNodeWithText(localizedString(R.string.cloud_account_no_devices))
+            .assertIsDisplayed()
+        composeTestRule
+            .onNodeWithText(localizedString(R.string.cloud_account_no_devices_subtitle))
+            .assertIsDisplayed()
+        composeTestRule
+            .onNodeWithText(localizedString(R.string.cloud_account_devices_section))
+            .assertDoesNotExist()
+    }
+
+    @Test
     fun givenDeleteConfirmDialog_whenDisplayed_thenShowsAllRequiredDisclosuresAndEmitsConfirm() {
         var confirmed = false
 

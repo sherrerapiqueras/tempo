@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -35,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -42,10 +44,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.ui.components.ExpressiveSnackbarHost
+import com.mandrecode.tempo.core.ui.components.TempoLoadingIndicator
+import com.mandrecode.tempo.core.ui.theme.TempoSpacing
+import com.mandrecode.tempo.core.ui.theme.emptyStateTitle
 import com.mandrecode.tempo.features.cloud.domain.model.CloudDevice
 import com.mandrecode.tempo.features.settings.presentation.SettingsIcon
 import com.mandrecode.tempo.features.settings.presentation.SettingsItemPadding
@@ -55,6 +61,8 @@ import com.mandrecode.tempo.features.settings.presentation.SettingsSection
 internal const val CLOUD_DEVICES_LIST_TEST_TAG = "cloud_devices_list"
 private const val FULL_ROTATION_DEGREES = 360f
 private const val REFRESH_SPIN_DURATION_MS = 550
+private const val EMPTY_STATE_TITLE_ALPHA = 0.6f
+private const val EMPTY_STATE_SUBTITLE_ALPHA = 0.4f
 
 /**
  * Top-bar refresh action that spins `ic_sync` a full 360° per tap and loops while [isLoading].
@@ -117,17 +125,41 @@ fun CloudDevicesContent(
     )
 
     Box(modifier = modifier.fillMaxSize()) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(WindowInsets.navigationBars.asPaddingValues())
-                    .padding(horizontal = 16.dp)
-                    .padding(top = 24.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
-        ) {
-            CloudDevicesSection(uiState = uiState, onEvent = onEvent)
+        when {
+            uiState.devices.isEmpty() && uiState.isLoading -> {
+                TempoLoadingIndicator(
+                    message = stringResource(R.string.cloud_account_devices_loading),
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .padding(WindowInsets.navigationBars.asPaddingValues()),
+                )
+            }
+
+            uiState.devices.isEmpty() -> {
+                CloudDevicesEmptyState(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .padding(WindowInsets.navigationBars.asPaddingValues())
+                            .testTag(CLOUD_DEVICES_LIST_TEST_TAG),
+                )
+            }
+
+            else -> {
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(WindowInsets.navigationBars.asPaddingValues())
+                            .padding(horizontal = 16.dp)
+                            .padding(top = 24.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(24.dp),
+                ) {
+                    CloudDevicesSection(uiState = uiState, onEvent = onEvent)
+                }
+            }
         }
         ExpressiveSnackbarHost(
             hostState = snackbarHostState,
@@ -160,35 +192,52 @@ private fun CloudDevicesSection(
         title = stringResource(R.string.cloud_account_devices_section),
         modifier = Modifier.testTag(CLOUD_DEVICES_LIST_TEST_TAG),
     ) {
-        if (uiState.devices.isEmpty() && !uiState.isLoading) {
+        uiState.devices.forEach { device ->
             item {
-                Text(
-                    text = stringResource(R.string.cloud_account_no_devices),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(SettingsItemPadding),
+                CloudDeviceRow(
+                    device = device,
+                    revokeEnabled = !uiState.isBusy,
+                    onCopyIdClick = {
+                        copyTextToClipboard(
+                            context = context,
+                            label = deviceIdLabel,
+                            value = device.id,
+                            copiedToastMessage = deviceCopiedMessage,
+                        )
+                    },
+                    onRevokeClick = {
+                        onEvent(CloudAccountContract.UiEvent.RevokeDeviceClicked(device.id))
+                    },
                 )
             }
-        } else {
-            uiState.devices.forEach { device ->
-                item {
-                    CloudDeviceRow(
-                        device = device,
-                        revokeEnabled = !uiState.isBusy,
-                        onCopyIdClick = {
-                            copyTextToClipboard(
-                                context = context,
-                                label = deviceIdLabel,
-                                value = device.id,
-                                copiedToastMessage = deviceCopiedMessage,
-                            )
-                        },
-                        onRevokeClick = {
-                            onEvent(CloudAccountContract.UiEvent.RevokeDeviceClicked(device.id))
-                        },
-                    )
-                }
-            }
+        }
+    }
+}
+
+@Composable
+private fun CloudDevicesEmptyState(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier.padding(horizontal = 32.dp),
+        contentAlignment =
+            BiasAlignment(
+                horizontalBias = 0f,
+                verticalBias = TempoSpacing.CENTERED_CONTENT_VERTICAL_BIAS,
+            ),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = stringResource(R.string.cloud_account_no_devices),
+                style = MaterialTheme.typography.emptyStateTitle,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = EMPTY_STATE_TITLE_ALPHA),
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.cloud_account_no_devices_subtitle),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = EMPTY_STATE_SUBTITLE_ALPHA),
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }

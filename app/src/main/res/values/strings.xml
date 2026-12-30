@@ -766,6 +766,7 @@
     <string name="cloud_account_revoke_success">Device revoked</string>
     <string name="cloud_account_created_success">Anonymous cloud account created</string>
     <string name="cloud_account_no_devices">No devices found</string>
+    <string name="cloud_account_no_devices_subtitle">Check your connection and tap refresh to load your connected devices.</string>
     <string name="cloud_account_session_expired">Your cloud session is no longer valid. Create a new anonymous account when you are ready.</string>
     <string name="cloud_account_error_network">Couldn\'t reach the Tempo server. Check your connection and try again.</string>
     <string name="cloud_account_error_rate_limited">Too many requests. Wait a moment and try again.</string>

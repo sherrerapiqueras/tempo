@@ -204,3 +204,27 @@ private fun CloudDevicesContentPreview() {
         )
     }
 }
+
+@Preview(name = "Connected Devices Empty - Light", device = "id:pixel_9", showBackground = true)
+@Preview(
+    name = "Connected Devices Empty - Dark",
+    device = "id:pixel_9",
+    showBackground = true,
+    uiMode = Configuration.UI_MODE_NIGHT_YES,
+)
+@Composable
+private fun CloudDevicesEmptyPreview() {
+    TempoTheme {
+        CloudDevicesContent(
+            uiState =
+                CloudAccountContract.UiState(
+                    account =
+                        CloudAccount(
+                            accountId = "11111111-2222-3333-4444-555555555555",
+                            deviceId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                        ),
+                ),
+            onEvent = {},
+        )
+    }
+}
