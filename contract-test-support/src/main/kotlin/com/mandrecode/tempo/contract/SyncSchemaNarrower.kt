@@ -172,6 +172,17 @@ internal class SyncSchemaNarrower(
         target: ValidationTarget,
         violations: MutableList<ContractViolation>,
     ) {
+        val deletedAt = envelope.get("deletedAt")?.takeIf { !it.isNull && !it.isMissingNode }
+        if (deletedAt != null) {
+            violations +=
+                ContractViolation(
+                    target.operation,
+                    target.direction,
+                    target.schema,
+                    "${target.basePath}.deletedAt",
+                    "must be null or omitted when deleted=false",
+                )
+        }
         if (payload == null) {
             violations +=
                 ContractViolation(

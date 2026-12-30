@@ -454,4 +454,32 @@ class OpenApiContractValidatorTest {
         assertThat(badNosniff.formatMessage()).contains("header:X-Content-Type-Options")
         assertThat(badNosniff.formatMessage()).contains("nosniff")
     }
+
+    @Test
+    fun `trailing slash, missing leading slash, double slash, and live deletedAt are rejected`() {
+        listOf(
+            "/v1/sync/pull" to "/v1/sync/pull/",
+            "/v1/sync/pull" to "v1/sync/pull",
+            "/v1/account/devices/{deviceId}" to "/v1/account/devices//22222222-2222-4222-8222-222222222222",
+        ).forEach { (template, actualPath) ->
+            val method = if ("devices" in template) "DELETE" else "GET"
+            val result =
+                validator.validateRequest(
+                    pathTemplate = template,
+                    request =
+                        HttpRequestSnapshot(
+                            method = method,
+                            path = actualPath,
+                            headers = mapOf("Authorization" to "Bearer tok"),
+                        ),
+                )
+            assertThat(result.isValid).isFalse()
+            assertThat(result.formatMessage()).contains("path")
+        }
+
+        val liveWithDeletedAt = validPullBody.replace(""""deletedAt": null,""", """"deletedAt": 1784628280000,""")
+        val envResult = validator.validateSchema("SyncPullResponse", liveWithDeletedAt)
+        assertThat(envResult.isValid).isFalse()
+        assertThat(envResult.formatMessage()).contains("$.changes[0].deletedAt")
+    }
 }

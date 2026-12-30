@@ -16,23 +16,22 @@ internal fun validatePathParameters(
     opLabel: String,
     violations: MutableList<ContractViolation>,
 ) {
-    if ("?" in actualPath) {
-        violations +=
-            ContractViolation(
-                opLabel,
-                DIR_REQUEST,
-                "path",
-                "path",
-                "request path '$actualPath' must not contain a query string",
-            )
+    if ("?" in actualPath || !actualPath.startsWith("/")) {
+        val message =
+            if ("?" in actualPath) {
+                "request path '$actualPath' must not contain a query string"
+            } else {
+                "request path '$actualPath' must start with '/'"
+            }
+        violations += ContractViolation(opLabel, DIR_REQUEST, "path", "path", message)
         return
     }
-    val templateSegments = pathTemplate.trim('/').split('/').filter { it.isNotEmpty() }
-    val actualSegments = actualPath.trim('/').split('/').filter { it.isNotEmpty() }
+    val templateSegments = pathTemplate.removePrefix("/").split("/")
+    val actualSegments = actualPath.removePrefix("/").split("/")
     val matchesShape =
         templateSegments.size == actualSegments.size &&
             templateSegments.zip(actualSegments).all { (tpl, act) ->
-                (tpl.startsWith("{") && tpl.endsWith("}")) || tpl == act
+                (tpl.startsWith("{") && tpl.endsWith("}") && act.isNotEmpty()) || tpl == act
             }
     if (!matchesShape) {
         violations +=
@@ -63,7 +62,7 @@ private fun validateSinglePathParam(
 ) {
     val decoded =
         try {
-            URLDecoder.decode(rawSegment, StandardCharsets.UTF_8)
+            URLDecoder.decode(rawSegment.replace("+", "%2B"), StandardCharsets.UTF_8)
         } catch (ex: IllegalArgumentException) {
             violations +=
                 ContractViolation(
