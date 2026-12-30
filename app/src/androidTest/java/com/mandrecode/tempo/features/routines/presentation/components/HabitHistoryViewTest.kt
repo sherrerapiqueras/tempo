@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.domain.model.VacationPeriod
 import com.mandrecode.tempo.core.ui.theme.TempoTheme
@@ -376,8 +377,76 @@ class HabitHistoryViewTest {
             .action
             ?.invoke(textLayouts)
         assertThat(textLayouts).isNotEmpty()
-        assertThat(textLayouts.first().lineCount).isEqualTo(1)
+        val layout = textLayouts.first()
+        assertThat(layout.lineCount).isEqualTo(1)
+        assertWithMessage(
+            "didW=${layout.didOverflowWidth} didH=${layout.didOverflowHeight} " +
+                "size=${layout.size} mp=${layout.multiParagraph.width}x${layout.multiParagraph.height} " +
+                "maxIntrinsic=${layout.multiParagraph.maxIntrinsicWidth} lines=${layout.lineCount}",
+        ).that(layout.hasVisualOverflow).isFalse()
+    }
+
+    @Test
+    fun hugsWrappedRecoveringLabelWithoutOverflow_inFullHistoryRow() {
+        val createdDate = LocalDate(2026, 1, 1)
+        // Yesterday (Feb 23) missed, 19 prior days completed -> recovering copy on full 21-day window.
+        val history =
+            (20 downTo 2).joinToString(",") { daysAgo ->
+                LocalDate.fromEpochDays((fixedToday.toEpochDays() - daysAgo).toInt()).toString()
+            }
+        val historySlotTag = "history_slot"
+
+        composeTestRule.setContent {
+            TempoTheme {
+                Row(
+                    modifier =
+                        Modifier
+                            .width(360.dp)
+                            .padding(horizontal = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(modifier = Modifier.width(48.dp))
+                    Box(
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .testTag(historySlotTag),
+                    ) {
+                        HabitHistoryView(
+                            completionHistory = history,
+                            createdDate = createdDate,
+                            modifier = Modifier.fillMaxWidth(),
+                            today = fixedToday,
+                        )
+                    }
+                }
+            }
+        }
+
+        val labelNode = composeTestRule.onNodeWithText("keep going!", substring = true)
+        labelNode.assertIsDisplayed()
+        val textLayouts = mutableListOf<TextLayoutResult>()
+        labelNode
+            .fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult]
+            .action
+            ?.invoke(textLayouts)
+        assertThat(textLayouts).isNotEmpty()
         assertThat(textLayouts.first().hasVisualOverflow).isFalse()
+
+        val streakPillWidth =
+            composeTestRule
+                .onNodeWithTag(HABIT_HISTORY_STREAK_PILL_TEST_TAG)
+                .fetchSemanticsNode()
+                .boundsInRoot
+                .width
+        val historySlotWidth =
+            composeTestRule
+                .onNodeWithTag(historySlotTag)
+                .fetchSemanticsNode()
+                .boundsInRoot
+                .width
+        assertThat(streakPillWidth).isAtMost(historySlotWidth / 2f + 1f)
     }
 
     @Test
