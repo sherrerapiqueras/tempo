@@ -41,8 +41,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.R
@@ -62,6 +65,7 @@ import com.mandrecode.tempo.util.StreakStatus
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.todayIn
+import kotlin.math.ceil
 import kotlin.time.Clock
 
 private val DotSize = 10.dp
@@ -79,8 +83,9 @@ private const val STREAK_TIER_PURPLE_DAYS = 21
 // Fixed pill corner radius: fully rounds a single-line pill at default font size, yet stays
 // inside the text padding when the label wraps, so the corners never clip it.
 private val STREAK_PILL_CORNER_RADIUS = 12.dp
-private val STREAK_PILL_HORIZONTAL_PADDING = 8.dp
-private val STREAK_PILL_VERTICAL_PADDING = 3.dp
+private val STREAK_PILL_HORIZONTAL_PADDING = 10.dp
+private val STREAK_PILL_VERTICAL_PADDING = 4.dp
+private val STREAK_DOT_ROW_GAP = 8.dp
 private const val STREAK_LABEL_MAX_WIDTH_FRACTION = 0.5f
 
 private data class StreakLabelUiModel(
@@ -153,17 +158,6 @@ fun HabitHistoryView(
             CompletionHistoryUtil.getStreakStatus(completionHistory, today, repeatDays, vacationPeriods)
         }
 
-    val streakLabelUiModel =
-        rememberStreakLabelUiModel(
-            completionHistory = completionHistory,
-            streakStatus = streakStatus,
-            daysToShow = daysToShow,
-            habitType = habitType,
-            today = today,
-            repeatDays = repeatDays,
-            vacationPeriods = vacationPeriods,
-        )
-
     val context = LocalContext.current
 
     BoxWithConstraints(
@@ -172,9 +166,18 @@ fun HabitHistoryView(
                 .padding(vertical = 4.dp)
                 .padding(start = 4.dp),
     ) {
-        // Cap the label so a long one (e.g. the recovering copy at a large font scale) wraps
-        // instead of taking the dots' space.
-        val maxLabelWidth = maxWidth * STREAK_LABEL_MAX_WIDTH_FRACTION
+        val maxLabelWidth = computeMaxStreakLabelWidth(maxRowWidth = maxWidth, dotCount = dateRange.size)
+        val streakLabelUiModel =
+            rememberStreakLabelUiModel(
+                completionHistory = completionHistory,
+                streakStatus = streakStatus,
+                daysToShow = daysToShow,
+                habitType = habitType,
+                today = today,
+                repeatDays = repeatDays,
+                vacationPeriods = vacationPeriods,
+                maxLabelWidth = maxLabelWidth,
+            )
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -234,7 +237,7 @@ fun HabitHistoryView(
                 }
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(STREAK_DOT_ROW_GAP))
 
             StreakLabel(
                 text = streakLabelUiModel.text,
@@ -255,6 +258,7 @@ private fun rememberStreakLabelUiModel(
     today: LocalDate,
     repeatDays: Set<DayOfWeek>?,
     vacationPeriods: List<VacationPeriod>,
+    maxLabelWidth: Dp,
 ): StreakLabelUiModel {
     val noStreakText =
         if (daysToShow <= 1) {
@@ -284,17 +288,28 @@ private fun rememberStreakLabelUiModel(
     val textMeasurer = rememberTextMeasurer()
     val labelTextStyle = MaterialTheme.typography.labelSmall
     val density = LocalDensity.current
+    val maxTextWidthPx =
+        with(density) {
+            (maxLabelWidth - STREAK_PILL_HORIZONTAL_PADDING * 2).coerceAtLeast(1.dp).roundToPx()
+        }
     val minWidth =
-        remember(streakText, noStreakText, toggledStreakText, labelTextStyle, textMeasurer, density) {
+        remember(
+            streakText,
+            noStreakText,
+            toggledStreakText,
+            labelTextStyle,
+            textMeasurer,
+            density,
+            maxTextWidthPx,
+        ) {
             val maxLabelWidthPx =
                 listOf(noStreakText, streakText, toggledStreakText)
                     .maxOf { candidate ->
-                        textMeasurer
-                            .measure(
-                                text = AnnotatedString(candidate),
-                                style = labelTextStyle,
-                                maxLines = 1,
-                            ).size.width
+                        textMeasurer.measureMaxLineWidthPx(
+                            text = candidate,
+                            style = labelTextStyle,
+                            maxWidthPx = maxTextWidthPx,
+                        )
                     }
             with(density) {
                 maxLabelWidthPx.toDp() + (STREAK_PILL_HORIZONTAL_PADDING * 2)
@@ -305,6 +320,48 @@ private fun rememberStreakLabelUiModel(
         text = streakText,
         minWidth = minWidth,
     )
+}
+
+/**
+ * Allows the streak pill to reclaim unused row space when [dotCount] occupies less than half
+ * the row width (e.g. a new habit with recovering copy), while preserving the 50% cap once dots
+ * fill half or more.
+ */
+private fun computeMaxStreakLabelWidth(
+    maxRowWidth: Dp,
+    dotCount: Int,
+): Dp {
+    val dotsNaturalWidth =
+        if (dotCount <= 0) {
+            0.dp
+        } else {
+            DotSize * dotCount + DotSpacing * (dotCount - 1)
+        }
+    val halfWidth = maxRowWidth * STREAK_LABEL_MAX_WIDTH_FRACTION
+    return if (dotsNaturalWidth < halfWidth) {
+        (maxRowWidth - dotsNaturalWidth - STREAK_DOT_ROW_GAP).coerceAtLeast(halfWidth)
+    } else {
+        halfWidth
+    }
+}
+
+private fun TextMeasurer.measureMaxLineWidthPx(
+    text: String,
+    style: TextStyle,
+    maxWidthPx: Int,
+): Int {
+    val layout =
+        measure(
+            text = AnnotatedString(text),
+            style = style,
+            constraints = Constraints(maxWidth = maxWidthPx),
+        )
+    return if (layout.lineCount == 0) {
+        0
+    } else {
+        (0 until layout.lineCount)
+            .maxOf { line -> ceil(layout.getLineRight(line) - layout.getLineLeft(line)).toInt() }
+    }
 }
 
 /**
@@ -378,7 +435,7 @@ private fun StreakLabel(
     ) {
         Box(
             modifier = Modifier.widthIn(min = minWidth.coerceAtMost(maxWidth), max = maxWidth),
-            contentAlignment = Alignment.CenterEnd,
+            contentAlignment = Alignment.Center,
         ) {
             AnimatedContent(
                 targetState = text,
@@ -394,7 +451,7 @@ private fun StreakLabel(
                     text = animatedText,
                     style = MaterialTheme.typography.labelSmall,
                     color = textColor,
-                    textAlign = TextAlign.End,
+                    textAlign = TextAlign.Center,
                     modifier =
                         Modifier.padding(
                             horizontal = STREAK_PILL_HORIZONTAL_PADDING,

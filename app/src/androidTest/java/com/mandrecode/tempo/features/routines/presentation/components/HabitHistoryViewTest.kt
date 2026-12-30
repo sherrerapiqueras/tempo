@@ -340,6 +340,47 @@ class HabitHistoryViewTest {
     }
 
     @Test
+    fun rendersRecoveringLabelOnSingleLine_whenFewDotsLeaveRoomInBottomSheetRow() {
+        // 3-day habit: completed 2 days ago, missed yesterday, today still open.
+        val history = "2026-02-22"
+        val createdDate = LocalDate(2026, 2, 22)
+
+        composeTestRule.setContent {
+            TempoTheme {
+                Row(
+                    modifier =
+                        Modifier
+                            .width(360.dp)
+                            .padding(horizontal = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(modifier = Modifier.width(48.dp))
+                    Box(modifier = Modifier.weight(1f)) {
+                        HabitHistoryView(
+                            completionHistory = history,
+                            createdDate = createdDate,
+                            modifier = Modifier.fillMaxWidth(),
+                            today = fixedToday,
+                        )
+                    }
+                }
+            }
+        }
+
+        val labelNode = composeTestRule.onNodeWithText("keep going!", substring = true)
+        labelNode.assertIsDisplayed()
+        val textLayouts = mutableListOf<TextLayoutResult>()
+        labelNode
+            .fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult]
+            .action
+            ?.invoke(textLayouts)
+        assertThat(textLayouts).isNotEmpty()
+        assertThat(textLayouts.first().lineCount).isEqualTo(1)
+        assertThat(textLayouts.first().hasVisualOverflow).isFalse()
+    }
+
+    @Test
     fun keepsDotsVisibleAndStreakPillBounded_inBottomSheetRowContext() {
         val createdDate = LocalDate(2026, 1, 1)
         val fullWindowHistory =
