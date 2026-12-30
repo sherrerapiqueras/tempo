@@ -280,7 +280,11 @@ private fun rememberStreakLabelUiModel(
     val density = LocalDensity.current
     val horizontalPaddingPx = with(density) { STREAK_PILL_HORIZONTAL_PADDING.roundToPx() }
     val maxTextWidthPx =
-        with(density) { (maxLabelWidth.roundToPx() - horizontalPaddingPx * 2).coerceAtLeast(1) }
+        if (maxLabelWidth == Dp.Infinity) {
+            Constraints.Infinity
+        } else {
+            with(density) { (maxLabelWidth.roundToPx() - horizontalPaddingPx * 2).coerceAtLeast(1) }
+        }
     return remember(
         streakText,
         noStreakText,

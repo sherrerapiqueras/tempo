@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
-import com.google.common.truth.Truth.assertWithMessage
 import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.domain.model.VacationPeriod
 import com.mandrecode.tempo.core.ui.theme.TempoTheme
@@ -379,11 +378,7 @@ class HabitHistoryViewTest {
         assertThat(textLayouts).isNotEmpty()
         val layout = textLayouts.first()
         assertThat(layout.lineCount).isEqualTo(1)
-        assertWithMessage(
-            "didW=${layout.didOverflowWidth} didH=${layout.didOverflowHeight} " +
-                "size=${layout.size} mp=${layout.multiParagraph.width}x${layout.multiParagraph.height} " +
-                "maxIntrinsic=${layout.multiParagraph.maxIntrinsicWidth} lines=${layout.lineCount}",
-        ).that(layout.hasVisualOverflow).isFalse()
+        assertThat(layout.hasVisualOverflow).isFalse()
     }
 
     @Test
@@ -395,8 +390,10 @@ class HabitHistoryViewTest {
                 LocalDate.fromEpochDays((fixedToday.toEpochDays() - daysAgo).toInt()).toString()
             }
         val historySlotTag = "history_slot"
+        lateinit var density: Density
 
         composeTestRule.setContent {
+            density = LocalDensity.current
             TempoTheme {
                 Row(
                     modifier =
@@ -432,8 +429,15 @@ class HabitHistoryViewTest {
             .action
             ?.invoke(textLayouts)
         assertThat(textLayouts).isNotEmpty()
-        assertThat(textLayouts.first().hasVisualOverflow).isFalse()
+        val layout = textLayouts.first()
+        assertThat(layout.lineCount).isGreaterThan(1)
+        assertThat(layout.hasVisualOverflow).isFalse()
 
+        val widestLinePx =
+            (0 until layout.lineCount).maxOf { line ->
+                layout.getLineRight(line) - layout.getLineLeft(line)
+            }
+        val horizontalPaddingPx = with(density) { 20.dp.toPx() }
         val streakPillWidth =
             composeTestRule
                 .onNodeWithTag(HABIT_HISTORY_STREAK_PILL_TEST_TAG)
@@ -446,7 +450,12 @@ class HabitHistoryViewTest {
                 .fetchSemanticsNode()
                 .boundsInRoot
                 .width
-        assertThat(streakPillWidth).isAtMost(historySlotWidth / 2f + 1f)
+        val maxLabelWidthPx = (historySlotWidth - with(density) { 4.dp.toPx() }) / 2f
+        val toggleHeadroomPx = with(density) { 8.dp.toPx() }
+        // Pill stays tightly sized near the widest wrapped line (accounting for the
+        // 1-line toggled candidate "20 day streak") rather than bloating to the 50% cap.
+        assertThat(streakPillWidth).isAtMost(widestLinePx + horizontalPaddingPx + toggleHeadroomPx)
+        assertThat(streakPillWidth).isLessThan(maxLabelWidthPx - toggleHeadroomPx)
     }
 
     @Test

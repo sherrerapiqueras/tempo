@@ -8,7 +8,7 @@
 ## 2. Previews & Tests
 
 - [x] 2.1 Add Light/Dark recovering-streak previews (3-day short row and 21-day full row) in `HabitHistoryViewPreviews.kt`
-- [x] 2.2 Add `rendersRecoveringLabelOnSingleLine_whenFewDotsLeaveRoomInBottomSheetRow` to `HabitHistoryViewTest.kt` and verify test compilation
+- [x] 2.2 Add `rendersRecoveringLabelOnSingleLine_whenFewDotsLeaveRoomInBottomSheetRow` and `hugsWrappedRecoveringLabelWithoutOverflow_inFullHistoryRow` to `HabitHistoryViewTest.kt` and verify on `Pixel_10` AVD
 
 ## 3. Quality Gates & Device Verification
 

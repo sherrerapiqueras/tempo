@@ -19,14 +19,14 @@
    ```
    - When dots fit in less than 50%, the pill reclaims unused space (never crowding the dots or removing the `8.dp` gap).
    - When dots need 50% or more, the existing 50% cap remains unchanged (preserving `#687` full-window toggle stability and 2x font-scale dot visibility).
-2. **Constrained widest-line `minWidth` measurement:**
-   Move `rememberStreakLabelUiModel` inside `BoxWithConstraints` so it receives `maxLabelWidth`, measures each candidate (`noStreakText`, `streakText`, `toggledStreakText`) with `Constraints(maxWidth = maxTextWidthPx)`, and takes `maxOf { ceil(lineRight - lineLeft).toInt() }`. This keeps toggle width transitions stable AND eliminates dead horizontal padding when wrapped.
+2. **Constrained widest-line `pillWidth` measurement:**
+   Move `rememberStreakLabelUiModel` inside `BoxWithConstraints` so it receives `maxLabelWidth`, merges the text style with `LocalTextStyle.current.merge(MaterialTheme.typography.labelSmall).copy(textAlign = TextAlign.Center)`, computes exact `horizontalPaddingPx`, and measures each candidate (`noStreakText`, `streakText`, `toggledStreakText`) with `Constraints(maxWidth = maxTextWidthPx)` via `measureMaxLineWidthPx` (`maxIntrinsicWidth` for 1-line candidates and widest `lineRight - lineLeft` for wrapped candidates, plus 2px headroom). The resulting fixed `pillWidth` keeps toggle width transitions stable AND eliminates dead horizontal padding when wrapped.
 3. **Centered wrapped alignment & balanced padding:**
-   Use `Alignment.Center` on the inner `Box` and `TextAlign.Center` on the `Text` while keeping the `Surface` flush at the end of the outer `Row`, with `10.dp` horizontal / `4.dp` vertical padding.
+   Use `Box(Modifier.width(width), contentAlignment = Alignment.Center)` and `Text(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp))` with `TextAlign.Center` while keeping the `Surface` flush at the end of the outer `Row`. This ensures `size.width == multiParagraph.width` (`didOverflowWidth == false`) while hugging the widest rendered line.
 
 ## Invariants
 
-- Dot visibility invariant: `dotsNaturalWidth + STREAK_DOT_ROW_GAP + maxLabelWidth <= maxWidth` whenever `dotsNaturalWidth < halfWidth`.
-- Toggle stability invariant (`#687`): `minWidth` still considers `noStreakText`, `streakText`, and `toggledStreakText` together under the exact same `maxTextWidthPx` constraint.
+- Dot visibility invariant: `dotsNaturalWidth + STREAK_DOT_ROW_GAP + maxLabelWidth <= maxWidth` whenever `dotsNaturalWidth + STREAK_DOT_ROW_GAP <= halfWidth` (and `maxLabelWidth == halfWidth` otherwise).
+- Toggle stability invariant (`#687`): `pillWidth` still considers `noStreakText`, `streakText`, and `toggledStreakText` together under the exact same `maxTextWidthPx` constraint.
 - Adaptive behavior: identical rule across compact, medium, and expanded widths.
 - Transaction/scheduler boundaries: UI-only change; none affected.
