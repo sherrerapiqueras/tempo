@@ -110,8 +110,8 @@ output "notification_channel_name" {
 }
 
 output "uptime_check_id" {
-  description = "ID of the Cloud Monitoring HTTP uptime check."
-  value       = google_monitoring_uptime_check_config.backend_health.uptime_check_id
+  description = "ID of the Cloud Monitoring HTTP uptime check (null when enable_uptime_check is false)."
+  value       = var.enable_uptime_check ? google_monitoring_uptime_check_config.backend_health[0].uptime_check_id : null
 }
 
 output "billing_budget_name" {

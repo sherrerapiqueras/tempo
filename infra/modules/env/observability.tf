@@ -188,6 +188,7 @@ resource "google_monitoring_notification_channel" "maintainer_email" {
 }
 
 resource "google_monitoring_uptime_check_config" "backend_health" {
+  count            = var.enable_uptime_check ? 1 : 0
   project          = var.gcp_project_id
   display_name     = "tempo-backend-${var.env}-health"
   period           = var.uptime_check_period
@@ -221,6 +222,7 @@ resource "google_monitoring_uptime_check_config" "backend_health" {
 }
 
 resource "google_monitoring_alert_policy" "service_down" {
+  count        = var.enable_uptime_check ? 1 : 0
   project      = var.gcp_project_id
   display_name = "Tempo Backend (${var.env}) — Service Down (${var.uptime_check_path})"
   combiner     = "OR"
@@ -230,7 +232,7 @@ resource "google_monitoring_alert_policy" "service_down" {
     display_name = "Uptime check failed in >= 2 regions"
 
     condition_threshold {
-      filter = "resource.type = \"uptime_url\" AND metric.type = \"monitoring.googleapis.com/uptime_check/check_passed\" AND metric.labels.check_id = \"${google_monitoring_uptime_check_config.backend_health.uptime_check_id}\""
+      filter = "resource.type = \"uptime_url\" AND metric.type = \"monitoring.googleapis.com/uptime_check/check_passed\" AND metric.labels.check_id = \"${google_monitoring_uptime_check_config.backend_health[0].uptime_check_id}\""
 
       aggregations {
         alignment_period     = var.uptime_check_alignment_period

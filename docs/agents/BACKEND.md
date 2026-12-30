@@ -335,6 +335,8 @@ cannot leak or mutate another tenant's rows:
   - `DATABASE_MIGRATOR_URL` / `DATABASE_MIGRATOR_USER` / `DATABASE_MIGRATOR_PASSWORD` (direct connection for Flyway; defaults to `tempo_migrator` / `tempo_migrator_dev` in `local`)
   - `DATABASE_MAX_POOL_SIZE` (optional positive integer, default `10`)
   - `DATABASE_SEED_LOCAL_DATA` (`true` | `false`; defaults to `true` in `local`, rejected if `true` outside `local`)
+- **Scale-to-zero HikariCP defaults (`DatabaseConfig` / `HikariDataSourceFactory`):**
+  - The runtime pool defaults to `minimumIdle = 0`, `idleTimeout = 60s` (`60_000 ms`), `keepaliveTime = 0` (overriding HikariCP 7's 2-minute default so idle pools never send pings that reset Neon's 5-minute auto-suspend), and lazy `initializationFailTimeout = -1` (skipping `checkFailFast()` so `/health/live`-only cold starts do not wake Neon). `buildMigratorHikariConfig` also explicitly sets `keepaliveTime = 0`.
 
 ### Local PostgreSQL Development Stack & Real-Postgres Tests
 
