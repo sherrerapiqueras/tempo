@@ -33,6 +33,7 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonObject
@@ -211,5 +212,38 @@ class SyncEngineImplEdgeCasesTest {
             authExecutor.overrideFailure = CloudError.Disabled
             assertThat(engine().syncNow(SyncTrigger.PERIODIC)).isInstanceOf(SyncRunResult.PermanentFailure::class.java)
             verify(atLeast = 3) { scheduler.cancelAll() }
+        }
+
+    @Test
+    fun givenSyncCancelledMidFlight_whenIdlePreviously_thenResetsStuckSyncingToIdle() =
+        runTest {
+            coEvery { apiClient.pull(any(), any(), any(), any()) } throws CancellationException("cancelled")
+
+            val thrown = runCatching { engine().syncNow(SyncTrigger.MANUAL) }.exceptionOrNull()
+
+            assertThat(thrown).isInstanceOf(CancellationException::class.java)
+            assertThat(db.syncStateFlow.value?.status).isEqualTo(SyncStateEntity.STATUS_IDLE)
+        }
+
+    @Test
+    fun givenSyncCancelledMidFlight_whenPreviousErrorExists_thenRestoresFailedStatus() =
+        runTest {
+            db.syncStateFlow.value =
+                SyncStateEntity(
+                    accountId = "acc-1",
+                    status = SyncStateEntity.STATUS_FAILED,
+                    lastErrorKind = "NETWORK",
+                    lastSuccessfulSyncAt = 1_234L,
+                    consecutiveFailures = 2,
+                )
+            coEvery { apiClient.pull(any(), any(), any(), any()) } throws CancellationException("cancelled")
+
+            val thrown = runCatching { engine().syncNow(SyncTrigger.MANUAL) }.exceptionOrNull()
+
+            assertThat(thrown).isInstanceOf(CancellationException::class.java)
+            val state = db.syncStateFlow.value
+            assertThat(state?.status).isEqualTo(SyncStateEntity.STATUS_FAILED)
+            assertThat(state?.lastSuccessfulSyncAt).isEqualTo(1_234L)
+            assertThat(state?.consecutiveFailures).isEqualTo(2)
         }
 }

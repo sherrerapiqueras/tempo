@@ -1,73 +1,45 @@
 package com.mandrecode.tempo.features.settings.presentation
 
-import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.mandrecode.tempo.core.data.preferences.ThemePreferencesRepository
-import com.mandrecode.tempo.core.domain.model.FeatureFlag
-import com.mandrecode.tempo.core.domain.model.FeatureFlags
-import com.mandrecode.tempo.core.domain.model.VacationPeriod
-import com.mandrecode.tempo.core.domain.repository.VacationModeRepository
-import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveCloudAccountUseCase
-import com.mandrecode.tempo.features.focus.domain.repository.FocusSessionRepository
+import com.mandrecode.tempo.features.settings.domain.usecase.ObserveSettingsCloudSummaryUseCase
+import com.mandrecode.tempo.features.settings.domain.usecase.ObserveSettingsPreferencesUseCase
+import com.mandrecode.tempo.features.settings.domain.usecase.UpdateFocusDefaultsUseCase
+import com.mandrecode.tempo.features.settings.domain.usecase.UpdateMissedReminderSettingsUseCase
+import com.mandrecode.tempo.features.settings.domain.usecase.UpdateThemeSettingsUseCase
+import com.mandrecode.tempo.features.settings.domain.usecase.UpdateVacationModeUseCase
 import com.mandrecode.tempo.features.tasks.domain.repository.CompletedTaskRetentionPreferences
-import com.mandrecode.tempo.features.tasks.domain.repository.MissedReminderPreferences
-import com.mandrecode.tempo.features.tasks.domain.scheduler.MissedReminderScheduler
 import com.mandrecode.tempo.features.tasks.domain.usecase.ConfigureCompletedTaskRetentionUseCase
-import com.mandrecode.tempo.features.widget.presentation.TodayWidgetRefresher
 import com.mandrecode.tempo.util.AppVersionProvider
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.LocalTime
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.todayIn
 import javax.inject.Inject
-import kotlin.time.Clock
-
-private const val LOG_TAG = "SettingsViewModel"
-
-/** Snapshot of the preference stores mirrored into Settings state, as one emission. */
-private data class PreferenceSnapshot(
-    val retentionEnabled: Boolean,
-    val retentionDays: Int,
-    val catchUpEnabled: Boolean,
-    val catchUpTime: LocalTime,
-    val vacationPeriods: List<VacationPeriod>,
-)
-
-private fun today(): LocalDate = Clock.System.todayIn(TimeZone.currentSystemDefault())
 
 @HiltViewModel
 class SettingsViewModel
     @Inject
     constructor(
-        private val themePreferencesRepository: ThemePreferencesRepository,
-        private val appVersionProvider: AppVersionProvider,
-        private val completedTaskRetentionPreferences: CompletedTaskRetentionPreferences,
+        private val observeSettingsPreferences: ObserveSettingsPreferencesUseCase,
+        private val observeSettingsCloudSummary: ObserveSettingsCloudSummaryUseCase,
+        private val updateThemeSettings: UpdateThemeSettingsUseCase,
+        private val updateFocusDefaults: UpdateFocusDefaultsUseCase,
         private val configureCompletedTaskRetention: ConfigureCompletedTaskRetentionUseCase,
-        private val missedReminderPreferences: MissedReminderPreferences,
-        private val missedReminderScheduler: MissedReminderScheduler,
+        private val updateMissedReminderSettings: UpdateMissedReminderSettingsUseCase,
+        private val updateVacationMode: UpdateVacationModeUseCase,
+        private val appVersionProvider: AppVersionProvider,
         private val backupDelegate: SettingsBackupDelegate,
         private val featureFlagsDelegate: SettingsFeatureFlagsDelegate,
-        private val vacationModeRepository: VacationModeRepository,
-        private val focusSessionRepository: FocusSessionRepository,
-        private val todayWidgetRefresher: TodayWidgetRefresher,
-        private val featureFlags: FeatureFlags,
-        private val observeCloudAccount: ObserveCloudAccountUseCase,
     ) : ViewModel() {
         private val _uiState =
             MutableStateFlow(
                 SettingsContract.UiState(
-                    isCloudAccountAvailable = featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT),
+                    cloudSummary = observeSettingsCloudSummary.current(),
                 ),
             )
         val uiState: StateFlow<SettingsContract.UiState> = _uiState.asStateFlow()
@@ -83,36 +55,16 @@ class SettingsViewModel
             )
 
         init {
-            observeThemeMode()
-            observeTempoColors()
             loadVersionInfo()
-            observeFocusPreferences()
-            observePreferenceStores()
-            observeCloudAccountStatus()
+            observePreferences()
+            observeCloudSummary()
             featureFlagsDelegate.start { transform -> _uiState.update(transform) }
         }
 
-        private fun observeCloudAccountStatus() {
-            if (!featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)) return
+        private fun observeCloudSummary() {
             viewModelScope.launch {
-                observeCloudAccount().collect { account ->
-                    _uiState.update { it.copy(isCloudAccountActive = account != null) }
-                }
-            }
-        }
-
-        private fun observeThemeMode() {
-            viewModelScope.launch {
-                themePreferencesRepository.getThemeMode().collect { mode ->
-                    _uiState.update { it.copy(selectedThemeMode = mode) }
-                }
-            }
-        }
-
-        private fun observeTempoColors() {
-            viewModelScope.launch {
-                themePreferencesRepository.getUseTempoColors().collect { enabled ->
-                    _uiState.update { it.copy(useTempoColors = enabled) }
+                observeSettingsCloudSummary().collect { summary ->
+                    _uiState.update { it.copy(cloudSummary = summary) }
                 }
             }
         }
@@ -124,15 +76,24 @@ class SettingsViewModel
             }
         }
 
-        private fun observeFocusPreferences() {
+        private fun observePreferences() {
             viewModelScope.launch {
-                focusSessionRepository.defaultLengthMinutes.collect { minutes ->
-                    _uiState.update { it.copy(focusSessionLengthMinutes = minutes) }
-                }
-            }
-            viewModelScope.launch {
-                focusSessionRepository.breakLengthMinutes.collect { minutes ->
-                    _uiState.update { it.copy(focusBreakLengthMinutes = minutes) }
+                observeSettingsPreferences().collect { snapshot ->
+                    _uiState.update {
+                        it.copy(
+                            selectedThemeMode = snapshot.selectedThemeMode,
+                            useTempoColors = snapshot.useTempoColors,
+                            autoRemoveCompletedTasksEnabled = snapshot.autoRemoveCompletedTasksEnabled,
+                            completedTaskRetentionDays = snapshot.completedTaskRetentionDays,
+                            missedReminderCatchUpEnabled = snapshot.missedReminderCatchUpEnabled,
+                            missedReminderCatchUpTime = snapshot.missedReminderCatchUpTime,
+                            focusSessionLengthMinutes = snapshot.focusSessionLengthMinutes,
+                            focusBreakLengthMinutes = snapshot.focusBreakLengthMinutes,
+                            vacationModeActive = snapshot.vacationModeActive,
+                            vacationStartDate = snapshot.vacationStartDate,
+                            vacationEndDate = snapshot.vacationEndDate,
+                        )
+                    }
                 }
             }
         }
@@ -174,20 +135,21 @@ class SettingsViewModel
         private fun onPreferenceEvent(event: SettingsContract.UiEvent) {
             when (event) {
                 is SettingsContract.UiEvent.ThemeModeSelected -> {
-                    themePreferencesRepository.setThemeMode(event.mode)
+                    updateThemeSettings.setThemeMode(event.mode)
                 }
 
                 is SettingsContract.UiEvent.TempoColorsToggled -> {
-                    themePreferencesRepository.setUseTempoColors(event.enabled)
-                    refreshTodayWidget()
+                    viewModelScope.launch {
+                        updateThemeSettings.setUseTempoColors(event.enabled)
+                    }
                 }
 
                 is SettingsContract.UiEvent.FocusSessionLengthChanged -> {
-                    focusSessionRepository.setDefaultLengthMinutes(event.minutes)
+                    updateFocusDefaults.setSessionLength(event.minutes)
                 }
 
                 is SettingsContract.UiEvent.FocusBreakLengthChanged -> {
-                    focusSessionRepository.setBreakLengthMinutes(event.minutes)
+                    updateFocusDefaults.setBreakLength(event.minutes)
                 }
 
                 is SettingsContract.UiEvent.AutoRemoveCompletedTasksToggled -> {
@@ -205,87 +167,23 @@ class SettingsViewModel
                 }
 
                 is SettingsContract.UiEvent.MissedReminderCatchUpToggled -> {
-                    missedReminderPreferences.setEnabled(event.enabled)
-                    missedReminderScheduler.sync()
+                    updateMissedReminderSettings.setEnabled(event.enabled)
                 }
 
                 is SettingsContract.UiEvent.MissedReminderCatchUpTimeChanged -> {
-                    missedReminderPreferences.setCatchUpTime(event.time)
-                    missedReminderScheduler.sync()
+                    updateMissedReminderSettings.setCatchUpTime(event.time)
                 }
 
                 is SettingsContract.UiEvent.VacationModeToggled -> {
-                    vacationModeRepository.setPaused(today(), event.enabled)
+                    updateVacationMode.setPaused(event.enabled)
                 }
 
                 is SettingsContract.UiEvent.VacationEndDateChanged -> {
-                    vacationModeRepository.setPlannedEnd(today(), event.endInclusive)
+                    updateVacationMode.setPlannedEnd(event.endInclusive)
                 }
 
                 else -> {
                     Unit
-                }
-            }
-        }
-
-        // Refresh any placed widget instances immediately rather than waiting for the next
-        // system-triggered update, since the widget has no periodic refresh. Best-effort: a
-        // refresh failure (e.g. no widget instances placed) must never crash this unrelated
-        // Settings toggle, but cancellation must still propagate normally. The exception type
-        // from AppWidgetManager/Glance internals isn't a documented, narrow set, so this mirrors
-        // the same generic-catch pattern already used for other best-effort operations (see
-        // TasksViewModelTaskActions.addTask()).
-        @Suppress("TooGenericExceptionCaught")
-        private fun refreshTodayWidget() {
-            viewModelScope.launch {
-                try {
-                    todayWidgetRefresher.refresh()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.e(LOG_TAG, "Unable to refresh Today widget instances", e)
-                }
-            }
-        }
-
-        /**
-         * Mirrors the preference stores (completed-task retention, missed-reminder catch-up,
-         * vacation mode) into state.
-         *
-         * Vacation mode is derived from whether a stored period covers *today* rather than from a
-         * flag, so a period whose planned end date has passed simply reads as off — no timer,
-         * alarm, or midnight job involved.
-         */
-        private fun observePreferenceStores() {
-            viewModelScope.launch {
-                combine(
-                    completedTaskRetentionPreferences.isEnabled,
-                    completedTaskRetentionPreferences.retentionDays,
-                    missedReminderPreferences.isEnabled,
-                    missedReminderPreferences.catchUpTime,
-                    vacationModeRepository.periods,
-                ) { retentionEnabled, retentionDays, catchUpEnabled, catchUpTime, vacationPeriods ->
-                    PreferenceSnapshot(
-                        retentionEnabled = retentionEnabled,
-                        retentionDays = retentionDays,
-                        catchUpEnabled = catchUpEnabled,
-                        catchUpTime = catchUpTime,
-                        vacationPeriods = vacationPeriods,
-                    )
-                }.collect { preferences ->
-                    val vacation = VacationPeriod.activeOn(preferences.vacationPeriods, today())
-                    _uiState.update {
-                        it.copy(
-                            autoRemoveCompletedTasksEnabled = preferences.retentionEnabled,
-                            completedTaskRetentionDays =
-                                CompletedTaskRetentionPreferences.normalizeRetentionDays(preferences.retentionDays),
-                            missedReminderCatchUpEnabled = preferences.catchUpEnabled,
-                            missedReminderCatchUpTime = preferences.catchUpTime,
-                            vacationModeActive = vacation != null,
-                            vacationStartDate = vacation?.start,
-                            vacationEndDate = vacation?.endInclusive,
-                        )
-                    }
                 }
             }
         }

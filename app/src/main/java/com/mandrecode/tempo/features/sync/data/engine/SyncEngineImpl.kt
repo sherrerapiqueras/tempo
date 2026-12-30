@@ -22,8 +22,10 @@ import com.mandrecode.tempo.features.sync.domain.model.SyncTrigger
 import com.mandrecode.tempo.features.sync.domain.repository.SyncEngine
 import com.mandrecode.tempo.features.sync.domain.repository.SyncScheduler
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import java.util.UUID
 import javax.inject.Inject
@@ -63,7 +65,14 @@ class SyncEngineImpl
                     syncScheduler.cancelAll()
                     SyncRunResult.Skipped
                 } else {
-                    executeCycle(account.accountId)
+                    try {
+                        executeCycle(account.accountId)
+                    } catch (e: CancellationException) {
+                        withContext(NonCancellable) {
+                            stateStore.resetStuckSyncing(account.accountId)
+                        }
+                        throw e
+                    }
                 }
             }
 
@@ -582,6 +591,15 @@ private class SyncEngineStateStore(
     suspend fun pauseForContinuation(accountId: String) {
         val current = metaDaos.syncStateDao.get() ?: SyncStateEntity(accountId = accountId)
         metaDaos.syncStateDao.upsert(current.copy(accountId = accountId, status = SyncStateEntity.STATUS_IDLE))
+    }
+
+    suspend fun resetStuckSyncing(accountId: String) {
+        val current = metaDaos.syncStateDao.get()
+        if (current != null && current.accountId == accountId && current.status == SyncStateEntity.STATUS_SYNCING) {
+            val restoredStatus =
+                if (current.lastErrorKind != null) SyncStateEntity.STATUS_FAILED else SyncStateEntity.STATUS_IDLE
+            metaDaos.syncStateDao.upsert(current.copy(status = restoredStatus))
+        }
     }
 
     suspend fun finalizeSuccess(

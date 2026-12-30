@@ -17,7 +17,15 @@ import com.mandrecode.tempo.features.backup.domain.model.ImportSummary
 import com.mandrecode.tempo.features.backup.domain.repository.BackupRepository
 import com.mandrecode.tempo.features.backup.domain.usecase.ExportBackupUseCase
 import com.mandrecode.tempo.features.backup.domain.usecase.ImportBackupUseCase
+import com.mandrecode.tempo.features.backup.domain.usecase.InspectBackupUseCase
 import com.mandrecode.tempo.features.focus.domain.repository.FocusSessionRepository
+import com.mandrecode.tempo.features.settings.domain.usecase.ObserveSettingsCloudSummaryUseCase
+import com.mandrecode.tempo.features.settings.domain.usecase.ObserveSettingsPreferencesUseCase
+import com.mandrecode.tempo.features.settings.domain.usecase.UpdateFocusDefaultsUseCase
+import com.mandrecode.tempo.features.settings.domain.usecase.UpdateMissedReminderSettingsUseCase
+import com.mandrecode.tempo.features.settings.domain.usecase.UpdateThemeSettingsUseCase
+import com.mandrecode.tempo.features.settings.domain.usecase.UpdateVacationModeUseCase
+import com.mandrecode.tempo.features.sync.domain.model.SyncStatusSnapshot
 import com.mandrecode.tempo.features.tasks.domain.repository.CompletedTaskRetentionPreferences
 import com.mandrecode.tempo.features.tasks.domain.repository.MissedReminderPreferences
 import com.mandrecode.tempo.features.tasks.domain.scheduler.MissedReminderScheduler
@@ -47,6 +55,7 @@ import kotlinx.datetime.LocalTime
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import kotlin.time.Clock
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelTest {
@@ -718,22 +727,31 @@ class SettingsViewModelTest {
         featureFlagOverrides: FeatureFlagOverrides = mockk(relaxed = true),
     ): SettingsViewModel =
         SettingsViewModel(
-            themePreferencesRepository,
-            appVersionProvider,
-            completedTaskRetentionPreferences,
-            configureCompletedTaskRetention,
-            missedReminderPreferences,
-            missedReminderScheduler,
-            SettingsBackupDelegate(exportBackup, importBackup, backupRepository, backupFileDataSource),
-            SettingsFeatureFlagsDelegate(featureFlagOverrides),
-            vacationModeRepository,
-            focusSessionRepository,
-            todayWidgetRefresher,
-            FeatureFlags.of(
-                FeatureFlag.CLOUD_ACCOUNT to cloudAccountEnabled,
+            ObserveSettingsPreferencesUseCase(
+                themePreferencesRepository,
+                completedTaskRetentionPreferences,
+                missedReminderPreferences,
+                vacationModeRepository,
+                focusSessionRepository,
+                Clock.System,
             ),
-            mockk {
-                every { this@mockk.invoke() } returns MutableStateFlow(null)
-            },
+            ObserveSettingsCloudSummaryUseCase(
+                FeatureFlags.of(FeatureFlag.CLOUD_ACCOUNT to cloudAccountEnabled),
+                mockk { every { this@mockk.invoke() } returns MutableStateFlow(null) },
+                mockk { every { this@mockk.invoke() } returns MutableStateFlow(SyncStatusSnapshot()) },
+            ),
+            UpdateThemeSettingsUseCase(themePreferencesRepository, todayWidgetRefresher),
+            UpdateFocusDefaultsUseCase(focusSessionRepository),
+            configureCompletedTaskRetention,
+            UpdateMissedReminderSettingsUseCase(missedReminderPreferences, missedReminderScheduler),
+            UpdateVacationModeUseCase(vacationModeRepository, Clock.System),
+            appVersionProvider,
+            SettingsBackupDelegate(
+                exportBackup,
+                importBackup,
+                InspectBackupUseCase(backupRepository),
+                backupFileDataSource,
+            ),
+            SettingsFeatureFlagsDelegate(featureFlagOverrides),
         )
 }

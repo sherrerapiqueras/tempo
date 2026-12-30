@@ -49,7 +49,7 @@ internal fun BackupSection(
     SettingsSection(title = stringResource(sectionTitleRes)) {
         if (uiState.isCloudAccountAvailable) {
             cloudAccountEntry(
-                isActive = uiState.isCloudAccountActive,
+                cloudSummary = uiState.cloudSummary,
                 onOpenCloudAccount = onOpenCloudAccount,
             )
         }

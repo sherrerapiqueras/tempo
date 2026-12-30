@@ -5,9 +5,9 @@ import com.mandrecode.tempo.R
 import com.mandrecode.tempo.features.backup.domain.model.BackupInspection
 import com.mandrecode.tempo.features.backup.domain.model.ImportMode
 import com.mandrecode.tempo.features.backup.domain.model.ImportOutcome
-import com.mandrecode.tempo.features.backup.domain.repository.BackupRepository
 import com.mandrecode.tempo.features.backup.domain.usecase.ExportBackupUseCase
 import com.mandrecode.tempo.features.backup.domain.usecase.ImportBackupUseCase
+import com.mandrecode.tempo.features.backup.domain.usecase.InspectBackupUseCase
 import com.mandrecode.tempo.infrastructure.backup.BackupFileDataSource
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
@@ -28,7 +28,7 @@ class SettingsBackupDelegate
     constructor(
         private val exportBackup: ExportBackupUseCase,
         private val importBackup: ImportBackupUseCase,
-        private val backupRepository: BackupRepository,
+        private val inspectBackup: InspectBackupUseCase,
         private val backupFileDataSource: BackupFileDataSource,
     ) {
         /** The ViewModel surface that the delegate acts through. */
@@ -187,7 +187,7 @@ class SettingsBackupDelegate
         }
 
         private fun inspectPickedContent(content: String): SettingsContract.BackupDialog =
-            when (val inspection = backupRepository.inspectBackup(content)) {
+            when (val inspection = inspectBackup(content)) {
                 BackupInspection.ValidPlaintext -> {
                     pendingImportContent = content
                     clearImportPassphrase()

@@ -2,6 +2,7 @@ package com.mandrecode.tempo.features.widget.presentation
 
 import android.content.Context
 import androidx.glance.appwidget.updateAll
+import com.mandrecode.tempo.features.settings.domain.repository.SettingsWidgetRefresher
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 
@@ -16,8 +17,8 @@ class TodayWidgetRefresher
     @Inject
     constructor(
         @ApplicationContext private val context: Context,
-    ) {
-        suspend fun refresh() {
+    ) : SettingsWidgetRefresher {
+        override suspend fun refresh() {
             TodayWidget().updateAll(context)
         }
     }

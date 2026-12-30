@@ -807,7 +807,6 @@
     <string name="cloud_account_error_sign_in_no_credential">No Google account is available on this device.</string>
     <string name="cloud_account_error_sign_in_not_configured">Google Sign-In is not configured in this build.</string>
     <string name="cloud_account_error_sign_in_failed">Couldn\'t verify your Google sign-in. Try again.</string>
-    <string name="cloud_account_data_section_title">Cloud data</string>
     <string name="cloud_account_export_title">Export cloud data</string>
     <string name="cloud_account_export_description">Save a JSON copy of everything stored for your cloud account</string>
     <string name="cloud_account_export_success">Cloud data exported</string>
@@ -823,6 +822,58 @@
     <string name="cloud_account_delete_confirm">Delete account</string>
     <string name="cloud_account_delete_success">Cloud account deleted. Your local data is untouched.</string>
     <string name="cloud_account_deleting">Deleting cloud account…</string>
+
+    <!-- Cloud sync settings and account management (#295) -->
+    <string name="cloud_account_entry_synced">Synced %1$s</string>
+    <string name="cloud_account_entry_syncing">Syncing…</string>
+    <string name="cloud_account_entry_sync_failed">Sync failed — tap for details</string>
+    <string name="cloud_pre_activation_title">Turn on Tempo cloud?</string>
+    <string name="cloud_pre_activation_intro">Tempo stays local-first. Before connecting to Tempo\'s servers, here is what leaves this device:</string>
+    <string name="cloud_pre_activation_bullet_shared">Only categories you explicitly share (their sections and tasks) leave this device in 2.0.</string>
+    <string name="cloud_pre_activation_bullet_local">Unshared lists, Inbox, habits, chains, focus sessions, attachments, and settings stay only on this device.</string>
+    <string name="cloud_pre_activation_bullet_encryption">Shared lists are encrypted in transit and at rest on Tempo\'s EU servers so collaborators can sync and merge changes. They are not end-to-end encrypted.</string>
+    <string name="cloud_pre_activation_privacy_policy">Read Privacy Policy</string>
+    <string name="cloud_pre_activation_confirm">Continue</string>
+    <string name="cloud_sync_section_title">Sync</string>
+    <string name="cloud_sync_status_idle">Up to date</string>
+    <string name="cloud_sync_status_syncing">Syncing…</string>
+    <string name="cloud_sync_status_failed">Sync failed</string>
+    <string name="cloud_sync_status_unavailable">Sync unavailable</string>
+    <string name="cloud_sync_last_synced">Last synced %1$s</string>
+    <string name="cloud_sync_never_synced">Not synced yet</string>
+    <plurals name="cloud_sync_pending_changes">
+        <item quantity="one">%1$d pending change</item>
+        <item quantity="other">%1$d pending changes</item>
+    </plurals>
+    <string name="cloud_sync_now_title">Sync now</string>
+    <string name="cloud_sync_now_description">Check for remote changes and upload pending edits</string>
+    <string name="cloud_sync_now_syncing">Syncing now…</string>
+    <string name="cloud_sync_server_not_configured">Cloud sync server is not configured in this build.</string>
+    <string name="cloud_sync_error_network">Couldn\'t reach Tempo\'s servers. Check your internet connection — Tempo will retry automatically, or tap Sync now.</string>
+    <string name="cloud_sync_error_rate_limited">Too many sync requests right now. Tempo will retry automatically shortly.</string>
+    <string name="cloud_sync_error_cursor_expired">A full resync from the server is needed to catch up. Tap Sync now to refresh.</string>
+    <string name="cloud_sync_error_server">Tempo\'s server had a temporary problem. Your local data is safe — retry later or tap Sync now.</string>
+    <string name="cloud_sync_error_forbidden">Permissions changed on a shared list. Tap Sync now to refresh access.</string>
+    <string name="cloud_sync_error_auth">Your cloud session is no longer valid. Sign in again or create a new account.</string>
+    <string name="cloud_sync_error_conflict">Changes conflicted with the server. Tap Sync now to refresh and retry.</string>
+    <string name="cloud_sync_error_permanent_rejection">Some changes couldn\'t be synced. Your local data stays on this device and future edits continue syncing.</string>
+    <string name="cloud_sync_error_unknown">Something went wrong while syncing. Your local data is safe — tap Sync now to try again.</string>
+    <string name="cloud_account_type_anonymous">Anonymous account</string>
+    <string name="cloud_account_type_anonymous_description">No email or password linked</string>
+    <string name="cloud_account_type_linked_google">Linked with Google</string>
+    <string name="cloud_account_type_linked_google_description">Recovery enabled with Google</string>
+    <string name="cloud_account_data_and_session_section_title">Cloud data &amp; session</string>
+    <string name="cloud_account_sign_out_title">Sign out</string>
+    <string name="cloud_account_sign_out_description">Stop syncing on this device while keeping your local data</string>
+    <string name="cloud_account_signing_out">Signing out…</string>
+    <string name="cloud_account_sign_out_success">Signed out. Your local data was not changed.</string>
+    <string name="cloud_account_sign_out_dialog_title">Sign out of Tempo cloud?</string>
+    <string name="cloud_account_sign_out_dialog_intro">Signing out affects only this device:</string>
+    <string name="cloud_account_sign_out_disclosure_local">All local data stays untouched on this device, including your categories, tasks, habits, and settings.</string>
+    <string name="cloud_account_sign_out_disclosure_sync_stops">Background sync stops on this device.</string>
+    <string name="cloud_account_sign_out_disclosure_server_kept">Your cloud account is not deleted from Tempo\'s servers.</string>
+    <string name="cloud_account_sign_out_disclosure_anonymous_warning">This account is anonymous and not linked to Google, so signing out may prevent you from reconnecting to it on this device. Link Google or export your cloud data first if you want to keep access.</string>
+    <string name="cloud_account_sign_out_confirm">Sign out</string>
 
     <!-- Hidden Settings feature flags menu (debug builds) -->
     <string name="feature_flags_section_title">Developer options</string>

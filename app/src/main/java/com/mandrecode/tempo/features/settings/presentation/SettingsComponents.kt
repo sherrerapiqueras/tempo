@@ -166,6 +166,8 @@ internal fun SettingsItem(
     trailingIcon: Int? = null,
     /** False while the action can't run (one already under way): dimmed and not clickable. */
     enabled: Boolean = true,
+    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     Row(
         modifier =
@@ -177,7 +179,7 @@ internal fun SettingsItem(
                 .padding(SettingsItemPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SettingsIcon(icon = icon)
+        SettingsIcon(icon = icon, tint = iconTint)
         Spacer(modifier = Modifier.width(16.dp))
         Column(
             modifier = Modifier.weight(1f),
@@ -191,7 +193,7 @@ internal fun SettingsItem(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = subtitleColor,
             )
         }
         trailingIcon?.let {

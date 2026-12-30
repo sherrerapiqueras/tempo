@@ -3,6 +3,7 @@ package com.mandrecode.tempo.features.settings.presentation
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -11,14 +12,20 @@ import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.R
 import com.mandrecode.tempo.core.domain.model.ThemeMode
 import com.mandrecode.tempo.core.ui.theme.TempoTheme
+import com.mandrecode.tempo.features.cloud.presentation.CLOUD_ACCOUNT_ENTRY_TEST_TAG
+import com.mandrecode.tempo.features.settings.domain.model.SettingsCloudSummary
 import org.junit.Rule
 import org.junit.Test
+import kotlin.time.Instant
 
 class SettingsContentTest {
     @get:Rule
     val composeTestRule = createComposeRule()
 
-    private fun localizedString(id: Int): String = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
+    private fun localizedString(
+        id: Int,
+        vararg args: Any,
+    ): String = InstrumentationRegistry.getInstrumentation().targetContext.getString(id, *args)
 
     @Test
     fun displaysAppVersion() {
@@ -207,5 +214,110 @@ class SettingsContentTest {
             .performClick()
 
         assertThat(selectedDays).isEqualTo(45)
+    }
+
+    @Test
+    fun cloudEntryHiddenWhenDisabled() {
+        composeTestRule.setContent {
+            TempoTheme {
+                SettingsContent(
+                    uiState = SettingsContract.UiState(cloudSummary = SettingsCloudSummary.Disabled),
+                    onEvent = {},
+                    onOnboardingClick = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag(CLOUD_ACCOUNT_ENTRY_TEST_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun cloudEntryDisplaysFailureSummaryWhenSyncFailed() {
+        val failedText = localizedString(R.string.cloud_account_entry_sync_failed)
+
+        composeTestRule.setContent {
+            TempoTheme {
+                SettingsContent(
+                    uiState =
+                        SettingsContract.UiState(
+                            cloudSummary =
+                                SettingsCloudSummary.Failed(
+                                    lastSuccessfulSyncAt = Instant.parse("2026-12-22T20:00:00Z"),
+                                ),
+                        ),
+                    onEvent = {},
+                    onOnboardingClick = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag(CLOUD_ACCOUNT_ENTRY_TEST_TAG).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(failedText).assertIsDisplayed()
+    }
+
+    @Test
+    fun cloudEntryDisplaysSyncingSummaryWhenSyncing() {
+        val syncingText = localizedString(R.string.cloud_account_entry_syncing)
+
+        composeTestRule.setContent {
+            TempoTheme {
+                SettingsContent(
+                    uiState =
+                        SettingsContract.UiState(
+                            cloudSummary =
+                                SettingsCloudSummary.Syncing(
+                                    lastSuccessfulSyncAt = Instant.parse("2026-12-22T20:00:00Z"),
+                                ),
+                        ),
+                    onEvent = {},
+                    onOnboardingClick = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag(CLOUD_ACCOUNT_ENTRY_TEST_TAG).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(syncingText).assertIsDisplayed()
+    }
+
+    @Test
+    fun cloudEntryDisplaysInactiveSummaryWhenInactive() {
+        val inactiveText = localizedString(R.string.cloud_account_entry_inactive)
+
+        composeTestRule.setContent {
+            TempoTheme {
+                SettingsContent(
+                    uiState = SettingsContract.UiState(cloudSummary = SettingsCloudSummary.Inactive),
+                    onEvent = {},
+                    onOnboardingClick = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag(CLOUD_ACCOUNT_ENTRY_TEST_TAG).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(inactiveText).assertIsDisplayed()
+    }
+
+    @Test
+    fun cloudEntryDisplaysRelativeSyncedSummaryWhenActive() {
+        val syncedPrefix = localizedString(R.string.cloud_account_entry_synced, "")
+
+        composeTestRule.setContent {
+            TempoTheme {
+                SettingsContent(
+                    uiState =
+                        SettingsContract.UiState(
+                            cloudSummary =
+                                SettingsCloudSummary.Active(
+                                    lastSuccessfulSyncAt = Instant.parse("2026-12-22T20:00:00Z"),
+                                ),
+                        ),
+                    onEvent = {},
+                    onOnboardingClick = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag(CLOUD_ACCOUNT_ENTRY_TEST_TAG).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(syncedPrefix, substring = true).assertIsDisplayed()
     }
 }

@@ -7,6 +7,7 @@ import com.mandrecode.tempo.core.domain.model.ThemeMode
 import com.mandrecode.tempo.features.backup.domain.model.ImportConflict
 import com.mandrecode.tempo.features.backup.domain.model.ImportMode
 import com.mandrecode.tempo.features.backup.domain.model.ValidationIssue
+import com.mandrecode.tempo.features.settings.domain.model.SettingsCloudSummary
 import com.mandrecode.tempo.features.tasks.domain.repository.CompletedTaskRetentionPreferences
 import com.mandrecode.tempo.features.tasks.domain.repository.MissedReminderPreferences
 import kotlinx.collections.immutable.ImmutableList
@@ -42,15 +43,24 @@ object SettingsContract {
         val vacationEndDate: LocalDate? = null,
         val backupInProgress: Boolean = false,
         val backupDialog: BackupDialog? = null,
-        /** Whether this build offers anonymous cloud accounts ([FeatureFlag.CLOUD_ACCOUNT]). */
-        val isCloudAccountAvailable: Boolean = false,
-        /** Whether an anonymous cloud account is currently active on this device. */
-        val isCloudAccountActive: Boolean = false,
+        /** Summary of optional cloud account and sync health shown in Settings › Accounts & sync. */
+        val cloudSummary: SettingsCloudSummary = SettingsCloudSummary.Disabled,
         /** Build-time feature flags and their debug overrides. */
         val featureFlags: ImmutableList<FeatureFlagItemUiState> = persistentListOf(),
         /** Whether the hidden Developer › Feature flags menu is unlocked and visible. */
         val isFeatureFlagsMenuVisible: Boolean = false,
-    )
+    ) {
+        /** Whether this build offers anonymous cloud accounts ([FeatureFlag.CLOUD_ACCOUNT]). */
+        val isCloudAccountAvailable: Boolean
+            get() = cloudSummary !is SettingsCloudSummary.Disabled
+
+        /** Whether an anonymous cloud account is currently active on this device. */
+        val isCloudAccountActive: Boolean
+            get() =
+                cloudSummary is SettingsCloudSummary.Active ||
+                    cloudSummary is SettingsCloudSummary.Syncing ||
+                    cloudSummary is SettingsCloudSummary.Failed
+    }
 
     /** Display state of one [FeatureFlag] on the hidden Feature flags page. */
     data class FeatureFlagItemUiState(

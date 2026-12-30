@@ -7,7 +7,9 @@ import com.mandrecode.tempo.core.ui.theme.TempoTheme
 import com.mandrecode.tempo.features.backup.domain.model.BackupEntityKind
 import com.mandrecode.tempo.features.backup.domain.model.ConflictReason
 import com.mandrecode.tempo.features.backup.domain.model.ImportConflict
+import com.mandrecode.tempo.features.settings.domain.model.SettingsCloudSummary
 import kotlinx.collections.immutable.persistentListOf
+import kotlin.time.Instant
 
 @Preview(name = "Backup section", showBackground = true)
 @Composable
@@ -26,6 +28,28 @@ private fun BackupSectionPreview() {
 private fun BackupSectionDarkPreview() {
     TempoTheme {
         BackupSection(uiState = SettingsContract.UiState(), onEvent = {})
+    }
+}
+
+@Preview(name = "Backup section - Sync failed", showBackground = true)
+@Preview(
+    name = "Backup section - Sync failed Dark",
+    showBackground = true,
+    uiMode = Configuration.UI_MODE_NIGHT_YES,
+)
+@Composable
+private fun BackupSectionSyncFailedPreview() {
+    TempoTheme {
+        BackupSection(
+            uiState =
+                SettingsContract.UiState(
+                    cloudSummary =
+                        SettingsCloudSummary.Failed(
+                            lastSuccessfulSyncAt = Instant.parse("2026-12-22T20:00:00Z"),
+                        ),
+                ),
+            onEvent = {},
+        )
     }
 }
 
