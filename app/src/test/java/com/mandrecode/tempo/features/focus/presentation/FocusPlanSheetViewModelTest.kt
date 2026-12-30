@@ -2,6 +2,7 @@ package com.mandrecode.tempo.features.focus.presentation
 
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
+import com.mandrecode.tempo.core.domain.model.Priority
 import com.mandrecode.tempo.features.focus.presentation.FocusContract.UiEffect.PlanBatchConfirmed
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.util.PlanReminderTimeUtil
@@ -68,6 +69,38 @@ class FocusPlanSheetViewModelTest : FocusViewModelHarness() {
             val sheet = requireNotNull(viewModel.uiState.value.planSheet)
             assertThat(sheet.planned).isEmpty()
             assertThat(sheet.unplanned.map { it.task.id }).containsExactly(1L, 2L)
+        }
+
+    @Test
+    fun `planning and unplanning preserves priority order in unplanned`() =
+        runTest {
+            stubDay()
+            undatedTasks.value =
+                listOf(
+                    undatedRow(1, priority = Priority.HIGH),
+                    undatedRow(2, priority = Priority.MEDIUM),
+                    undatedRow(3, priority = null),
+                )
+            val viewModel = openSheet()
+
+            assertThat(
+                viewModel.uiState.value.planSheet
+                    ?.unplanned
+                    ?.map { it.task.id },
+            ).containsExactly(1L, 2L, 3L)
+                .inOrder()
+
+            viewModel.plan(taskId = 1)
+            advanceUntilIdle()
+            val afterPlan = requireNotNull(viewModel.uiState.value.planSheet)
+            assertThat(afterPlan.unplanned.map { it.task.id }).containsExactly(2L, 3L).inOrder()
+            assertThat(afterPlan.planned.map { it.task.id }).containsExactly(1L)
+
+            viewModel.unplan(taskId = 1)
+            advanceUntilIdle()
+            val afterUnplan = requireNotNull(viewModel.uiState.value.planSheet)
+            assertThat(afterUnplan.unplanned.map { it.task.id }).containsExactly(1L, 2L, 3L).inOrder()
+            assertThat(afterUnplan.planned).isEmpty()
         }
 
     @Test

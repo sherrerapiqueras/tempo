@@ -2,12 +2,15 @@ package com.mandrecode.tempo.features.tasks.domain.usecase
 
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
+import com.mandrecode.tempo.core.domain.model.Priority
+import com.mandrecode.tempo.core.domain.model.UNSET_UID
 import com.mandrecode.tempo.features.tasks.domain.model.Category
 import com.mandrecode.tempo.features.tasks.domain.model.Task
 import com.mandrecode.tempo.features.tasks.domain.repository.CategoryRepository
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskRepository
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDateTime
@@ -145,6 +148,107 @@ class GetUndatedTasksUseCaseTest {
             }
         }
 
+    @Test
+    fun `rows are ordered by priority with unset last`() =
+        runTest {
+            givenTasks(
+                task(id = 1L, title = "Low", priority = Priority.LOW, rank = "a1"),
+                task(id = 2L, title = "Unset", priority = null, rank = "a0"),
+                task(id = 3L, title = "High", priority = Priority.HIGH, rank = "a9"),
+                task(id = 4L, title = "Medium", priority = Priority.MEDIUM, rank = "a5"),
+            )
+
+            useCase().test {
+                assertThat(awaitItem().map { it.task.title })
+                    .containsExactly("High", "Medium", "Low", "Unset")
+                    .inOrder()
+                awaitComplete()
+            }
+        }
+
+    @Test
+    fun `ties within the same priority break by rank then uid then id`() =
+        runTest {
+            givenTasks(
+                task(id = 1L, title = "High late", priority = Priority.HIGH, rank = "a2"),
+                task(id = 2L, title = "High early", priority = Priority.HIGH, rank = "a1"),
+                task(id = 3L, title = "Medium u2", priority = Priority.MEDIUM, rank = "a0", uid = "u2"),
+                task(id = 4L, title = "Medium u1", priority = Priority.MEDIUM, rank = "a0", uid = "u1"),
+                task(id = 20L, title = "Low id20", priority = Priority.LOW, rank = "a0", uid = "u0"),
+                task(id = 10L, title = "Low id10", priority = Priority.LOW, rank = "a0", uid = "u0"),
+            )
+
+            useCase().test {
+                assertThat(awaitItem().map { it.task.title })
+                    .containsExactly(
+                        "High early",
+                        "High late",
+                        "Medium u1",
+                        "Medium u2",
+                        "Low id10",
+                        "Low id20",
+                    ).inOrder()
+                awaitComplete()
+            }
+        }
+
+    @Test
+    fun `subtasks retain manual rank order regardless of subtask priority`() =
+        runTest {
+            givenTasks(
+                task(id = 1L, title = "Parent"),
+                task(id = 2L, title = "High late", parentTaskId = 1L, rank = "a2", priority = Priority.HIGH),
+                task(id = 3L, title = "Low mid", parentTaskId = 1L, rank = "a1", priority = Priority.LOW),
+                task(id = 4L, title = "Unset first", parentTaskId = 1L, rank = "a0", priority = null),
+            )
+
+            useCase().test {
+                val parent = awaitItem().single()
+                assertThat(parent.subtasks.map { it.title })
+                    .containsExactly("Unset first", "Low mid", "High late")
+                    .inOrder()
+                awaitComplete()
+            }
+        }
+
+    @Test
+    fun `pinnedTo maintains priority order and reorders on live priority updates`() =
+        runTest {
+            val tasksFlow =
+                MutableStateFlow(
+                    listOf(
+                        task(
+                            id = 1L,
+                            title = "Planned low",
+                            priority = Priority.LOW,
+                            rank = "a0",
+                            reminderDate = LocalDateTime(2026, 8, 4, 9, 0),
+                        ),
+                        task(id = 2L, title = "Unset promoted", priority = null, rank = "a0"),
+                        task(id = 3L, title = "High later", priority = Priority.HIGH, rank = "a1"),
+                        task(id = 4L, title = "Medium", priority = Priority.MEDIUM, rank = "a0"),
+                    ),
+                )
+            every { taskRepository.getAllTasks() } returns tasksFlow
+            every { categoryRepository.getAllCategories() } returns flowOf(listOf(work, home))
+
+            useCase.pinnedTo(setOf(1L, 2L, 3L, 4L)).test {
+                assertThat(awaitItem().map { it.task.id })
+                    .containsExactly(3L, 4L, 1L, 2L)
+                    .inOrder()
+
+                tasksFlow.value =
+                    tasksFlow.value.map { current ->
+                        if (current.id == 2L) current.copy(priority = Priority.HIGH) else current
+                    }
+
+                assertThat(awaitItem().map { it.task.id })
+                    .containsExactly(2L, 3L, 4L, 1L)
+                    .inOrder()
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
     private fun givenTasks(vararg tasks: Task) {
         every { taskRepository.getAllTasks() } returns flowOf(tasks.toList())
         every { categoryRepository.getAllCategories() } returns flowOf(listOf(work, home))
@@ -158,6 +262,8 @@ class GetUndatedTasksUseCaseTest {
         reminderDate: LocalDateTime? = null,
         parentTaskId: Long? = null,
         rank: String = "a0",
+        priority: Priority? = null,
+        uid: String = UNSET_UID,
     ) = Task(
         id = id,
         title = title,
@@ -167,5 +273,7 @@ class GetUndatedTasksUseCaseTest {
         reminderDate = reminderDate,
         parentTaskId = parentTaskId,
         rank = rank,
+        priority = priority,
+        uid = uid,
     )
 }
