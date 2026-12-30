@@ -10,11 +10,18 @@ import com.mandrecode.tempo.features.cloud.domain.model.GoogleSignInPurpose
 import com.mandrecode.tempo.features.cloud.domain.model.GoogleSignInResult
 import com.mandrecode.tempo.features.cloud.domain.model.IdentityProvider
 import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
+import com.mandrecode.tempo.features.sync.domain.model.SyncStatusSnapshot
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 
+/** Pending cloud opt-in action awaiting confirmation in the pre-activation disclosure dialog (#295). */
+enum class PendingActivationAction {
+    CREATE_ANONYMOUS,
+    SIGN_IN_GOOGLE,
+}
+
 /**
- * MVI contract for the opt-in Anonymous Cloud Account screen (#290, #291, #292).
+ * MVI contract for the opt-in Anonymous Cloud Account and Sync Settings screen (#290–#295).
  */
 object CloudAccountContract {
     data class UiState(
@@ -24,10 +31,15 @@ object CloudAccountContract {
         val linkedProviders: ImmutableList<IdentityProvider> = persistentListOf(),
         val devices: ImmutableList<CloudDevice> = persistentListOf(),
         val pendingRevokeDeviceId: String? = null,
+        val pendingActivationAction: PendingActivationAction? = null,
         val showMergeConfirmDialog: Boolean = false,
+        val showSignOutConfirmDialog: Boolean = false,
+        val isSigningOut: Boolean = false,
         val showDeleteConfirmDialog: Boolean = false,
         val isDeletingAccount: Boolean = false,
         val isExportingData: Boolean = false,
+        val syncStatus: SyncStatusSnapshot = SyncStatusSnapshot(),
+        val isServerConfigured: Boolean = true,
         @param:StringRes val errorMessageRes: Int? = null,
         val isSessionExpired: Boolean = false,
         val transferProtectionStatus: TransferProtectionStatus = TransferProtectionStatus.UNAVAILABLE,
@@ -43,6 +55,14 @@ object CloudAccountContract {
         data object LinkGoogleClicked : UiEvent
 
         data object SignInWithGoogleClicked : UiEvent
+
+        data object ActivationConfirmed : UiEvent
+
+        data object ActivationDismissed : UiEvent
+
+        data object PrivacyPolicyClicked : UiEvent
+
+        data object SyncNowClicked : UiEvent
 
         data class GoogleCredentialReceived(
             val purpose: GoogleSignInPurpose,
@@ -77,6 +97,12 @@ object CloudAccountContract {
 
         data object ExportCancelled : UiEvent
 
+        data object SignOutClicked : UiEvent
+
+        data object SignOutConfirmed : UiEvent
+
+        data object SignOutDismissed : UiEvent
+
         data object DeleteAccountClicked : UiEvent
 
         data object DeleteAccountConfirmed : UiEvent
@@ -96,5 +122,7 @@ object CloudAccountContract {
         data class LaunchCloudExportPicker(
             val suggestedFileName: String,
         ) : UiEffect
+
+        data object OpenPrivacyPolicy : UiEffect
     }
 }

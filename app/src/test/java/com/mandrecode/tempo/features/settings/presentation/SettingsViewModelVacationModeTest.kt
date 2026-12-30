@@ -14,8 +14,16 @@ import com.mandrecode.tempo.core.domain.repository.VacationModeRepository
 import com.mandrecode.tempo.features.backup.domain.repository.BackupRepository
 import com.mandrecode.tempo.features.backup.domain.usecase.ExportBackupUseCase
 import com.mandrecode.tempo.features.backup.domain.usecase.ImportBackupUseCase
+import com.mandrecode.tempo.features.backup.domain.usecase.InspectBackupUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveCloudAccountUseCase
 import com.mandrecode.tempo.features.focus.domain.repository.FocusSessionRepository
+import com.mandrecode.tempo.features.settings.domain.usecase.ObserveSettingsCloudSummaryUseCase
+import com.mandrecode.tempo.features.settings.domain.usecase.ObserveSettingsPreferencesUseCase
+import com.mandrecode.tempo.features.settings.domain.usecase.UpdateFocusDefaultsUseCase
+import com.mandrecode.tempo.features.settings.domain.usecase.UpdateMissedReminderSettingsUseCase
+import com.mandrecode.tempo.features.settings.domain.usecase.UpdateThemeSettingsUseCase
+import com.mandrecode.tempo.features.settings.domain.usecase.UpdateVacationModeUseCase
+import com.mandrecode.tempo.features.sync.domain.model.SyncStatusSnapshot
 import com.mandrecode.tempo.features.tasks.domain.repository.CompletedTaskRetentionPreferences
 import com.mandrecode.tempo.features.tasks.domain.repository.MissedReminderPreferences
 import com.mandrecode.tempo.features.tasks.domain.scheduler.MissedReminderScheduler
@@ -176,30 +184,43 @@ class SettingsViewModelVacationModeTest {
                 every { isEnabled } returns MutableStateFlow(true)
                 every { catchUpTime } returns MutableStateFlow(LocalTime(hour = 9, minute = 0))
             }
-        return SettingsViewModel(
-            themePreferences,
-            mockk<AppVersionProvider> { every { getVersionInfo() } returns AppVersionInfo("1.0", 1) },
-            retentionPreferences,
-            mockk<ConfigureCompletedTaskRetentionUseCase>(relaxed = true),
-            missedReminderPreferences,
-            mockk<MissedReminderScheduler>(relaxed = true),
-            SettingsBackupDelegate(
-                mockk<ExportBackupUseCase>(relaxed = true),
-                mockk<ImportBackupUseCase>(relaxed = true),
-                mockk<BackupRepository>(relaxed = true),
-                mockk<BackupFileDataSource>(relaxed = true),
-            ),
-            SettingsFeatureFlagsDelegate(mockk<FeatureFlagOverrides>(relaxed = true)),
-            vacationModeRepository,
+        val focusRepo =
             mockk<FocusSessionRepository>(relaxed = true) {
                 every { defaultLengthMinutes } returns MutableStateFlow(25)
                 every { breakLengthMinutes } returns MutableStateFlow(5)
-            },
-            mockk<TodayWidgetRefresher>(relaxed = true),
-            FeatureFlags.of(),
-            mockk<ObserveCloudAccountUseCase> {
-                every { this@mockk.invoke() } returns MutableStateFlow(null)
-            },
+            }
+        return SettingsViewModel(
+            ObserveSettingsPreferencesUseCase(
+                themePreferences,
+                retentionPreferences,
+                missedReminderPreferences,
+                vacationModeRepository,
+                focusRepo,
+                Clock.System,
+            ),
+            ObserveSettingsCloudSummaryUseCase(
+                FeatureFlags.of(),
+                mockk<ObserveCloudAccountUseCase> {
+                    every { this@mockk.invoke() } returns MutableStateFlow(null)
+                },
+                mockk { every { this@mockk.invoke() } returns MutableStateFlow(SyncStatusSnapshot()) },
+            ),
+            UpdateThemeSettingsUseCase(themePreferences, mockk<TodayWidgetRefresher>(relaxed = true)),
+            UpdateFocusDefaultsUseCase(focusRepo),
+            mockk<ConfigureCompletedTaskRetentionUseCase>(relaxed = true),
+            UpdateMissedReminderSettingsUseCase(
+                missedReminderPreferences,
+                mockk<MissedReminderScheduler>(relaxed = true),
+            ),
+            UpdateVacationModeUseCase(vacationModeRepository, Clock.System),
+            mockk<AppVersionProvider> { every { getVersionInfo() } returns AppVersionInfo("1.0", 1) },
+            SettingsBackupDelegate(
+                mockk<ExportBackupUseCase>(relaxed = true),
+                mockk<ImportBackupUseCase>(relaxed = true),
+                InspectBackupUseCase(mockk<BackupRepository>(relaxed = true)),
+                mockk<BackupFileDataSource>(relaxed = true),
+            ),
+            SettingsFeatureFlagsDelegate(mockk<FeatureFlagOverrides>(relaxed = true)),
         )
     }
 

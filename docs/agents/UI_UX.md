@@ -101,6 +101,7 @@ fun TasksContent(
 - Use `quantityStringResource()` for plurals
 - Use `MaterialTheme.colorScheme.*` for colors
 - No hex color codes in composables
+- **Icons:** Always use **Material Icons (filled, rounded)** for any added or updated vector drawables in `app/src/main/res/drawable/` (never sharp variants). Exception: stateful/selectable icons (such as navigation bar destinations) keep separate filled (selected) and outlined (unselected) rounded variants.
 
 ### Accessibility
 
@@ -241,6 +242,7 @@ a release or reviewing UI-heavy changes):
 - [ ] Is the ViewModel reference kept out of `*Content` composables?
 - [ ] Do all strings use `stringResource()`?
 - [ ] Are all icons accessible with content descriptions?
+- [ ] Are any added/updated icons Material Icons in the **filled, rounded** style (with separate filled/outlined rounded variants only for selectable/stateful icons like navigation)?
 - [ ] Does the UI use Material3 design tokens?
 - [ ] Is business logic kept out of composables?
 - [ ] Are routes `@Serializable` type-safe objects?

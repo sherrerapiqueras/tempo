@@ -14,6 +14,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mandrecode.tempo.BuildConfig
 import com.mandrecode.tempo.features.cloud.domain.model.GoogleSignInResult
 import com.mandrecode.tempo.features.cloud.domain.repository.IdentitySignInGateway
+import com.mandrecode.tempo.features.settings.presentation.openPrivacyPolicy
 import com.mandrecode.tempo.infrastructure.cloud.CredentialManagerGoogleSignInGateway
 
 /**
@@ -103,6 +104,10 @@ private suspend fun handleCloudAccountEffect(
 
         is CloudAccountContract.UiEffect.LaunchCloudExportPicker -> {
             onLaunchExportPicker(effect.suggestedFileName)
+        }
+
+        CloudAccountContract.UiEffect.OpenPrivacyPolicy -> {
+            openPrivacyPolicy(context)
         }
     }
 }

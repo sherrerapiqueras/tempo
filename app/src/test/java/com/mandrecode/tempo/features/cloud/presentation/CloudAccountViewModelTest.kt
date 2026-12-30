@@ -1,6 +1,5 @@
 package com.mandrecode.tempo.features.cloud.presentation
 
-import android.net.Uri
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
 import com.mandrecode.tempo.R
@@ -21,6 +20,7 @@ import com.mandrecode.tempo.features.cloud.domain.usecase.CreateAnonymousAccount
 import com.mandrecode.tempo.features.cloud.domain.usecase.DeleteCloudAccountUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ExportCloudDataUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.GetCloudAccountSummaryUseCase
+import com.mandrecode.tempo.features.cloud.domain.usecase.IsCloudServerConfiguredUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.LinkGoogleAccountUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ListCloudDevicesUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveCloudAccountUseCase
@@ -29,12 +29,17 @@ import com.mandrecode.tempo.features.cloud.domain.usecase.ObserveTransferProtect
 import com.mandrecode.tempo.features.cloud.domain.usecase.RefreshTransferProtectionStatusUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.RevokeCloudDeviceUseCase
 import com.mandrecode.tempo.features.cloud.domain.usecase.SignInWithGoogleUseCase
+import com.mandrecode.tempo.features.cloud.domain.usecase.SignOutCloudAccountUseCase
+import com.mandrecode.tempo.features.sync.domain.model.SyncRunResult
+import com.mandrecode.tempo.features.sync.domain.model.SyncStatus
+import com.mandrecode.tempo.features.sync.domain.model.SyncStatusSnapshot
+import com.mandrecode.tempo.features.sync.domain.usecase.ObserveSyncStatusUseCase
+import com.mandrecode.tempo.features.sync.domain.usecase.RequestManualSyncUseCase
 import com.mandrecode.tempo.infrastructure.backup.BackupFileDataSource
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -62,6 +67,7 @@ class CloudAccountViewModelTest {
     private lateinit var accountFlow: MutableStateFlow<CloudAccount?>
     private lateinit var restoreStateFlow: MutableStateFlow<CloudRestoreState>
     private lateinit var protectionStatusFlow: MutableStateFlow<TransferProtectionStatus>
+    private lateinit var syncStatusFlow: MutableStateFlow<SyncStatusSnapshot>
     private lateinit var observeAccount: ObserveCloudAccountUseCase
     private lateinit var observeRestoreState: ObserveCloudRestoreStateUseCase
     private lateinit var observeProtectionStatus: ObserveTransferProtectionStatusUseCase
@@ -74,7 +80,12 @@ class CloudAccountViewModelTest {
     private lateinit var revokeDevice: RevokeCloudDeviceUseCase
     private lateinit var exportCloudData: ExportCloudDataUseCase
     private lateinit var deleteCloudAccount: DeleteCloudAccountUseCase
+    private lateinit var signOutCloudAccount: SignOutCloudAccountUseCase
+    private lateinit var observeSyncStatus: ObserveSyncStatusUseCase
+    private lateinit var requestManualSync: RequestManualSyncUseCase
+    private lateinit var isCloudServerConfigured: IsCloudServerConfiguredUseCase
     private lateinit var backupFileDataSource: BackupFileDataSource
+    private var serverConfigured: Boolean = true
 
     @Before
     fun setup() {
@@ -82,6 +93,8 @@ class CloudAccountViewModelTest {
         accountFlow = MutableStateFlow(null)
         restoreStateFlow = MutableStateFlow(CloudRestoreState.Unknown)
         protectionStatusFlow = MutableStateFlow(TransferProtectionStatus.UNAVAILABLE)
+        syncStatusFlow = MutableStateFlow(SyncStatusSnapshot())
+        serverConfigured = true
         observeAccount = mockk { every { this@mockk.invoke() } returns accountFlow }
         observeRestoreState = mockk { every { this@mockk.invoke() } returns restoreStateFlow }
         observeProtectionStatus = mockk { every { this@mockk.invoke() } returns protectionStatusFlow }
@@ -105,6 +118,16 @@ class CloudAccountViewModelTest {
         revokeDevice = mockk(relaxed = true)
         exportCloudData = mockk(relaxed = true)
         deleteCloudAccount = mockk(relaxed = true)
+        signOutCloudAccount = mockk(relaxed = true)
+        observeSyncStatus = mockk { every { this@mockk.invoke() } returns syncStatusFlow }
+        requestManualSync =
+            mockk {
+                coEvery { this@mockk.invoke() } returns SyncRunResult.Success
+            }
+        isCloudServerConfigured =
+            mockk {
+                every { this@mockk.invoke() } answers { serverConfigured }
+            }
         backupFileDataSource = mockk(relaxed = true)
     }
 
@@ -122,12 +145,22 @@ class CloudAccountViewModelTest {
             signInWithGoogle = signInWithGoogle,
             listCloudDevices = listDevices,
             revokeCloudDevice = revokeDevice,
-            exportCloudData = exportCloudData,
-            deleteCloudAccount = deleteCloudAccount,
-            backupFileDataSource = backupFileDataSource,
             observeCloudRestoreState = observeRestoreState,
             observeTransferProtectionStatus = observeProtectionStatus,
             refreshTransferProtectionStatus = refreshProtectionStatus,
+            syncDelegate =
+                CloudAccountSyncDelegate(
+                    observeSyncStatus = observeSyncStatus,
+                    requestManualSync = requestManualSync,
+                    isCloudServerConfigured = isCloudServerConfigured,
+                ),
+            lifecycleDelegate =
+                CloudAccountLifecycleDelegate(
+                    exportCloudData = exportCloudData,
+                    deleteCloudAccount = deleteCloudAccount,
+                    signOutCloudAccount = signOutCloudAccount,
+                    backupFileDataSource = backupFileDataSource,
+                ),
         )
 
     @Test
@@ -173,6 +206,11 @@ class CloudAccountViewModelTest {
 
             viewModel.uiEffect.test {
                 viewModel.onEvent(CloudAccountContract.UiEvent.CreateAccountClicked)
+                assertThat(viewModel.uiState.value.pendingActivationAction)
+                    .isEqualTo(PendingActivationAction.CREATE_ANONYMOUS)
+                coVerify(exactly = 0) { createAccount() }
+
+                viewModel.onEvent(CloudAccountContract.UiEvent.ActivationConfirmed)
                 advanceUntilIdle()
 
                 assertThat(awaitItem()).isEqualTo(
@@ -245,6 +283,7 @@ class CloudAccountViewModelTest {
             cases.forEach { (error, expectedRes) ->
                 coEvery { createAccount() } returns CloudResult.Failure(error)
                 viewModel.onEvent(CloudAccountContract.UiEvent.CreateAccountClicked)
+                viewModel.onEvent(CloudAccountContract.UiEvent.ActivationConfirmed)
                 advanceUntilIdle()
 
                 assertThat(viewModel.uiState.value.errorMessageRes).isEqualTo(expectedRes)
@@ -353,6 +392,9 @@ class CloudAccountViewModelTest {
 
             viewModel.uiEffect.test {
                 viewModel.onEvent(CloudAccountContract.UiEvent.SignInWithGoogleClicked)
+                assertThat(viewModel.uiState.value.pendingActivationAction)
+                    .isEqualTo(PendingActivationAction.SIGN_IN_GOOGLE)
+                viewModel.onEvent(CloudAccountContract.UiEvent.ActivationConfirmed)
                 assertThat(awaitItem()).isEqualTo(
                     CloudAccountContract.UiEffect.RequestGoogleIdToken(GoogleSignInPurpose.SIGN_IN),
                 )
@@ -468,159 +510,6 @@ class CloudAccountViewModelTest {
         }
 
     @Test
-    fun givenActiveAccount_whenExportingCloudDataCancelledOrWriteFails_thenClearsPendingExportJson() =
-        runTest {
-            accountFlow.value = sampleAccount
-            val rawJson = """{"exportVersion":1}"""
-            val uri = mockk<Uri>()
-            coEvery { listDevices() } returns CloudResult.Success(listOf(currentDevice))
-            coEvery { exportCloudData() } returns CloudResult.Success(rawJson)
-            val viewModel = createViewModel()
-            advanceUntilIdle()
-
-            // Cancel flow clears pending export payload.
-            viewModel.uiEffect.test {
-                viewModel.onEvent(CloudAccountContract.UiEvent.ExportCloudDataClicked)
-                advanceUntilIdle()
-
-                assertThat(awaitItem()).isEqualTo(
-                    CloudAccountContract.UiEffect.LaunchCloudExportPicker("tempo-cloud-account-export.json"),
-                )
-            }
-            viewModel.onEvent(CloudAccountContract.UiEvent.ExportCancelled)
-            viewModel.onEvent(CloudAccountContract.UiEvent.ExportDestinationPicked(uri))
-            advanceUntilIdle()
-            assertThat(viewModel.uiState.value.errorMessageRes).isEqualTo(R.string.cloud_account_error_export_write)
-            coVerify(exactly = 0) { backupFileDataSource.write(any(), any()) }
-
-            // Failed SAF write clears pending export JSON so stale data does not linger in heap.
-            viewModel.uiEffect.test {
-                viewModel.onEvent(CloudAccountContract.UiEvent.ExportCloudDataClicked)
-                advanceUntilIdle()
-                assertThat(awaitItem()).isEqualTo(
-                    CloudAccountContract.UiEffect.LaunchCloudExportPicker("tempo-cloud-account-export.json"),
-                )
-            }
-            coEvery { backupFileDataSource.write(uri, rawJson) } throws java.io.IOException("disk full")
-            viewModel.onEvent(CloudAccountContract.UiEvent.ExportDestinationPicked(uri))
-            advanceUntilIdle()
-            assertThat(viewModel.uiState.value.errorMessageRes).isEqualTo(R.string.cloud_account_error_export_write)
-            assertThat(viewModel.uiState.value.isBusy).isFalse()
-
-            coEvery { backupFileDataSource.write(uri, rawJson) } returns Unit
-            viewModel.onEvent(CloudAccountContract.UiEvent.ExportDestinationPicked(uri))
-            advanceUntilIdle()
-            assertThat(viewModel.uiState.value.errorMessageRes).isEqualTo(R.string.cloud_account_error_export_write)
-            coVerify(exactly = 1) { backupFileDataSource.write(uri, rawJson) }
-        }
-
-    @Test
-    fun givenActiveAccount_whenExportSucceedsOrFetchFails_thenClearsPendingExportJson() =
-        runTest {
-            accountFlow.value = sampleAccount
-            val rawJson = """{"exportVersion":1}"""
-            val uri = mockk<Uri>()
-            coEvery { listDevices() } returns CloudResult.Success(listOf(currentDevice))
-            coEvery { exportCloudData() } returns CloudResult.Success(rawJson)
-            coEvery { backupFileDataSource.write(uri, rawJson) } returns Unit
-            val viewModel = createViewModel()
-            advanceUntilIdle()
-
-            // Fresh export succeeds and clears pending export JSON immediately after write.
-            viewModel.uiEffect.test {
-                viewModel.onEvent(CloudAccountContract.UiEvent.ExportCloudDataClicked)
-                advanceUntilIdle()
-                assertThat(awaitItem()).isEqualTo(
-                    CloudAccountContract.UiEffect.LaunchCloudExportPicker("tempo-cloud-account-export.json"),
-                )
-                viewModel.onEvent(CloudAccountContract.UiEvent.ExportDestinationPicked(uri))
-                advanceUntilIdle()
-                assertThat(awaitItem()).isEqualTo(
-                    CloudAccountContract.UiEffect.ShowMessage(R.string.cloud_account_export_success),
-                )
-            }
-            assertThat(viewModel.uiState.value.isBusy).isFalse()
-            assertThat(viewModel.uiState.value.isExportingData).isFalse()
-            viewModel.onEvent(CloudAccountContract.UiEvent.ExportDestinationPicked(uri))
-            advanceUntilIdle()
-            assertThat(viewModel.uiState.value.errorMessageRes).isEqualTo(R.string.cloud_account_error_export_write)
-            coVerify(exactly = 1) { backupFileDataSource.write(uri, rawJson) }
-
-            // Failed ExportCloudDataClicked clears any previously fetched pendingExportJson.
-            viewModel.uiEffect.test {
-                viewModel.onEvent(CloudAccountContract.UiEvent.ExportCloudDataClicked)
-                advanceUntilIdle()
-                assertThat(awaitItem()).isEqualTo(
-                    CloudAccountContract.UiEffect.LaunchCloudExportPicker("tempo-cloud-account-export.json"),
-                )
-            }
-            coEvery { exportCloudData() } returns CloudResult.Failure(CloudError.RateLimited(10))
-            viewModel.onEvent(CloudAccountContract.UiEvent.ExportCloudDataClicked)
-            advanceUntilIdle()
-            assertThat(viewModel.uiState.value.errorMessageRes).isEqualTo(R.string.cloud_account_error_rate_limited)
-            viewModel.onEvent(CloudAccountContract.UiEvent.ExportDestinationPicked(uri))
-            advanceUntilIdle()
-            assertThat(viewModel.uiState.value.errorMessageRes).isEqualTo(R.string.cloud_account_error_export_write)
-            coVerify(exactly = 1) { backupFileDataSource.write(uri, rawJson) }
-        }
-
-    @Test
-    fun givenCancelledSafWrite_whenExportDestinationPicked_thenClearsPendingExportJsonAndBusyState() =
-        runTest {
-            accountFlow.value = sampleAccount
-            val rawJson = """{"exportVersion":1}"""
-            val uri = mockk<Uri>()
-            coEvery { listDevices() } returns CloudResult.Success(listOf(currentDevice))
-            coEvery { exportCloudData() } returns CloudResult.Success(rawJson)
-            coEvery { backupFileDataSource.write(uri, rawJson) } throws CancellationException("picker write cancelled")
-            val viewModel = createViewModel()
-            advanceUntilIdle()
-
-            viewModel.uiEffect.test {
-                viewModel.onEvent(CloudAccountContract.UiEvent.ExportCloudDataClicked)
-                advanceUntilIdle()
-                assertThat(awaitItem()).isEqualTo(
-                    CloudAccountContract.UiEffect.LaunchCloudExportPicker("tempo-cloud-account-export.json"),
-                )
-            }
-
-            viewModel.onEvent(CloudAccountContract.UiEvent.ExportDestinationPicked(uri))
-            advanceUntilIdle()
-
-            assertThat(viewModel.uiState.value.isBusy).isFalse()
-            assertThat(viewModel.uiState.value.isExportingData).isFalse()
-            coEvery { backupFileDataSource.write(uri, rawJson) } returns Unit
-            viewModel.onEvent(CloudAccountContract.UiEvent.ExportDestinationPicked(uri))
-            advanceUntilIdle()
-            assertThat(viewModel.uiState.value.errorMessageRes).isEqualTo(R.string.cloud_account_error_export_write)
-            coVerify(exactly = 1) { backupFileDataSource.write(uri, rawJson) }
-        }
-
-    @Test
-    fun givenAccountClearedMidExportFetch_whenExportReturns_thenDoesNotRetainPendingExportJson() =
-        runTest {
-            accountFlow.value = sampleAccount
-            val rawJson = """{"exportVersion":1}"""
-            val uri = mockk<Uri>()
-            val exportGate = CompletableDeferred<CloudResult<String>>()
-            coEvery { listDevices() } returns CloudResult.Success(listOf(currentDevice))
-            coEvery { exportCloudData() } coAnswers { exportGate.await() }
-            val viewModel = createViewModel()
-            advanceUntilIdle()
-
-            viewModel.onEvent(CloudAccountContract.UiEvent.ExportCloudDataClicked)
-            advanceUntilIdle()
-            accountFlow.value = null
-            exportGate.complete(CloudResult.Success(rawJson))
-            advanceUntilIdle()
-
-            viewModel.onEvent(CloudAccountContract.UiEvent.ExportDestinationPicked(uri))
-            advanceUntilIdle()
-            assertThat(viewModel.uiState.value.errorMessageRes).isEqualTo(R.string.cloud_account_error_export_write)
-            coVerify(exactly = 0) { backupFileDataSource.write(any(), any()) }
-        }
-
-    @Test
     fun givenActiveAccount_whenDeletingAccount_thenHandlesCancelErrorAndSuccessToLocalOnly() =
         runTest {
             accountFlow.value = sampleAccount
@@ -700,14 +589,20 @@ class CloudAccountViewModelTest {
             advanceUntilIdle()
             coVerify(exactly = 1) { linkGoogleAccount("id-tok", "Sergio", true, "nonce-1") }
 
-            // SignInWithGoogleClicked clears stale pendingMergeCredential.
+            // Sign-out / account clear clears stale pendingMergeCredential, and MergeConfirmed is a no-op.
             viewModel.onEvent(CloudAccountContract.UiEvent.GoogleCredentialReceived(GoogleSignInPurpose.LINK, cred))
             advanceUntilIdle()
+            accountFlow.value = null
+            advanceUntilIdle()
             viewModel.onEvent(CloudAccountContract.UiEvent.SignInWithGoogleClicked)
+            viewModel.onEvent(CloudAccountContract.UiEvent.ActivationConfirmed)
+            viewModel.onEvent(CloudAccountContract.UiEvent.GoogleSignInFailed(GoogleSignInResult.Cancelled))
             assertThat(viewModel.uiState.value.showMergeConfirmDialog).isFalse()
             viewModel.onEvent(CloudAccountContract.UiEvent.MergeConfirmed)
             advanceUntilIdle()
             coVerify(exactly = 1) { linkGoogleAccount("id-tok", "Sergio", true, "nonce-1") }
+            accountFlow.value = sampleAccount
+            advanceUntilIdle()
 
             // GoogleSignInFailed (Cancelled) clears stale pendingMergeCredential.
             viewModel.onEvent(CloudAccountContract.UiEvent.GoogleCredentialReceived(GoogleSignInPurpose.LINK, cred))

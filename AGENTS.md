@@ -96,7 +96,7 @@ For manual app smoke testing, prefer the user's real connected Pixel 7 when it i
 - **No hardcoded strings** in composables — use `stringResource()`.
 - **Collections in UiState** must use `kotlinx.collections.immutable` types (`ImmutableList`, etc.).
 - **Trailing commas** in multi-line declarations.
-- **Settings feature scope (D3 decision):** Settings is a deliberate thin exception to full Clean Architecture layering. It may remain presentation/data-light without a dedicated `features/settings/domain/` use-case layer unless orchestration complexity grows (multi-repository rules, non-trivial workflows, or reusable business policies). If complexity increases, promote Settings to the standard domain/use-case structure.
+- **Settings feature scope (D3 retired in #295):** Settings now follows the standard Clean Architecture layering with a pure-Kotlin `features/settings/domain/` layer (`model/`, `repository/`, `usecase/`). `SettingsViewModel` and `SettingsBackupDelegate` depend on domain use cases rather than repositories or schedulers directly.
 
 ## Feature flags
 

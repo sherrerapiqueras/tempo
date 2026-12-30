@@ -19,6 +19,7 @@ import com.mandrecode.tempo.features.routines.data.repository.HabitChainReposito
 import com.mandrecode.tempo.features.routines.data.repository.HabitRepositoryImpl
 import com.mandrecode.tempo.features.routines.domain.repository.HabitChainRepository
 import com.mandrecode.tempo.features.routines.domain.repository.HabitRepository
+import com.mandrecode.tempo.features.settings.domain.repository.SettingsWidgetRefresher
 import com.mandrecode.tempo.features.tasks.data.attachment.AttachmentFileStore
 import com.mandrecode.tempo.features.tasks.data.repository.CategoryRepositoryImpl
 import com.mandrecode.tempo.features.tasks.data.repository.TaskAttachmentRepositoryImpl
@@ -28,6 +29,7 @@ import com.mandrecode.tempo.features.tasks.domain.repository.CategoryRepository
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskAttachmentRepository
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskRepository
 import com.mandrecode.tempo.features.tasks.domain.repository.TaskSectionRepository
+import com.mandrecode.tempo.features.widget.presentation.TodayWidgetRefresher
 import com.mandrecode.tempo.infrastructure.attachments.AndroidAttachmentFileStore
 import com.mandrecode.tempo.infrastructure.focus.AndroidFocusSessionScheduler
 import dagger.Binds
@@ -88,4 +90,7 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindFocusSessionScheduler(impl: AndroidFocusSessionScheduler): FocusSessionScheduler
+
+    @Binds
+    abstract fun bindSettingsWidgetRefresher(impl: TodayWidgetRefresher): SettingsWidgetRefresher
 }

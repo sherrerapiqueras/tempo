@@ -790,6 +790,7 @@
     <string name="cloud_account_revoke_success">Dispositivo revocado</string>
     <string name="cloud_account_created_success">Cuenta anónima en la nube creada</string>
     <string name="cloud_account_no_devices">No se encontraron dispositivos</string>
+    <string name="cloud_account_no_devices_subtitle">Comprueba tu conexión y pulsa actualizar para cargar tus dispositivos conectados.</string>
     <string name="cloud_account_session_expired">Tu sesión en la nube ya no es válida. Crea una nueva cuenta anónima cuando quieras.</string>
     <string name="cloud_account_error_network">No se pudo conectar con el servidor de Tempo. Comprueba tu conexión e inténtalo de nuevo.</string>
     <string name="cloud_account_error_rate_limited">Demasiadas solicitudes. Espera un momento e inténtalo de nuevo.</string>
@@ -831,7 +832,6 @@
     <string name="cloud_account_error_sign_in_no_credential">No hay ninguna cuenta de Google disponible en este dispositivo.</string>
     <string name="cloud_account_error_sign_in_not_configured">El inicio de sesión con Google no está configurado en esta versión.</string>
     <string name="cloud_account_error_sign_in_failed">No se pudo verificar tu inicio de sesión con Google. Inténtalo de nuevo.</string>
-    <string name="cloud_account_data_section_title">Datos en la nube</string>
     <string name="cloud_account_export_title">Exportar datos en la nube</string>
     <string name="cloud_account_export_description">Guarda una copia JSON de todo lo almacenado para tu cuenta en la nube</string>
     <string name="cloud_account_export_success">Datos en la nube exportados</string>
@@ -847,6 +847,59 @@
     <string name="cloud_account_delete_confirm">Eliminar cuenta</string>
     <string name="cloud_account_delete_success">Cuenta en la nube eliminada. Tus datos locales no se han modificado.</string>
     <string name="cloud_account_deleting">Eliminando cuenta en la nube…</string>
+
+    <!-- Cloud sync settings and account management (#295) -->
+    <string name="cloud_account_entry_synced">Sincronizada %1$s</string>
+    <string name="cloud_account_entry_syncing">Sincronizando…</string>
+    <string name="cloud_account_entry_sync_failed">Error de sincronización: toca para ver</string>
+    <string name="cloud_pre_activation_title">¿Activar Tempo en la nube?</string>
+    <string name="cloud_pre_activation_intro">Tempo sigue funcionando en local primero. Antes de conectar con los servidores de Tempo, esto es lo que sale de este dispositivo:</string>
+    <string name="cloud_pre_activation_bullet_shared">Solo las categorías que compartas explícitamente (sus secciones y tareas) salen de este dispositivo en 2.0.</string>
+    <string name="cloud_pre_activation_bullet_local">Las listas sin compartir, Bandeja de entrada, hábitos, cadenas, sesiones de enfoque, adjuntos y ajustes permanecen solo en este dispositivo.</string>
+    <string name="cloud_pre_activation_bullet_encryption">Las listas compartidas se cifran en tránsito y en reposo en los servidores de Tempo en la UE para que los colaboradores puedan sincronizar y combinar cambios. No tienen cifrado de extremo a extremo.</string>
+    <string name="cloud_pre_activation_privacy_policy">Leer política de privacidad</string>
+    <string name="cloud_pre_activation_confirm">Continuar</string>
+    <string name="cloud_sync_section_title">Sincronización</string>
+    <string name="cloud_sync_status_idle">Al día</string>
+    <string name="cloud_sync_status_syncing">Sincronizando…</string>
+    <string name="cloud_sync_status_failed">Error de sincronización</string>
+    <string name="cloud_sync_status_unavailable">Sincronización no disponible</string>
+    <string name="cloud_sync_last_synced">Última sincronización: %1$s</string>
+    <string name="cloud_sync_never_synced">Aún no sincronizado</string>
+    <plurals name="cloud_sync_pending_changes">
+        <item quantity="one">%1$d cambio pendiente</item>
+        <item quantity="many">%1$d cambios pendientes</item>
+        <item quantity="other">%1$d cambios pendientes</item>
+    </plurals>
+    <string name="cloud_sync_now_title">Sincronizar ahora</string>
+    <string name="cloud_sync_now_description">Comprueba cambios remotos y sube las ediciones pendientes</string>
+    <string name="cloud_sync_now_syncing">Sincronizando…</string>
+    <string name="cloud_sync_server_not_configured">El servidor de sincronización en la nube no está configurado en esta versión.</string>
+    <string name="cloud_sync_error_network">No se pudo conectar con los servidores de Tempo. Comprueba tu conexión: Tempo lo reintentará automáticamente o pulsa Sincronizar ahora.</string>
+    <string name="cloud_sync_error_rate_limited">Demasiadas solicitudes de sincronización ahora mismo. Tempo lo reintentará en breve automáticamente.</string>
+    <string name="cloud_sync_error_cursor_expired">Se necesita una sincronización completa desde el servidor para ponerse al día. Pulsa Sincronizar ahora para actualizar.</string>
+    <string name="cloud_sync_error_server">El servidor de Tempo tuvo un problema temporal. Tus datos locales están a salvo; reinténtalo más tarde o pulsa Sincronizar ahora.</string>
+    <string name="cloud_sync_error_forbidden">Los permisos cambiaron en una lista compartida. Pulsa Sincronizar ahora para actualizar el acceso.</string>
+    <string name="cloud_sync_error_auth">Tu sesión en la nube ya no es válida. Vuelve a iniciar sesión o crea una cuenta nueva.</string>
+    <string name="cloud_sync_error_conflict">Hubo un conflicto con los cambios del servidor. Pulsa Sincronizar ahora para actualizar y reintentar.</string>
+    <string name="cloud_sync_error_permanent_rejection">No se pudieron sincronizar algunos cambios. Tus datos locales siguen en este dispositivo y las próximas ediciones seguirán sincronizándose.</string>
+    <string name="cloud_sync_error_unknown">Algo salió mal al sincronizar. Tus datos locales están a salvo; pulsa Sincronizar ahora para reintentar.</string>
+    <string name="cloud_account_type_anonymous">Cuenta anónima</string>
+    <string name="cloud_account_type_anonymous_description">Sin correo ni contraseña vinculados</string>
+    <string name="cloud_account_type_linked_google">Vinculada con Google</string>
+    <string name="cloud_account_type_linked_google_description">Recuperación activada con Google</string>
+    <string name="cloud_account_data_and_session_section_title">Datos y sesión</string>
+    <string name="cloud_account_sign_out_title">Cerrar sesión</string>
+    <string name="cloud_account_sign_out_description">Deja de sincronizar en este dispositivo manteniendo tus datos locales</string>
+    <string name="cloud_account_signing_out">Cerrando sesión…</string>
+    <string name="cloud_account_sign_out_success">Sesión cerrada. Tus datos locales no se han modificado.</string>
+    <string name="cloud_account_sign_out_dialog_title">¿Cerrar sesión en Tempo en la nube?</string>
+    <string name="cloud_account_sign_out_dialog_intro">Cerrar sesión afecta solo a este dispositivo:</string>
+    <string name="cloud_account_sign_out_disclosure_local">Todos los datos locales permanecen intactos en este dispositivo, incluidas tus categorías, tareas, hábitos y ajustes.</string>
+    <string name="cloud_account_sign_out_disclosure_sync_stops">La sincronización en segundo plano se detiene en este dispositivo.</string>
+    <string name="cloud_account_sign_out_disclosure_server_kept">Tu cuenta en la nube no se elimina de los servidores de Tempo.</string>
+    <string name="cloud_account_sign_out_disclosure_anonymous_warning">Esta cuenta es anónima y no está vinculada a Google, así que cerrar sesión puede impedirte volver a conectarte a ella desde este dispositivo. Vincula Google o exporta tus datos en la nube antes si quieres conservar el acceso.</string>
+    <string name="cloud_account_sign_out_confirm">Cerrar sesión</string>
 
     <!-- Hidden Settings feature flags menu (debug builds) -->
     <string name="feature_flags_section_title">Opciones para desarrolladores</string>

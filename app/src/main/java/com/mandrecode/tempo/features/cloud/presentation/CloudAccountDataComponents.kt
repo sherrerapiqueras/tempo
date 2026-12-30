@@ -16,7 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.R
@@ -38,6 +36,7 @@ import com.mandrecode.tempo.features.settings.presentation.SettingsRowMinHeight
 import com.mandrecode.tempo.features.settings.presentation.SettingsSection
 
 internal const val CLOUD_ACCOUNT_EXPORT_BUTTON_TEST_TAG = "cloud_account_export_button"
+internal const val CLOUD_ACCOUNT_SIGN_OUT_BUTTON_TEST_TAG = "cloud_account_sign_out_button"
 internal const val CLOUD_ACCOUNT_DELETE_BUTTON_TEST_TAG = "cloud_account_delete_button"
 internal const val CLOUD_ACCOUNT_DELETE_DIALOG_TEST_TAG = "cloud_account_delete_dialog"
 internal const val CLOUD_ACCOUNT_DELETE_CONFIRM_BUTTON_TEST_TAG = "cloud_account_delete_confirm_button"
@@ -47,17 +46,29 @@ private const val DISABLED_ROW_ALPHA = 0.38f
 internal fun CloudAccountDataSection(
     isBusy: Boolean,
     isExportingData: Boolean,
+    isSigningOut: Boolean,
     isDeletingAccount: Boolean,
     onExportClick: () -> Unit,
+    onSignOutClick: () -> Unit,
     onDeleteClick: () -> Unit,
 ) {
-    SettingsSection(title = stringResource(R.string.cloud_account_data_section_title)) {
+    SettingsSection(title = stringResource(R.string.cloud_account_data_and_session_section_title)) {
         item {
             ExportCloudDataRow(
                 enabled = !isBusy,
                 isExporting = isExportingData,
                 onClick = onExportClick,
             )
+        }
+        item {
+            if (isSigningOut) {
+                SigningOutRow()
+            } else {
+                SignOutRow(
+                    enabled = !isBusy,
+                    onClick = onSignOutClick,
+                )
+            }
         }
         item {
             if (isDeletingAccount) {
@@ -113,6 +124,70 @@ private fun ExportCloudDataRow(
                 strokeWidth = 2.dp,
             )
         }
+    }
+}
+
+@Composable
+private fun SignOutRow(
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = SettingsRowMinHeight)
+                .clickable(enabled = enabled, onClick = onClick)
+                .padding(SettingsItemPadding)
+                .alpha(if (enabled) 1f else DISABLED_ROW_ALPHA)
+                .testTag(CLOUD_ACCOUNT_SIGN_OUT_BUTTON_TEST_TAG),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SettingsIcon(icon = R.drawable.ic_arrow_back)
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.cloud_account_sign_out_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(R.string.cloud_account_sign_out_description),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SigningOutRow() {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = SettingsRowMinHeight)
+                .padding(SettingsItemPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier.size(40.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 2.dp,
+            )
+        }
+        Spacer(modifier = Modifier.width(16.dp))
+        Text(
+            text = stringResource(R.string.cloud_account_signing_out),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 
@@ -208,10 +283,12 @@ internal fun DeleteCloudAccountDialog(
                     text = stringResource(R.string.cloud_account_delete_dialog_intro),
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                DisclosureBullet(text = stringResource(R.string.cloud_account_delete_disclosure_local))
-                DisclosureBullet(text = stringResource(R.string.cloud_account_delete_disclosure_sole_lists))
-                DisclosureBullet(text = stringResource(R.string.cloud_account_delete_disclosure_shared_lists))
-                DisclosureBullet(text = stringResource(R.string.cloud_account_delete_disclosure_contributed_tasks))
+                CloudDisclosureBullet(text = stringResource(R.string.cloud_account_delete_disclosure_local))
+                CloudDisclosureBullet(text = stringResource(R.string.cloud_account_delete_disclosure_sole_lists))
+                CloudDisclosureBullet(text = stringResource(R.string.cloud_account_delete_disclosure_shared_lists))
+                CloudDisclosureBullet(
+                    text = stringResource(R.string.cloud_account_delete_disclosure_contributed_tasks),
+                )
             }
         },
         confirmButton = {
@@ -240,10 +317,26 @@ internal fun CloudAccountDialogs(
     uiState: CloudAccountContract.UiState,
     onEvent: (CloudAccountContract.UiEvent) -> Unit,
 ) {
+    if (uiState.pendingActivationAction != null) {
+        CloudPreActivationDialog(
+            onConfirm = { onEvent(CloudAccountContract.UiEvent.ActivationConfirmed) },
+            onDismiss = { onEvent(CloudAccountContract.UiEvent.ActivationDismissed) },
+            onPrivacyPolicyClick = { onEvent(CloudAccountContract.UiEvent.PrivacyPolicyClicked) },
+        )
+    }
+
     if (uiState.showMergeConfirmDialog) {
         MergeAccountsDialog(
             onConfirm = { onEvent(CloudAccountContract.UiEvent.MergeConfirmed) },
             onDismiss = { onEvent(CloudAccountContract.UiEvent.MergeDismissed) },
+        )
+    }
+
+    if (uiState.showSignOutConfirmDialog) {
+        SignOutCloudAccountDialog(
+            isGoogleLinked = uiState.isGoogleLinked,
+            onConfirm = { onEvent(CloudAccountContract.UiEvent.SignOutConfirmed) },
+            onDismiss = { onEvent(CloudAccountContract.UiEvent.SignOutDismissed) },
         )
     }
 
@@ -298,22 +391,3 @@ internal fun RevokeDeviceDialog(
 }
 
 private const val SHORT_DEVICE_ID_LENGTH = 8
-
-@Composable
-private fun DisclosureBullet(text: String) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Text(
-            text = "•",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}

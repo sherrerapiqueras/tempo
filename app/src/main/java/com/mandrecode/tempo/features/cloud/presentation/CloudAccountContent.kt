@@ -21,7 +21,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,9 +38,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mandrecode.tempo.R
+import com.mandrecode.tempo.core.ui.components.ExpressiveSnackbarHost
 import com.mandrecode.tempo.features.cloud.domain.model.CloudAccount
 import com.mandrecode.tempo.features.cloud.domain.model.CloudRestoreState
 import com.mandrecode.tempo.features.cloud.domain.model.TransferProtectionStatus
+import com.mandrecode.tempo.features.settings.domain.model.SettingsCloudSummary
 import com.mandrecode.tempo.features.settings.presentation.SettingsGroupScope
 import com.mandrecode.tempo.features.settings.presentation.SettingsIcon
 import com.mandrecode.tempo.features.settings.presentation.SettingsItem
@@ -54,24 +55,50 @@ internal const val CLOUD_ACCOUNT_CREATE_BUTTON_TEST_TAG = "cloud_account_create_
 internal const val CLOUD_ACCOUNT_SIGN_IN_GOOGLE_BUTTON_TEST_TAG = "cloud_account_sign_in_google_button"
 internal const val CLOUD_ACCOUNT_DEVICES_LIST_TEST_TAG = "cloud_account_devices_list"
 internal const val CLOUD_ACCOUNT_ID_ROW_TEST_TAG = "cloud_account_id_row"
+internal const val CLOUD_ACCOUNT_TYPE_ROW_TEST_TAG = "cloud_account_type_row"
 private const val DISABLED_ROW_ALPHA = 0.38f
 
 /**
  * Row shown inside the unified Accounts & Sync Settings section when `FeatureFlag.CLOUD_ACCOUNT`
- * is enabled (#290).
+ * is enabled (#290, #295).
  */
 internal fun SettingsGroupScope.cloudAccountEntry(
-    isActive: Boolean,
+    cloudSummary: SettingsCloudSummary,
     onOpenCloudAccount: () -> Unit,
 ) {
+    if (cloudSummary is SettingsCloudSummary.Disabled) return
     item {
+        val isFailed = cloudSummary is SettingsCloudSummary.Failed
+        val subtitle =
+            when (cloudSummary) {
+                SettingsCloudSummary.Disabled,
+                SettingsCloudSummary.Inactive,
+                -> {
+                    stringResource(R.string.cloud_account_entry_inactive)
+                }
+
+                is SettingsCloudSummary.Active -> {
+                    cloudSummary.lastSuccessfulSyncAt?.let { instant ->
+                        stringResource(R.string.cloud_account_entry_synced, formatLastSeen(instant))
+                    } ?: stringResource(R.string.cloud_account_entry_active)
+                }
+
+                is SettingsCloudSummary.Syncing -> {
+                    stringResource(R.string.cloud_account_entry_syncing)
+                }
+
+                is SettingsCloudSummary.Failed -> {
+                    stringResource(R.string.cloud_account_entry_sync_failed)
+                }
+            }
+        val accentColor =
+            if (isFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
         SettingsItem(
-            icon = R.drawable.ic_cloud,
+            icon = if (isFailed) R.drawable.ic_warning else R.drawable.ic_cloud,
+            iconTint = accentColor,
             title = stringResource(R.string.cloud_account_title),
-            subtitle =
-                stringResource(
-                    if (isActive) R.string.cloud_account_entry_active else R.string.cloud_account_entry_inactive,
-                ),
+            subtitle = subtitle,
+            subtitleColor = accentColor,
             trailingIcon = R.drawable.ic_chevron_right,
             onClick = onOpenCloudAccount,
             modifier = Modifier.testTag(CLOUD_ACCOUNT_ENTRY_TEST_TAG),
@@ -80,7 +107,7 @@ internal fun SettingsGroupScope.cloudAccountEntry(
 }
 
 /**
- * Pure Compose layout for the Anonymous Cloud Account page (#290).
+ * Pure Compose layout for the Tempo Cloud Account & Sync Settings page (#290–#295).
  *
  * Adaptive layout: single-column scrollable list rendered inside `SettingsPageScaffold`, which
  * applies the app's floating-rail clearance and content-width constraints across compact, medium,
@@ -135,7 +162,7 @@ fun CloudAccountContent(
                 )
             }
         }
-        SnackbarHost(
+        ExpressiveSnackbarHost(
             hostState = snackbarHostState,
             modifier =
                 Modifier
@@ -154,8 +181,15 @@ private fun CloudAccountSignedInSections(
     onEvent: (CloudAccountContract.UiEvent) -> Unit,
     onOpenDevices: () -> Unit,
 ) {
+    CloudSyncStatusSection(
+        syncStatus = uiState.syncStatus,
+        isServerConfigured = uiState.isServerConfigured,
+        isBusy = uiState.isBusy,
+        onSyncNowClick = { onEvent(CloudAccountContract.UiEvent.SyncNowClicked) },
+    )
     CloudAccountDetailsSection(
         account = account,
+        isGoogleLinked = uiState.isGoogleLinked,
         deviceCount = uiState.devices.size,
         isLoadingDevices = uiState.isLoading,
         transferProtectionStatus = uiState.transferProtectionStatus,
@@ -170,8 +204,10 @@ private fun CloudAccountSignedInSections(
     CloudAccountDataSection(
         isBusy = uiState.isBusy,
         isExportingData = uiState.isExportingData,
+        isSigningOut = uiState.isSigningOut,
         isDeletingAccount = uiState.isDeletingAccount,
         onExportClick = { onEvent(CloudAccountContract.UiEvent.ExportCloudDataClicked) },
+        onSignOutClick = { onEvent(CloudAccountContract.UiEvent.SignOutClicked) },
         onDeleteClick = { onEvent(CloudAccountContract.UiEvent.DeleteAccountClicked) },
     )
 }
@@ -267,6 +303,7 @@ private fun CreateAccountActionRow(
 @Composable
 private fun CloudAccountDetailsSection(
     account: CloudAccount,
+    isGoogleLinked: Boolean,
     deviceCount: Int,
     isLoadingDevices: Boolean,
     transferProtectionStatus: TransferProtectionStatus,
@@ -283,6 +320,12 @@ private fun CloudAccountDetailsSection(
         }
 
     SettingsSection(title = stringResource(R.string.cloud_account_details_section)) {
+        item {
+            AccountTypeRow(
+                isGoogleLinked = isGoogleLinked,
+                localDisplayLabel = account.localDisplayLabel,
+            )
+        }
         item {
             CopyableIdRow(
                 iconRes = R.drawable.ic_cloud,
@@ -311,6 +354,68 @@ private fun CloudAccountDetailsSection(
         }
         item {
             CloudTransferProtectionRow(status = transferProtectionStatus)
+        }
+    }
+}
+
+@Composable
+private fun AccountTypeRow(
+    isGoogleLinked: Boolean,
+    localDisplayLabel: String?,
+) {
+    val titleText =
+        stringResource(
+            if (isGoogleLinked) R.string.cloud_account_type_linked_google else R.string.cloud_account_type_anonymous,
+        )
+    val subtitleText =
+        when {
+            isGoogleLinked && !localDisplayLabel.isNullOrBlank() -> {
+                stringResource(R.string.cloud_account_linked_google_local_label, localDisplayLabel)
+            }
+
+            isGoogleLinked -> {
+                stringResource(R.string.cloud_account_type_linked_google_description)
+            }
+
+            else -> {
+                stringResource(R.string.cloud_account_type_anonymous_description)
+            }
+        }
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = SettingsRowMinHeight)
+                .padding(SettingsItemPadding)
+                .testTag(CLOUD_ACCOUNT_TYPE_ROW_TEST_TAG),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SettingsIcon(
+            icon = if (isGoogleLinked) R.drawable.ic_verified_user else R.drawable.ic_shield,
+            tint =
+                if (isGoogleLinked) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+        )
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = titleText,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = subtitleText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

@@ -47,9 +47,9 @@ Large presentation files in routines/tasks bottom sheets, cards, and ViewModels 
 - **WHEN** UI layers interact with `RoutinesViewModel` and `TasksViewModel`
 - **THEN** event API and exposed state/effect flows remain unchanged while implementation logic is split into helper files
 
-### Requirement: Settings architecture exception is documented
-Settings SHALL remain a deliberate thin-layer exception until complexity warrants domain/use-case extraction.
+### Requirement: Settings follows standard Clean Architecture layering
+Settings SHALL follow the standard Clean Architecture structure with a dedicated pure-Kotlin `features/settings/domain/` layer (models, domain repository ports, and use cases), keeping `SettingsViewModel` free of direct repository or scheduler dependencies and documenting the retired D3 exception in `AGENTS.md`.
 
-#### Scenario: AGENTS guidance defines the exception and trigger
+#### Scenario: AGENTS guidance reflects Settings promotion to Clean Architecture
 - **WHEN** architecture guidance is reviewed in `AGENTS.md`
-- **THEN** Settings is documented as an explicit thin exception with a clear promotion trigger for adding a dedicated domain layer
+- **THEN** Settings is documented as following the standard `features/settings/domain/` layering (retiring the D3 thin exception as of #295)
