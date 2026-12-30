@@ -267,11 +267,12 @@ echo "CHANNEL_ID=${CHANNEL_ID}"
   consecutive failed checks across multiple regions), so a single transient cold-start hiccup or
   single-region network blip never pages.
 
-> **Testing vs Production cadence (`#650` / `#651`):** On `testing`, OpenTofu probes
-> `GET /health/live` every **`900s`** (`alignment_period = "1200s"`, `duration = "1800s"`) so
-> periodic health checks never wake Neon Free compute (probing `/health/ready` every `60s` would
-> consume ~180 CU-h/mo, exceeding Neon Free's 100 CU-h/mo limit). Production (`#651`, Neon Launch)
-> switches `uptime_check_path` to `/health/ready`.
+> **Testing vs Production cadence (`#650` / `#651`):** On `testing`, OpenTofu sets
+> `enable_uptime_check = false` because it is an on-demand environment: zero periodic probes run
+> so both Cloud Run (`min_instance_count = 0`) and Neon Free scale to zero when idle (multi-region
+> `900s` `/health/live` checks previously staggered requests every ~2–9 min and kept Cloud Run warm
+> indefinitely). Production (`#651`, Neon Launch) keeps `enable_uptime_check = true` and probes
+> `GET /health/ready`.
 
 ```bash
 # 1) Create the HTTPS uptime check on /health/ready
@@ -561,7 +562,7 @@ Live provisioning for `tempo-backend-testing` completed via OpenTofu (`#650`, Ep
 - **OpenTofu CI apply & drift check:** `apply-testing` run [`52523224762`](https://github.com/sherrerapiqueras/tempo/actions/runs/52523224762) applied all 21/21 resources cleanly; subsequent read-only `plan-testing` run [`52523713972`](https://github.com/sherrerapiqueras/tempo/actions/runs/52523713972) reported `No changes. Your infrastructure matches the configuration.` (0 drift).
 - **14-day EU log retention & routing (`#279`):** Verified `retentionDays = 14` (`ACTIVE`) on both `_Default` (`global`) and `tempo-logs-eu` (`europe-west1`). Live `GET /health/live` (`200 OK`) landed directly in `tempo-logs-eu` with `exclude-cloud-run-from-default` active on `_Default`.
 - **5 bucket-scoped log-based metrics:** Verified active on `projects/tempo-backend-testing/locations/europe-west1/buckets/tempo-logs-eu`: `tempo.sync.pushes_accepted`, `tempo.sync.conflicts_resolved`, `tempo.sync.batches_rejected` (`INT64`), `tempo.db.pool.waiting`, and `tempo.db.query.duration_ms` (`DISTRIBUTION`).
-- **Uptime check & alert policies:** Verified `tempo-backend-testing-health` (`GET /health/live`, `900s`) reporting `check_passed = True`, and verified both managed alert policies active (`Service Down (/health/live)` `CRITICAL`, `High 5xx Error Rate (>5% for 5m)` `ERROR`).
+- **Uptime check & alert policies:** Initially verified `tempo-backend-testing-health` (`GET /health/live`, `900s`) reporting `check_passed = True`, and both managed alert policies active (`Service Down (/health/live)` `CRITICAL`, `High 5xx Error Rate (>5% for 5m)` `ERROR`). **Subsequent update:** `testing` uptime probing was disabled (`enable_uptime_check = false`) so Cloud Run and Neon Free scale to zero between on-demand sessions; the maintainer email channel, `High 5xx Error Rate (>5% for 5m)` PromQL alert, EU logging, 5 log-based metrics, and monthly billing budget remain active.
 - **Monthly GCP billing budget:** Verified `Tempo Backend (testing) Monthly Budget (30 EUR)` scoped to `projects/331394853106` with `0.17 / 0.5 / 1.0` `CURRENT_SPEND` and `1.0` `FORECASTED_SPEND` thresholds.
 - **End-to-end email alert delivery:** Verified using a temporary metric-threshold smoke policy (`run.googleapis.com/request_count > 0`) on the `Tempo Maintainer Email (testing)` channel. Incident `projects/tempo-backend-testing/alerts/0.ogs0iw6g51x6` opened at `2026-12-29T12:57:53Z`, email delivery was confirmed by the maintainer, and the temporary policy was immediately deleted (leaving only the 2 OpenTofu-managed policies).
 - **Neon alerts:** Confirmed `tempo-testing` is on the Neon **Free Plan** (`$0/mo` hard caps: `1 GB` storage, `100 CU-h/mo`, automatic quota emails); custom `$5 / $15 / $30` Neon spend alerts are deferred to **Neon Launch** in `prod` (`#651`).
