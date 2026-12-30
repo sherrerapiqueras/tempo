@@ -177,6 +177,33 @@ class DatabaseConfigTest {
     }
 
     @Test
+    fun `config validation handles keepaliveTimeMs and initializationFailTimeoutMs bounds`() {
+        assertThrows<IllegalArgumentException> {
+            DatabaseConfig(
+                environment = DatabaseEnvironment.LOCAL,
+                appJdbcUrl = "jdbc:postgresql://localhost:5432/tempo",
+                keepaliveTimeMs = -1L,
+            )
+        }
+        assertThrows<IllegalArgumentException> {
+            DatabaseConfig(
+                environment = DatabaseEnvironment.LOCAL,
+                appJdbcUrl = "jdbc:postgresql://localhost:5432/tempo",
+                initializationFailTimeoutMs = -2L,
+            )
+        }
+        val overridden =
+            DatabaseConfig(
+                environment = DatabaseEnvironment.LOCAL,
+                appJdbcUrl = "jdbc:postgresql://localhost:5432/tempo",
+                keepaliveTimeMs = 60_000L,
+                initializationFailTimeoutMs = 0L,
+            )
+        assertThat(overridden.keepaliveTimeMs).isEqualTo(60_000L)
+        assertThat(overridden.initializationFailTimeoutMs).isEqualTo(0L)
+    }
+
+    @Test
     fun `fromEnv wires explicit migrator URL in production without enabling auto-migrate`() {
         val prodWithMigrator =
             DatabaseConfig.fromEnv(
@@ -240,10 +267,30 @@ class DatabaseConfigTest {
         assertThat(runtimeHikari.transactionIsolation).isEqualTo("TRANSACTION_READ_COMMITTED")
         assertThat(runtimeHikari.dataSourceProperties.getProperty("prepareThreshold")).isEqualTo("0")
         assertThat(runtimeHikari.username).isEqualTo("tempo_app")
+        assertThat(runtimeHikari.minimumIdle).isEqualTo(0)
+        assertThat(runtimeHikari.idleTimeout).isEqualTo(60_000L)
+        assertThat(runtimeHikari.keepaliveTime).isEqualTo(0L)
+        assertThat(runtimeHikari.initializationFailTimeout).isEqualTo(-1L)
 
         assertThat(migratorHikari.driverClassName).isEqualTo("org.postgresql.Driver")
         assertThat(migratorHikari.isAutoCommit).isTrue()
         assertThat(migratorHikari.maximumPoolSize).isEqualTo(2)
+        assertThat(migratorHikari.keepaliveTime).isEqualTo(0L)
         assertThat(migratorHikari.username).isEqualTo("tempo_migrator")
+    }
+
+    @Test
+    fun `createRuntimeDataSource initializes lazily without opening a startup connection`() {
+        val config =
+            DatabaseConfig(
+                environment = DatabaseEnvironment.TESTING,
+                appJdbcUrl = "jdbc:postgresql://127.0.0.1:1/tempo",
+                connectionTimeoutMs = 500L,
+                seedLocalData = false,
+            )
+
+        HikariDataSourceFactory.createRuntimeDataSource(config).use { dataSource ->
+            assertThat(dataSource.hikariPoolMXBean.totalConnections).isEqualTo(0)
+        }
     }
 }

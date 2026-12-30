@@ -6,10 +6,12 @@ private const val DEFAULT_LOCAL_APP_PASSWORD = "tempo_app_dev"
 private const val DEFAULT_LOCAL_MIGRATOR_USER = "tempo_migrator"
 private const val DEFAULT_LOCAL_MIGRATOR_PASSWORD = "tempo_migrator_dev"
 private const val DEFAULT_MAX_POOL_SIZE = 10
-private const val DEFAULT_MINIMUM_IDLE = 1
+private const val DEFAULT_MINIMUM_IDLE = 0
 private const val DEFAULT_CONNECTION_TIMEOUT_MS = 10_000L
-private const val DEFAULT_IDLE_TIMEOUT_MS = 300_000L
+private const val DEFAULT_IDLE_TIMEOUT_MS = 60_000L
 private const val DEFAULT_MAX_LIFETIME_MS = 1_800_000L
+private const val DEFAULT_KEEPALIVE_TIME_MS = 0L
+private const val DEFAULT_INITIALIZATION_FAIL_TIMEOUT_MS = -1L
 private const val JDBC_POSTGRES_PREFIX = "jdbc:postgresql:"
 
 private val URL_PASSWORD_REGEX = Regex("(?i)(password=)([^&]+)")
@@ -64,6 +66,8 @@ data class DatabaseConfig(
     val connectionTimeoutMs: Long = DEFAULT_CONNECTION_TIMEOUT_MS,
     val idleTimeoutMs: Long = DEFAULT_IDLE_TIMEOUT_MS,
     val maxLifetimeMs: Long = DEFAULT_MAX_LIFETIME_MS,
+    val keepaliveTimeMs: Long = DEFAULT_KEEPALIVE_TIME_MS,
+    val initializationFailTimeoutMs: Long = DEFAULT_INITIALIZATION_FAIL_TIMEOUT_MS,
     val poolName: String = "tempo-app-pool",
 ) {
     init {
@@ -85,6 +89,12 @@ data class DatabaseConfig(
         require(maxLifetimeMs > 0) {
             "maxLifetimeMs must be positive, was $maxLifetimeMs"
         }
+        require(keepaliveTimeMs >= 0L) {
+            "keepaliveTimeMs must be non-negative, was $keepaliveTimeMs"
+        }
+        require(initializationFailTimeoutMs >= -1L) {
+            "initializationFailTimeoutMs must be >= -1, was $initializationFailTimeoutMs"
+        }
         require(!seedLocalData || environment.isLocal) {
             "Local seed data cannot be enabled when TEMPO_ENV=$environment"
         }
@@ -100,7 +110,9 @@ data class DatabaseConfig(
         "DatabaseConfig(environment=$environment, appJdbcUrl='${redactJdbcUrl(appJdbcUrl)}', " +
             "appUsername=${appUsername ?: "<embedded>"}, appPassword=***, " +
             "migratorConfig=$migratorConfig, seedLocalData=$seedLocalData, " +
-            "maximumPoolSize=$maximumPoolSize, minimumIdle=$minimumIdle, poolName='$poolName')"
+            "maximumPoolSize=$maximumPoolSize, minimumIdle=$minimumIdle, " +
+            "keepaliveTimeMs=$keepaliveTimeMs, initializationFailTimeoutMs=$initializationFailTimeoutMs, " +
+            "poolName='$poolName')"
 
     companion object {
         const val DATABASE_URL_ENV: String = "DATABASE_URL"

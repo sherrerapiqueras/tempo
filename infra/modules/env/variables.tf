@@ -189,6 +189,12 @@ variable "log_retention_days" {
   }
 }
 
+variable "enable_uptime_check" {
+  description = "Whether to provision the multi-region Cloud Monitoring uptime check and paired service-down alert policy (disable on on-demand environments so Cloud Run and Neon scale to zero)."
+  type        = bool
+  default     = true
+}
+
 variable "uptime_check_host" {
   description = "Optional hostname (without scheme) for the uptime check; defaults to the Cloud Run service hostname."
   type        = string
