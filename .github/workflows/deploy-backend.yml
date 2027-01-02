@@ -185,6 +185,10 @@ jobs:
           IMMUTABLE_IMAGE: ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.ARTIFACT_REGISTRY_REPO }}/backend@${{ steps.push.outputs.digest }}
           GOOGLE_OAUTH_CLIENT_IDS: ${{ vars.GOOGLE_OAUTH_CLIENT_IDS || '' }}
           GOOGLE_WEB_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID || '' }}
+          INVITE_BASE_URL: ${{ vars.INVITE_BASE_URL || '' }}
+          ANDROID_APP_LINKS_PACKAGE: ${{ vars.ANDROID_APP_LINKS_PACKAGE || '' }}
+          ANDROID_APP_LINKS_SHA256_FINGERPRINTS: ${{ vars.ANDROID_APP_LINKS_SHA256_FINGERPRINTS || '' }}
+          ANDROID_APP_LINKS_DEBUG_SHA256_FINGERPRINTS: ${{ vars.ANDROID_APP_LINKS_DEBUG_SHA256_FINGERPRINTS || '' }}
         run: |
           ENV_VARS="^@^TEMPO_ENV=testing@LOG_FORMAT=JSON"
           if [[ -n "$GOOGLE_OAUTH_CLIENT_IDS" ]]; then
@@ -192,6 +196,18 @@ jobs:
           fi
           if [[ -n "$GOOGLE_WEB_CLIENT_ID" ]]; then
             ENV_VARS="${ENV_VARS}@GOOGLE_WEB_CLIENT_ID=${GOOGLE_WEB_CLIENT_ID}"
+          fi
+          if [[ -n "$INVITE_BASE_URL" ]]; then
+            ENV_VARS="${ENV_VARS}@INVITE_BASE_URL=${INVITE_BASE_URL}"
+          fi
+          if [[ -n "$ANDROID_APP_LINKS_PACKAGE" ]]; then
+            ENV_VARS="${ENV_VARS}@ANDROID_APP_LINKS_PACKAGE=${ANDROID_APP_LINKS_PACKAGE}"
+          fi
+          if [[ -n "$ANDROID_APP_LINKS_SHA256_FINGERPRINTS" ]]; then
+            ENV_VARS="${ENV_VARS}@ANDROID_APP_LINKS_SHA256_FINGERPRINTS=${ANDROID_APP_LINKS_SHA256_FINGERPRINTS}"
+          fi
+          if [[ -n "$ANDROID_APP_LINKS_DEBUG_SHA256_FINGERPRINTS" ]]; then
+            ENV_VARS="${ENV_VARS}@ANDROID_APP_LINKS_DEBUG_SHA256_FINGERPRINTS=${ANDROID_APP_LINKS_DEBUG_SHA256_FINGERPRINTS}"
           fi
 
           # OpenTofu's google_cloud_run_v2_service_iam_member.public_invoker owns roles/run.invoker;

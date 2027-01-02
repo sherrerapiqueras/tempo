@@ -24,14 +24,19 @@ import com.mandrecode.tempo.backend.features.accounts.domain.AccountDeletionPart
 import com.mandrecode.tempo.backend.features.accounts.domain.AccountExportContributor
 import com.mandrecode.tempo.backend.features.accounts.domain.model.IdentityProvider
 import com.mandrecode.tempo.backend.features.health.ReadinessCheck
+import com.mandrecode.tempo.backend.features.sharing.application.InviteRateLimiters
+import com.mandrecode.tempo.backend.features.sharing.application.InviteService
+import com.mandrecode.tempo.backend.features.sharing.application.InviteStores
 import com.mandrecode.tempo.backend.features.sharing.application.SharingAccountDeletionParticipant
 import com.mandrecode.tempo.backend.features.sharing.application.SharingAccountExportContributor
 import com.mandrecode.tempo.backend.features.sharing.application.SharingAccountMergeParticipant
 import com.mandrecode.tempo.backend.features.sharing.application.SharingRateLimiters
 import com.mandrecode.tempo.backend.features.sharing.application.SharingService
 import com.mandrecode.tempo.backend.features.sharing.application.SharingStores
+import com.mandrecode.tempo.backend.features.sharing.data.repository.PostgresInviteRepository
 import com.mandrecode.tempo.backend.features.sharing.data.repository.PostgresSharingLifecycleRepository
 import com.mandrecode.tempo.backend.features.sharing.data.repository.PostgresSharingRepository
+import com.mandrecode.tempo.backend.features.sharing.domain.service.InviteTokenCodec
 import com.mandrecode.tempo.backend.features.sync.application.SyncRateLimiters
 import com.mandrecode.tempo.backend.features.sync.application.SyncService
 import com.mandrecode.tempo.backend.features.sync.application.SyncStores
@@ -64,6 +69,9 @@ data class AppDependencies(
     val syncRateLimiters: SyncRateLimiters = SyncRateLimiters.defaults(),
     val sharingService: SharingService? = null,
     val sharingRateLimiters: SharingRateLimiters = SharingRateLimiters.defaults(),
+    val inviteService: InviteService? = null,
+    val inviteRateLimiters: InviteRateLimiters =
+        InviteRateLimiters.defaults(trustedProxyHops = config.trustedProxyHops),
 ) {
     companion object {
         @OptIn(ExperimentalSerializationApi::class)
@@ -88,6 +96,9 @@ data class AppDependencies(
             syncRateLimiters: SyncRateLimiters = SyncRateLimiters.defaults(),
             sharingService: SharingService? = null,
             sharingRateLimiters: SharingRateLimiters = SharingRateLimiters.defaults(),
+            inviteService: InviteService? = null,
+            inviteRateLimiters: InviteRateLimiters =
+                InviteRateLimiters.defaults(trustedProxyHops = config.trustedProxyHops),
         ): AppDependencies =
             AppDependencies(
                 config = config,
@@ -103,6 +114,8 @@ data class AppDependencies(
                 syncRateLimiters = syncRateLimiters,
                 sharingService = sharingService,
                 sharingRateLimiters = sharingRateLimiters,
+                inviteService = inviteService,
+                inviteRateLimiters = inviteRateLimiters,
             )
 
         fun withDatabase(
@@ -168,6 +181,8 @@ data class AppDependencies(
                 syncRateLimiters = SyncRateLimiters.defaults(),
                 sharingService = buildSharingService(databaseClient, deviceRepository, syncWriteRepository),
                 sharingRateLimiters = SharingRateLimiters.defaults(),
+                inviteService = buildInviteService(config, databaseClient, deviceRepository),
+                inviteRateLimiters = InviteRateLimiters.defaults(trustedProxyHops = config.trustedProxyHops),
             )
         }
 
@@ -242,6 +257,22 @@ data class AppDependencies(
                         sharingRepository = PostgresSharingRepository(),
                         syncWriteRepository = syncWriteRepository,
                     ),
+            )
+
+        private fun buildInviteService(
+            config: AppConfig,
+            databaseClient: DatabaseClient,
+            deviceRepository: PostgresDeviceRepository,
+        ): InviteService =
+            InviteService(
+                stores =
+                    InviteStores(
+                        databaseClient = databaseClient,
+                        devices = deviceRepository,
+                        inviteRepository = PostgresInviteRepository(),
+                    ),
+                tokenCodec = InviteTokenCodec(config.authTokenPepper),
+                inviteBaseUrl = config.inviteBaseUrl,
             )
 
         private fun buildSyncService(

@@ -29,6 +29,10 @@ class MainViewModel
         private val _pendingNotificationAction = MutableStateFlow(readPendingNotificationAction())
         val pendingNotificationAction: StateFlow<PendingNotificationAction?> = _pendingNotificationAction.asStateFlow()
 
+        // Strictly in-memory: bearer invite tokens must never be persisted into SavedStateHandle bundles.
+        private val _pendingInviteToken = MutableStateFlow<String?>(null)
+        val pendingInviteToken: StateFlow<String?> = _pendingInviteToken.asStateFlow()
+
         private val mainPreferences =
             combine(
                 themePreferencesRepository.getThemeMode(),
@@ -95,6 +99,14 @@ class MainViewModel
         fun consumePendingNotificationAction() {
             clearPendingNotificationAction()
             _pendingNotificationAction.value = null
+        }
+
+        fun setPendingInviteToken(token: String) {
+            _pendingInviteToken.value = token
+        }
+
+        fun consumePendingInviteToken() {
+            _pendingInviteToken.value = null
         }
 
         private fun clearPendingNotificationAction() {

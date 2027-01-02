@@ -23,7 +23,7 @@ The backend SHALL allow an authenticated account with an active registered devic
 
 #### Scenario: Owner unshares a category and purges server rows
 - **WHEN** the `OWNER` calls `DELETE /v1/categories/{uid}/share`
-- **THEN** the server returns `204 No Content`, purges all `sync_tasks`, `sync_task_sections`, `sync_tombstones`, `sync_scope_removals`, `sync_categories`, and `category_memberships` for that category, and the owner keeps their local copy on Android with synced metadata cleared
+- **THEN** the server returns `204 No Content`, purges all `category_invites`, `sync_tasks`, `sync_task_sections`, `sync_tombstones`, `sync_scope_removals`, `sync_categories`, and `category_memberships` for that category, and the owner keeps their local copy on Android with synced metadata cleared
 
 ### Requirement: Membership listing, role updates, removal, and voluntary leave
 The backend SHALL expose zero-PII membership operations for listing members (`GET /members`, any member), updating a non-owner role (`PATCH /members/{accountId}`, owner-only), removing a non-owner member (`DELETE /members/{accountId}`, owner-only), and leaving voluntarily (`POST /leave`, non-owner only).
@@ -41,15 +41,15 @@ The backend SHALL expose zero-PII membership operations for listing members (`GE
 - **THEN** the backend returns `409 Conflict` for leave/remove and `403 Forbidden` for role change
 
 ### Requirement: Account lifecycle integration for shared categories
-The backend SHALL integrate shared categories into account deletion (ownership transfer or sole-member purge plus `actorId` anonymization), account merge (keeping the highest-privilege role), and account export (`BACKUP_FORMAT.md` v2-compatible JSON snapshot).
+The backend SHALL integrate shared categories into account deletion (ownership transfer or sole-member purge, invite cleanup/revocation, plus `actorId` anonymization), account merge (keeping the highest-privilege role), and account export (`BACKUP_FORMAT.md` v2-compatible JSON snapshot).
 
 #### Scenario: Deleting an owner with remaining members transfers ownership
-- **WHEN** owner A deletes their account while members B (joined earlier) and C (joined later) remain in shared category `X`
-- **THEN** B becomes `OWNER` of `X`, C remains a member, A's `actorId` references in `X`'s `field_meta` are anonymized, and `X` remains readable to B and C
+- **WHEN** owner A deletes their account while members B (joined earlier) and C (joined later) remain in shared category `X` and an active invite created by A exists for `X`
+- **THEN** B becomes `OWNER` of `X`, C remains a member, active invites created by A for `X` are marked revoked immediately, A's `actorId` references in `X`'s `field_meta` are anonymized, and `X` remains readable to B and C
 
 #### Scenario: Deleting the sole member purges the shared category
 - **WHEN** owner A deletes their account and has no other members in shared category `Y`
-- **THEN** `Y` and all its synced rows, tombstones, scope removals, and memberships are hard-deleted inside the deletion transaction
+- **THEN** `Y` and all its `category_invites`, synced rows, tombstones, scope removals, and memberships are hard-deleted inside the deletion transaction
 
 #### Scenario: Merging accounts keeps highest-privilege role
 - **WHEN** account A (`EDITOR` on `X`) merges into account B (`VIEWER` on `X`)

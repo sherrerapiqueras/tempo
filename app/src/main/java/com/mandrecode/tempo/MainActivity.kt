@@ -46,6 +46,7 @@ import com.mandrecode.tempo.features.cloud.domain.repository.CloudAccountReposit
 import com.mandrecode.tempo.features.focus.domain.repository.FocusSessionRepository
 import com.mandrecode.tempo.features.focus.presentation.FocusViewModel
 import com.mandrecode.tempo.features.routines.presentation.RoutinesViewModel
+import com.mandrecode.tempo.features.sharing.domain.InviteLinkParser
 import com.mandrecode.tempo.features.sync.domain.repository.SyncScheduler
 import com.mandrecode.tempo.features.tasks.presentation.TasksViewModel
 import com.mandrecode.tempo.features.widget.presentation.TodayWidget
@@ -253,8 +254,28 @@ class MainActivity :
         handleIntent(intent)
     }
 
+    private fun handleInviteDeepLink(intent: Intent): Boolean {
+        val launchedFromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        val isFreshViewIntent = !launchedFromHistory && intent.action == Intent.ACTION_VIEW && intent.data != null
+        val token =
+            if (isFreshViewIntent && featureFlags.isEnabled(FeatureFlag.CLOUD_ACCOUNT)) {
+                InviteLinkParser.parseToken(
+                    rawUri = intent.data.toString(),
+                    inviteLinkHost = BuildConfig.INVITE_LINK_HOST,
+                    allowInsecureHttp = BuildConfig.DEBUG,
+                )
+            } else {
+                null
+            }
+        if (token != null) {
+            mainViewModel.setPendingInviteToken(token)
+            intent.data = null
+        }
+        return token != null
+    }
+
     private fun handleIntent(intent: Intent?) {
-        if (intent == null) return
+        if (intent == null || handleInviteDeepLink(intent)) return
 
         var handledTaskNotificationOpen = false
         var handledRoutineNotificationOpen = false

@@ -28,18 +28,19 @@ class FlywayMigrationIntegrationTest {
             val config = PostgresTestHarness.migratorConfig(postgres)
 
             val firstRun = migrator.migrate(config)
-            assertThat(firstRun.migrationsExecuted).isEqualTo(6)
-            assertThat(firstRun.targetSchemaVersion).isEqualTo("6")
+            assertThat(firstRun.migrationsExecuted).isEqualTo(7)
+            assertThat(firstRun.targetSchemaVersion).isEqualTo("7")
 
             val secondRun = migrator.migrate(config)
             assertThat(secondRun.migrationsExecuted).isEqualTo(0)
-            assertThat(secondRun.targetSchemaVersion).isEqualTo("6")
+            assertThat(secondRun.targetSchemaVersion).isEqualTo("7")
 
             val rlsFlags = queryRlsFlags(config)
             assertThat(rlsFlags).containsEntry("accounts", true to true)
             assertThat(rlsFlags).containsEntry("devices", true to true)
             assertThat(rlsFlags).containsEntry("linked_identities", true to true)
             assertThat(rlsFlags).containsEntry("category_memberships", true to true)
+            assertThat(rlsFlags).containsEntry("category_invites", true to true)
             assertThat(rlsFlags).containsEntry("sync_categories", true to true)
             assertThat(rlsFlags).containsEntry("sync_task_sections", true to true)
             assertThat(rlsFlags).containsEntry("sync_tasks", true to true)
@@ -58,16 +59,7 @@ class FlywayMigrationIntegrationTest {
             )
 
             val securityDefinerFunctions = querySecurityDefinerFunctions(config)
-            assertThat(securityDefinerFunctions).containsKey("resolve_account_by_linked_identity")
-            assertThat(securityDefinerFunctions).containsKey("merge_account_core")
-            assertThat(securityDefinerFunctions).containsKey("claim_category_owner_if_unowned")
-            assertThat(securityDefinerFunctions).containsKey("list_category_members")
-            assertThat(securityDefinerFunctions).containsKey("update_category_member_role")
-            assertThat(securityDefinerFunctions).containsKey("remove_category_member")
-            assertThat(securityDefinerFunctions).containsKey("leave_shared_category")
-            assertThat(securityDefinerFunctions).containsKey("unshare_category_purge")
-            assertThat(securityDefinerFunctions).containsKey("cleanup_shared_categories_for_deleting_account")
-            assertThat(securityDefinerFunctions).containsKey("merge_category_memberships")
+            assertThat(securityDefinerFunctions.keys).containsAtLeastElementsIn(EXPECTED_SECURITY_DEFINER_FUNCTIONS)
             securityDefinerFunctions.values.forEach { (isSecurityDefiner, configArray) ->
                 assertThat(isSecurityDefiner).isTrue()
                 assertThat(configArray).contains("search_path=pg_catalog, public, pg_temp")
@@ -166,7 +158,7 @@ class FlywayMigrationIntegrationTest {
                 )
 
             DatabaseBootstrap.initialize(localConfig).use { resources ->
-                assertThat(resources.migrationSummary?.migrationsExecuted).isEqualTo(6)
+                assertThat(resources.migrationSummary?.migrationsExecuted).isEqualTo(7)
                 assertThat(resources.seededLocalData).isTrue()
                 assertThat(resources.healthCheck.isReady()).isTrue()
 
@@ -235,6 +227,7 @@ class FlywayMigrationIntegrationTest {
                 'devices',
                 'linked_identities',
                 'category_memberships',
+                'category_invites',
                 'sync_categories',
                 'sync_task_sections',
                 'sync_tasks',
@@ -307,7 +300,12 @@ class FlywayMigrationIntegrationTest {
                 'leave_shared_category',
                 'unshare_category_purge',
                 'cleanup_shared_categories_for_deleting_account',
-                'merge_category_memberships'
+                'merge_category_memberships',
+                'create_category_invite',
+                'list_category_invites',
+                'revoke_category_invite',
+                'preview_category_invite',
+                'redeem_category_invite'
             )
             """.trimIndent()
         connection.createStatement().use { stmt ->
@@ -368,4 +366,25 @@ class FlywayMigrationIntegrationTest {
                     }
                 }
             }
+
+    private companion object {
+        val EXPECTED_SECURITY_DEFINER_FUNCTIONS =
+            listOf(
+                "resolve_account_by_linked_identity",
+                "merge_account_core",
+                "claim_category_owner_if_unowned",
+                "list_category_members",
+                "update_category_member_role",
+                "remove_category_member",
+                "leave_shared_category",
+                "unshare_category_purge",
+                "cleanup_shared_categories_for_deleting_account",
+                "merge_category_memberships",
+                "create_category_invite",
+                "list_category_invites",
+                "revoke_category_invite",
+                "preview_category_invite",
+                "redeem_category_invite",
+            )
+    }
 }
