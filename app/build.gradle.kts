@@ -314,6 +314,23 @@ fun googleWebClientIdValue(): String {
     return "\"$escaped\""
 }
 
+fun inviteLinkHostValue(): String {
+    val host =
+        providers
+            .gradleProperty("tempo.inviteLinkHost")
+            .orNull
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: "tempo.mandrecode.com"
+    val invalidChars = listOf(" ", "\t", "\n", "\r", "/", ":", "?", "#", "\"", "\\")
+    if (invalidChars.any { host.contains(it) }) {
+        throw GradleException(
+            "Invalid tempo.inviteLinkHost '$host'; expected a bare hostname without scheme, port, path, or whitespace",
+        )
+    }
+    return host
+}
+
 val releaseApiBaseUrl = providers.gradleProperty("tempo.apiBaseUrl").map { it.trim() }.orElse("")
 val validateReleaseApiBaseUrl =
     tasks.register("validateReleaseApiBaseUrl") {
@@ -384,6 +401,8 @@ configure<com.android.build.api.dsl.ApplicationExtension> {
         )
         buildConfigField("String", "COMMIT_SHA", "\"$appCommitSha\"")
         buildConfigField("String", "TEMPO_GOOGLE_WEB_CLIENT_ID", googleWebClientIdValue())
+        manifestPlaceholders["inviteLinkHost"] = inviteLinkHostValue()
+        buildConfigField("String", "INVITE_LINK_HOST", "\"${inviteLinkHostValue()}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -1,5 +1,7 @@
 package com.mandrecode.tempo.backend.core.config
 
+import java.net.URI
+import java.net.URISyntaxException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -96,6 +98,10 @@ data class AppConfig(
     val googleOauthClientIds: List<String> = emptyList(),
     val googleWebClientId: String = "",
     val trustedProxyHops: Int = DEFAULT_TRUSTED_PROXY_HOPS,
+    val inviteBaseUrl: String = DEFAULT_INVITE_BASE_URL,
+    val androidAppLinksPackage: String = DEFAULT_ANDROID_APP_LINKS_PACKAGE,
+    val androidAppLinksSha256Fingerprints: List<String> = emptyList(),
+    val androidAppLinksDebugSha256Fingerprints: List<String> = emptyList(),
 ) {
     val readinessTimeout: Duration
         get() = readinessTimeoutMs.milliseconds
@@ -108,7 +114,11 @@ data class AppConfig(
             "authTokenPepper=${SecretValue.REDACTED}, authJwtIssuer=$authJwtIssuer, " +
             "googleOauthClientIdsCount=${googleOauthClientIds.size}, " +
             "googleWebClientIdConfigured=${googleWebClientId.isNotEmpty()}, " +
-            "trustedProxyHops=$trustedProxyHops)"
+            "trustedProxyHops=$trustedProxyHops, " +
+            "inviteBaseUrl=$inviteBaseUrl, " +
+            "androidAppLinksPackage=$androidAppLinksPackage, " +
+            "androidAppLinksSha256FingerprintsCount=${androidAppLinksSha256Fingerprints.size}, " +
+            "androidAppLinksDebugSha256FingerprintsCount=${androidAppLinksDebugSha256Fingerprints.size})"
     }
 
     override fun toString(): String = toSafeSummary()
@@ -126,6 +136,10 @@ data class AppConfig(
         const val ENV_GOOGLE_OAUTH_CLIENT_IDS = "GOOGLE_OAUTH_CLIENT_IDS"
         const val ENV_GOOGLE_WEB_CLIENT_ID = "GOOGLE_WEB_CLIENT_ID"
         const val ENV_TRUSTED_PROXY_HOPS = "TRUSTED_PROXY_HOPS"
+        const val ENV_INVITE_BASE_URL = "INVITE_BASE_URL"
+        const val ENV_ANDROID_APP_LINKS_PACKAGE = "ANDROID_APP_LINKS_PACKAGE"
+        const val ENV_ANDROID_APP_LINKS_SHA256_FINGERPRINTS = "ANDROID_APP_LINKS_SHA256_FINGERPRINTS"
+        const val ENV_ANDROID_APP_LINKS_DEBUG_SHA256_FINGERPRINTS = "ANDROID_APP_LINKS_DEBUG_SHA256_FINGERPRINTS"
 
         const val DEFAULT_PORT = 8080
         const val MIN_PORT = 1
@@ -137,6 +151,9 @@ data class AppConfig(
         const val LOCAL_DEFAULT_DATABASE_URL = "jdbc:postgresql://localhost:5432/tempo"
         const val LOCAL_DEFAULT_AUTH_JWT_SECRET = "tempo-local-dev-jwt-secret-change-in-production-32b"
         const val LOCAL_DEFAULT_AUTH_TOKEN_PEPPER = "tempo-local-dev-token-pepper-change-in-production-32b"
+        const val LOCAL_DEFAULT_INVITE_BASE_URL = "http://localhost:8080"
+        const val DEFAULT_INVITE_BASE_URL = "https://tempo.mandrecode.com"
+        const val DEFAULT_ANDROID_APP_LINKS_PACKAGE = "com.mandrecode.tempo"
 
         fun fromEnv(env: Map<String, String>): AppConfig {
             val errors = mutableListOf<String>()
@@ -164,6 +181,7 @@ data class AppConfig(
                 env[ENV_AUTH_JWT_ISSUER]?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_AUTH_JWT_ISSUER
             val googleOauthClientIds = parseCommaSeparatedList(env[ENV_GOOGLE_OAUTH_CLIENT_IDS])
             val googleWebClientId = env[ENV_GOOGLE_WEB_CLIENT_ID]?.trim().orEmpty()
+            val inviteSettings = parseInviteSettings(env, environment, errors)
 
             if (errors.isNotEmpty()) {
                 throw AppConfigException(errors.toList())
@@ -182,6 +200,10 @@ data class AppConfig(
                 googleOauthClientIds = googleOauthClientIds,
                 googleWebClientId = googleWebClientId,
                 trustedProxyHops = checkNotNull(trustedProxyHops),
+                inviteBaseUrl = checkNotNull(inviteSettings.inviteBaseUrl),
+                androidAppLinksPackage = checkNotNull(inviteSettings.androidAppLinksPackage),
+                androidAppLinksSha256Fingerprints = inviteSettings.releaseFingerprints,
+                androidAppLinksDebugSha256Fingerprints = inviteSettings.debugFingerprints,
             )
         }
 
@@ -369,6 +391,140 @@ data class AppConfig(
                 SecretValue(trimmed)
             }
     }
+}
+
+private val ANDROID_PACKAGE_REGEX = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
+private val SHA256_FINGERPRINT_REGEX = Regex("^([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$")
+
+private data class ParsedInviteSettings(
+    val inviteBaseUrl: String?,
+    val androidAppLinksPackage: String?,
+    val releaseFingerprints: List<String>,
+    val debugFingerprints: List<String>,
+)
+
+private fun parseInviteSettings(
+    env: Map<String, String>,
+    environment: AppEnvironment?,
+    errors: MutableList<String>,
+): ParsedInviteSettings =
+    ParsedInviteSettings(
+        inviteBaseUrl = parseInviteBaseUrl(env[AppConfig.ENV_INVITE_BASE_URL], environment, errors),
+        androidAppLinksPackage = parseAndroidPackage(env[AppConfig.ENV_ANDROID_APP_LINKS_PACKAGE], errors),
+        releaseFingerprints =
+            parseSha256Fingerprints(
+                key = AppConfig.ENV_ANDROID_APP_LINKS_SHA256_FINGERPRINTS,
+                raw = env[AppConfig.ENV_ANDROID_APP_LINKS_SHA256_FINGERPRINTS],
+                errors = errors,
+            ),
+        debugFingerprints =
+            parseSha256Fingerprints(
+                key = AppConfig.ENV_ANDROID_APP_LINKS_DEBUG_SHA256_FINGERPRINTS,
+                raw = env[AppConfig.ENV_ANDROID_APP_LINKS_DEBUG_SHA256_FINGERPRINTS],
+                errors = errors,
+            ),
+    )
+
+private fun parseInviteBaseUrl(
+    raw: String?,
+    environment: AppEnvironment?,
+    errors: MutableList<String>,
+): String? {
+    val trimmed = raw?.trim().orEmpty()
+    return if (trimmed.isEmpty()) {
+        defaultInviteBaseUrl(environment)
+    } else {
+        validateInviteBaseUrl(trimmed, environment, errors)
+    }
+}
+
+private fun defaultInviteBaseUrl(environment: AppEnvironment?): String? =
+    when (environment) {
+        AppEnvironment.LOCAL -> AppConfig.LOCAL_DEFAULT_INVITE_BASE_URL
+        AppEnvironment.TESTING, AppEnvironment.PRODUCTION -> AppConfig.DEFAULT_INVITE_BASE_URL
+        null -> null
+    }
+
+private fun validateInviteBaseUrl(
+    trimmed: String,
+    environment: AppEnvironment?,
+    errors: MutableList<String>,
+): String? {
+    val uri =
+        try {
+            URI(trimmed)
+        } catch (_: URISyntaxException) {
+            errors += "${AppConfig.ENV_INVITE_BASE_URL}: invalid URI syntax '$trimmed'"
+            return null
+        }
+    val invalidReason = inviteUrlValidationError(uri, environment)
+    return if (invalidReason != null) {
+        errors += "${AppConfig.ENV_INVITE_BASE_URL}: invalid value '$trimmed'; $invalidReason"
+        null
+    } else {
+        trimmed.trimEnd('/')
+    }
+}
+
+private fun inviteUrlValidationError(
+    uri: URI,
+    environment: AppEnvironment?,
+): String? {
+    val scheme = uri.scheme?.lowercase()
+    val allowedSchemes = if (environment == AppEnvironment.LOCAL) setOf("http", "https") else setOf("https")
+    return when {
+        scheme == null || scheme !in allowedSchemes -> "must use ${allowedSchemes.joinToString(" or ")}"
+
+        uri.host.isNullOrBlank() -> "must include a valid host"
+
+        uri.rawUserInfo != null -> "must not contain userinfo"
+
+        uri.rawPath
+            .orEmpty()
+            .trim('/')
+            .isNotEmpty() -> "must not contain a path"
+
+        uri.rawQuery != null -> "must not contain a query string"
+
+        uri.rawFragment != null -> "must not contain a fragment"
+
+        else -> null
+    }
+}
+
+private fun parseAndroidPackage(
+    raw: String?,
+    errors: MutableList<String>,
+): String? {
+    val trimmed = raw?.trim().orEmpty()
+    return when {
+        trimmed.isEmpty() -> {
+            AppConfig.DEFAULT_ANDROID_APP_LINKS_PACKAGE
+        }
+
+        ANDROID_PACKAGE_REGEX.matches(trimmed) -> {
+            trimmed
+        }
+
+        else -> {
+            errors += "${AppConfig.ENV_ANDROID_APP_LINKS_PACKAGE}: invalid Android package name '$trimmed'"
+            null
+        }
+    }
+}
+
+private fun parseSha256Fingerprints(
+    key: String,
+    raw: String?,
+    errors: MutableList<String>,
+): List<String> {
+    val entries = parseCommaSeparatedList(raw)
+    val invalid = entries.filterNot { SHA256_FINGERPRINT_REGEX.matches(it) }
+    if (invalid.isNotEmpty()) {
+        errors += "$key: invalid SHA-256 certificate fingerprint(s); expected colon-delimited 32-byte hex"
+        return emptyList()
+    }
+    return entries.map { it.uppercase() }.distinct()
 }
 
 private fun parseCommaSeparatedList(raw: String?): List<String> =

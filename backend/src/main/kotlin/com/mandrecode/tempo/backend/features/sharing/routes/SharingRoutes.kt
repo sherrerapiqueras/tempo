@@ -96,7 +96,7 @@ fun Route.sharingRoutes(
     }
 }
 
-private fun ApplicationCall.requireUuidParam(name: String): UUID {
+internal fun ApplicationCall.requireUuidParam(name: String): UUID {
     val raw = parameters[name]
     return raw?.let(SyncPatchValidator::parseUuid)
         ?: throw InvalidRequestException("Path parameter '$name' must be a valid UUID.")

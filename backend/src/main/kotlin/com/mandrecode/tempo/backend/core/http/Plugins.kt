@@ -7,6 +7,8 @@ import com.mandrecode.tempo.backend.features.accounts.routes.AUTH_SCHEME_BEARER
 import com.mandrecode.tempo.backend.features.accounts.routes.accountDeletionWebRoutes
 import com.mandrecode.tempo.backend.features.accounts.routes.accountRoutes
 import com.mandrecode.tempo.backend.features.health.routes.healthRoutes
+import com.mandrecode.tempo.backend.features.sharing.routes.inviteRoutes
+import com.mandrecode.tempo.backend.features.sharing.routes.inviteWebRoutes
 import com.mandrecode.tempo.backend.features.sharing.routes.sharingRoutes
 import com.mandrecode.tempo.backend.features.sync.routes.syncRoutes
 import io.ktor.serialization.kotlinx.json.json
@@ -111,6 +113,14 @@ fun Application.configureRouting(dependencies: AppDependencies) {
         sharingRoutes(
             sharingService = dependencies.sharingService,
             rateLimiters = dependencies.sharingRateLimiters,
+        )
+        inviteRoutes(
+            inviteService = dependencies.inviteService,
+            rateLimiters = dependencies.inviteRateLimiters,
+        )
+        inviteWebRoutes(
+            config = dependencies.config,
+            rateLimiters = dependencies.inviteRateLimiters,
         )
     }
 }

@@ -387,6 +387,89 @@ class AppConfigTest {
     }
 
     @Test
+    fun `fromEnv parses invite link and App Links defaults and valid values`() {
+        val local = AppConfig.fromEnv(mapOf(AppConfig.ENV_TEMPO_ENV to "local"))
+        assertThat(local.inviteBaseUrl).isEqualTo(AppConfig.LOCAL_DEFAULT_INVITE_BASE_URL)
+        assertThat(local.androidAppLinksPackage).isEqualTo(AppConfig.DEFAULT_ANDROID_APP_LINKS_PACKAGE)
+        assertThat(local.androidAppLinksSha256Fingerprints).isEmpty()
+        assertThat(local.androidAppLinksDebugSha256Fingerprints).isEmpty()
+
+        val fpLower = "aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99:aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99"
+        val fpUpper = fpLower.uppercase()
+        val fpDebug = "11:22:33:44:55:66:77:88:99:00:11:22:33:44:55:66:77:88:99:00:11:22:33:44:55:66:77:88:99:00:11:22"
+        val prod =
+            AppConfig.fromEnv(
+                validNonLocalEnv(
+                    AppConfig.ENV_TEMPO_ENV to "production",
+                    AppConfig.ENV_INVITE_BASE_URL to "https://share.tempo.example///",
+                    AppConfig.ENV_ANDROID_APP_LINKS_PACKAGE to "com.example.tempo",
+                    AppConfig.ENV_ANDROID_APP_LINKS_SHA256_FINGERPRINTS to " $fpLower , $fpUpper ",
+                    AppConfig.ENV_ANDROID_APP_LINKS_DEBUG_SHA256_FINGERPRINTS to fpDebug,
+                ),
+            )
+        assertThat(prod.inviteBaseUrl).isEqualTo("https://share.tempo.example")
+        assertThat(prod.androidAppLinksPackage).isEqualTo("com.example.tempo")
+        assertThat(prod.androidAppLinksSha256Fingerprints).containsExactly(fpUpper)
+        assertThat(prod.androidAppLinksDebugSha256Fingerprints).containsExactly(fpDebug)
+        assertThat(prod.toSafeSummary()).contains("inviteBaseUrl=https://share.tempo.example")
+        assertThat(prod.toSafeSummary()).contains("androidAppLinksPackage=com.example.tempo")
+        assertThat(prod.toSafeSummary()).contains("androidAppLinksSha256FingerprintsCount=1")
+        assertThat(prod.toSafeSummary()).contains("androidAppLinksDebugSha256FingerprintsCount=1")
+
+        val testingDefaults = AppConfig.fromEnv(validNonLocalEnv(AppConfig.ENV_TEMPO_ENV to "testing"))
+        assertThat(testingDefaults.inviteBaseUrl).isEqualTo(AppConfig.DEFAULT_INVITE_BASE_URL)
+    }
+
+    @Test
+    fun `fromEnv rejects invalid INVITE_BASE_URL, package name, and SHA-256 fingerprints`() {
+        val badUrls =
+            listOf(
+                "http://tempo.mandrecode.com",
+                "https://tempo.mandrecode.com/invite",
+                "https://tempo.mandrecode.com/sub/path",
+                "https://tempo.mandrecode.com?foo=bar",
+                "https://tempo.mandrecode.com#frag",
+                "https://user:pass@tempo.mandrecode.com",
+                "not a uri",
+            )
+        for (badUrl in badUrls) {
+            val ex =
+                assertThrows<AppConfigException> {
+                    AppConfig.fromEnv(
+                        validNonLocalEnv(
+                            AppConfig.ENV_TEMPO_ENV to "production",
+                            AppConfig.ENV_INVITE_BASE_URL to badUrl,
+                        ),
+                    )
+                }
+            assertThat(ex.errors.any { it.contains(AppConfig.ENV_INVITE_BASE_URL) }).isTrue()
+        }
+
+        val badPackageAndFingerprints =
+            assertThrows<AppConfigException> {
+                AppConfig.fromEnv(
+                    validNonLocalEnv(
+                        AppConfig.ENV_TEMPO_ENV to "testing",
+                        AppConfig.ENV_ANDROID_APP_LINKS_PACKAGE to "invalidpackage",
+                        AppConfig.ENV_ANDROID_APP_LINKS_SHA256_FINGERPRINTS to "AA:BB:CC",
+                        AppConfig.ENV_ANDROID_APP_LINKS_DEBUG_SHA256_FINGERPRINTS to "not-hex",
+                    ),
+                )
+            }
+        assertThat(badPackageAndFingerprints.errors).hasSize(3)
+        assertThat(badPackageAndFingerprints.errors.any { it.contains(AppConfig.ENV_ANDROID_APP_LINKS_PACKAGE) })
+            .isTrue()
+        assertThat(
+            badPackageAndFingerprints.errors.any { it.contains(AppConfig.ENV_ANDROID_APP_LINKS_SHA256_FINGERPRINTS) },
+        ).isTrue()
+        assertThat(
+            badPackageAndFingerprints.errors.any {
+                it.contains(AppConfig.ENV_ANDROID_APP_LINKS_DEBUG_SHA256_FINGERPRINTS)
+            },
+        ).isTrue()
+    }
+
+    @Test
     fun `SecretValue implements value equality and hashCode without exposing secret`() {
         val first = SecretValue("secret-a")
         val second = SecretValue("secret-a")
